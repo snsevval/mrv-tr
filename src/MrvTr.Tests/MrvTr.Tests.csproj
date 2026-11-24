@@ -24,7 +24,7 @@
     <ProjectReference Include="..\MrvTr.Domain\MrvTr.Domain.csproj" />
     <ProjectReference Include="..\MrvTr.Application\MrvTr.Application.csproj" />
     <ProjectReference Include="..\MrvTr.Infrastructure\MrvTr.Infrastructure.csproj" />
-    <ProjectReference Include="..\MrvTr.Web\MrvTr.Web.csproj" />
+    <ProjectReference Include="..\MrvTr.Api\MrvTr.Api.csproj" />
   </ItemGroup>
 
 </Project>
