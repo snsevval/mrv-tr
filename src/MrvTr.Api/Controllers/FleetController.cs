@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
+using MrvTr.Domain.Activity;
+using MrvTr.Domain.Emissions;
 using MrvTr.Infrastructure.Identity;
 using MrvTr.Infrastructure.Persistence;
 
@@ -202,5 +204,75 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
         assignment.EndDate = Today;
         await db.SaveChangesAsync();
         return Ok(new { message = "Atama bitirildi." });
+    }
+
+    // ===================== M3: Ortak faaliyet kaydı (Sefer) + rejim hesabı =====================
+    public record FuelEntryRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII);
+    public record VoyageRequest(
+        string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
+        decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass);
+
+    /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
+    [HttpPost("ships/{imo}/voyages")]
+    public async Task<IActionResult> RecordVoyage(string imo, VoyageRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+
+        var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+
+        if (req.Fuels is null || req.Fuels.Count == 0)
+            return BadRequest(new { message = "En az bir yakıt satırı gerekli." });
+        foreach (var f in req.Fuels)
+            if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
+                return UnprocessableEntity(new { message = $"Bilinmeyen yakıt türü: {f.FuelKey}" });
+
+        var voyage = new Voyage
+        {
+            ShipId = period.ShipId, CompanyId = org!.Id,
+            DeparturePort = req.DeparturePort ?? "", ArrivalPort = req.ArrivalPort ?? "",
+            DepartureDate = req.DepartureDate, ArrivalDate = req.ArrivalDate,
+            DistanceNm = req.DistanceNm, SeaHours = req.SeaHours,
+            FuelEntries = req.Fuels.Select(f => new FuelEntry
+            {
+                FuelKey = f.FuelKey, Mass = f.Mass,
+                Machine = string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
+                Category = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
+                RedII = f.RedII,
+            }).ToList(),
+        };
+        db.Voyages.Add(voyage);
+        await db.SaveChangesAsync();
+
+        var results = VoyageEmissions.Compute(voyage, req.EtsYear == 0 ? Today.Year : req.EtsYear, req.IceClass);
+        return Created($"/api/fleet/ships/{imo}/voyages", new { voyage.Id, results });
+    }
+
+    /// <summary>Geminin seferleri + her sefer için üç rejim sonucu (tek faaliyet kaydından).</summary>
+    [HttpGet("ships/{imo}/voyages")]
+    public async Task<IActionResult> ShipVoyages(string imo, [FromQuery] int etsYear = 0, [FromQuery] bool ice = false)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+
+        bool mine = await db.ResponsibilityPeriods.AnyAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+            && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        if (!mine) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+
+        var year = etsYear == 0 ? Today.Year : etsYear;
+        var voyages = await db.Voyages.Include(v => v.FuelEntries)
+            .Where(v => v.Ship.Imo == imo && v.CompanyId == org!.Id)
+            .OrderByDescending(v => v.DepartureDate).ToListAsync();
+
+        var result = voyages.Select(v => new
+        {
+            v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate, v.DistanceNm,
+            fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine }),
+            results = VoyageEmissions.Compute(v, year, ice),
+        });
+        return Ok(new { count = voyages.Count, voyages = result });
     }
 }

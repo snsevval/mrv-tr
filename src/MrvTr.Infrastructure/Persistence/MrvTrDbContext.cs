@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
+using MrvTr.Domain.Activity;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
@@ -22,6 +23,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
+    public DbSet<Voyage> Voyages => Set<Voyage>();
+    public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -60,6 +63,26 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         {
             e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.VerifierId, x.Regime, x.Status });
+        });
+
+        builder.Entity<Voyage>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.DeparturePort).HasMaxLength(50);
+            e.Property(x => x.ArrivalPort).HasMaxLength(50);
+            e.Property(x => x.DistanceNm).HasPrecision(12, 2);
+            e.Property(x => x.SeaHours).HasPrecision(10, 2);
+            e.HasIndex(x => new { x.ShipId, x.DepartureDate });
+        });
+
+        builder.Entity<FuelEntry>(e =>
+        {
+            e.HasOne(x => x.Voyage).WithMany(v => v.FuelEntries).HasForeignKey(x => x.VoyageId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.FuelKey).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Machine).HasMaxLength(60);
+            e.Property(x => x.Category).HasMaxLength(30);
+            e.Property(x => x.Mass).HasPrecision(14, 4);
         });
 
         builder.Entity<ApplicationUser>(e =>

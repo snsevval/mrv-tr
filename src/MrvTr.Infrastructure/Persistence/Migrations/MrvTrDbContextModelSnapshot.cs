@@ -154,6 +154,89 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Activity.FuelEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("FuelKey")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Machine")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<decimal>("Mass")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)");
+
+                    b.Property<bool>("RedII")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("VoyageId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VoyageId");
+
+                    b.ToTable("FuelEntries");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Activity.Voyage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ArrivalDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ArrivalPort")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("DepartureDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DeparturePort")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal?>("DistanceNm")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("SeaHours")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid>("ShipId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ShipId", "DepartureDate");
+
+                    b.ToTable("Voyages");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -424,6 +507,36 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Activity.FuelEntry", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Activity.Voyage", "Voyage")
+                        .WithMany("FuelEntries")
+                        .HasForeignKey("VoyageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Voyage");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Activity.Voyage", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MrvTr.Domain.Ship", "Ship")
+                        .WithMany()
+                        .HasForeignKey("ShipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+
+                    b.Navigation("Ship");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>
                 {
                     b.HasOne("MrvTr.Domain.Organization", "Company")
@@ -482,6 +595,11 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Activity.Voyage", b =>
+                {
+                    b.Navigation("FuelEntries");
                 });
 #pragma warning restore 612, 618
         }

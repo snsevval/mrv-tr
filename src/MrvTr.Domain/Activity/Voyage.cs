@@ -1,0 +1,55 @@
+namespace MrvTr.Domain.Activity;
+
+/// <summary>
+/// Sefer — ORTAK FAALİYET KAYDI (rapor Böl.16.6, Şekil 24, YG-028/029). Rejimden BAĞIMSIZ:
+/// bir kez girilir, her rejim (MRV/ETS/DCS) kendi kapsam değerlendirmesini ve hesabını buna bağlar.
+/// Gemi × liman çifti × tarih. Yakıt satırları (FuelEntry) bu sefere aittir.
+/// </summary>
+public class Voyage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ShipId { get; set; }
+    public Ship Ship { get; set; } = null!;
+
+    /// <summary>Seferi kaydeden/sorumlu şirket (sorumluluk dönemi sahibi).</summary>
+    public Guid CompanyId { get; set; }
+    public Organization Company { get; set; } = null!;
+
+    public string DeparturePort { get; set; } = "";   // ör. BRSSZ (Santos)
+    public string ArrivalPort { get; set; } = "";      // ör. NLRTM (Rotterdam)
+    public DateOnly DepartureDate { get; set; }
+    public DateOnly ArrivalDate { get; set; }
+
+    public decimal? DistanceNm { get; set; }
+    public decimal? SeaHours { get; set; }
+
+    public List<FuelEntry> FuelEntries { get; set; } = [];
+}
+
+/// <summary>
+/// Sefer yakıt satırı (rapor Ek-E "Yakıt tüketimi"): hangi yakıttan kaç ton, hangi makinede
+/// (metan kayması için), hangi coğrafi kapsam ayağında. Kapsam ETS hesabında ×0,5 / ×1 belirler.
+/// </summary>
+public class FuelEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid VoyageId { get; set; }
+    public Voyage Voyage { get; set; } = null!;
+
+    /// <summary>EmissionCalculator.Factors anahtarı: HFO, LFO, MDO, LNG, HVO, …</summary>
+    public string FuelKey { get; set; } = "";
+
+    /// <summary>Kütle (ton).</summary>
+    public decimal Mass { get; set; }
+
+    /// <summary>Metan kayması makinesi (yalnız LNG tabanlı): 'Not applicable' vb.</summary>
+    public string Machine { get; set; } = "Not applicable";
+
+    /// <summary>Coğrafi kapsam ayağı (ETS çarpanı): EU–EU, non-EU→EU, EU→non-EU, Within port, Out of scope.</summary>
+    public string Category { get; set; } = "EU–EU";
+
+    /// <summary>RED II sürdürülebilir biyokütle → ETS CO₂'si 0 sayılır.</summary>
+    public bool RedII { get; set; }
+}
