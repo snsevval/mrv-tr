@@ -33,6 +33,27 @@ public class EmissionCalculatorTests
     }
 
     [Fact]
+    public void Table4_voyage_matches_report_in_all_three_regimes()
+    {
+        // Rapor Böl.4.8 + Tablo 3/4: Santos→Rotterdam örnek seferi.
+        // Denizde (AB-dışı→AB, ETS coğrafi ×0,5): 520 t HFO + 12 t MGO.
+        // Rıhtımda (Rotterdam liman içi, ×1,0): 9 t MGO.
+        var voyage = new[]
+        {
+            new FuelLine("HFO", 520m, Category: "non-EU→EU"),
+            new FuelLine("MDO", 12m, Category: "non-EU→EU"),
+            new FuelLine("MDO", 9m, Category: "Within port"),
+        };
+
+        // AB MRV (tüm gazlar) = 1.713,17 t CO₂e
+        Assert.Equal(1713.17m, Math.Round(EmissionCalculator.MrvTotalCo2e(voyage), 2));
+        // IMO DCS (yalnız CO₂) = 1.686,61 t CO₂
+        Assert.Equal(1686.61m, Math.Round(EmissionCalculator.DcsTotalCo2(voyage), 2));
+        // AB ETS (2026, kademe %100; 0,5×1.683,87 + 29,30) ≈ 871,23 t CO₂e
+        Assert.Equal(871.23m, Math.Round(EmissionCalculator.EtsTotalCo2(voyage, 2026, false), 2));
+    }
+
+    [Fact]
     public void HFO_single_line_matches_reference()
     {
         var e = EmissionCalculator.Mrv(new FuelLine("HFO", 100m));
