@@ -101,7 +101,7 @@ const WS_VIEW: Record<Workspace, { title: string; subtitle: string }> = {
   },
   YetkiliIdare: {
     title: 'Gözetimdeki gemiler',
-    subtitle: 'Yetki alanınızdaki gemiler. Görüntüleme ≠ karar; karar yalnız size sunulan raporlarda verilir.',
+    subtitle: 'Yalnızca yetki alanınızda olan ve size RAPOR SUNULMUŞ gemileri görürsünüz (rapor Tablo 42). Rapor sunma akışı sonraki milestone\'da (M6) gelecek — şu an liste boş.',
   },
   SistemYonetimi: {
     title: 'Sistem yönetimi',

@@ -12,7 +12,8 @@ namespace MrvTr.Api.Controllers;
 /// Gemi listesi — SUNUCU TARAFINDA kuruma/ilişkiye göre süzülür (rapor Böl.16.8, YG-006/060):
 ///  • Şirket  → yalnız sorumluluk dönemi olan gemiler
 ///  • Doğrulayıcı → yalnız atandığı gemiler
-///  • Yetkili idare → tüm gemiler (gözetim; rapor eklenince 'kendisine sunulmuş' filtresi gelecek)
+///  • Yetkili idare → yalnız 'yetki alanı + kendisine sunulmuş rapor' olan gemiler (Tablo 42);
+///      sunum modeli M6'da geleceğinden şu an hiçbir gemi görmez
 ///  • Sistem yönetimi → iş verisi görmez (YG-007)
 /// Arayüz gizlemesine güvenilmez; yetkisiz veri hiç dönmez.
 /// </summary>
@@ -48,8 +49,11 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                         && a.StartDate <= today && (a.EndDate == null || a.EndDate >= today))
                     .Select(a => a.Ship).Distinct(),
 
+            // RAPORA BİREBİR (Tablo 42): yetkili idare YALNIZ "yetki alanı + kendisine SUNULMUŞ rapor"
+            // olan gemiyi görür. Rapor sunma akışı/modeli henüz yok → şu an hiçbir gemi görmez.
+            // TODO(M6): idari gönderim ("İdareye sunuldu") + yetki alanı süzgeci ile doldurulacak.
             OrganizationType.YetkiliIdare =>
-                db.Ships, // M1 yer tutucu: yetki alanı + "kendisine sunulmuş" süzgeci M6'da (rapor Tablo 42)
+                db.Ships.Where(_ => false),
 
             _ => db.Ships.Where(_ => false)
         };
