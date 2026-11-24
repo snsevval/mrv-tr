@@ -1,8 +1,11 @@
 namespace MrvTr.Domain.Emissions;
 
 /// <summary>
-/// Emisyon hesap servisi (rapor Böl.4; AB 2023/2776 Ek I A.1–A.2). Prototipteki doğrulanmış
-/// JS motorundan (calcEmissions/calcEts) C#'a BİREBİR portlandı. Para-benzeri kesinlik için decimal.
+/// Emisyon hesap servisi (rapor Böl.4; AB 2023/2776 Ek I A.1–A.2). Para-benzeri kesinlik için decimal.
+/// Faktörler ve formüller raporun "AB MRV Gemi Emisyonu Hesaplama Dosyası" (GHG workbook, GD No.1)
+/// EF tablosuna karşı DOĞRULANDI: HFO 3.114 / LNG 2.750 / MDO 3.206 vb. + metan kayması Cj
+/// (3.10/1.70/0.20/2.60) + ETS kategori (AB-dışı ×0,5, kapsam-dışı ×0) + kademe (0.40/0.70/1) birebir.
+/// Kılavuz örnekleri tutuyor: Örnek 1 (200 t MDO) = 651,02; Örnek 2 (HFO+HVO+LNG) = 2.017,43 t CO₂e.
 ///
 /// MRV: GHG = CO₂ + CH₄·GWP(28) + N₂O·GWP(265); metan kayması yalnız LNG tabanlı yakıtlarda.
 /// ETS: RED II biyokütle CO₂ ×0; CH₄/N₂O 2026'dan; kategori (AB-dışı ×0,5, kapsam-dışı ×0);
@@ -25,9 +28,9 @@ public static class EmissionCalculator
         ["LPGp"] = new("LPG (Propane)", 3.000m, 0.00005m, 0.00018m, false),
         ["Methanol"] = new("Methanol (fossil)", 1.375m, 0.00005m, 0.00018m, false),
         ["HVO"] = new("HVO", 3.115m, 0.00005m, 0.00018m, false),
-        ["BioLNG"] = new("Bio-LNG", 2.750m, 0m, 0.00011m, true),
+        ["BioLNG"] = new("Bio-LNG", 2.750m, 0m, 0.00018m, true),  // rapor EF tablosu: N2O 0.00018 (LNG'den farklı)
         ["Biodiesel"] = new("Biodiesel", 2.834m, 0.00005m, 0.00018m, false),
-        ["eLNG"] = new("e-LNG", 2.750m, 0m, 0.00011m, true),
+        ["eLNG"] = new("e-LNG", 2.750m, 0m, 0.00018m, true),      // rapor EF tablosu: N2O 0.00018
         ["ediesel"] = new("e-diesel", 3.206m, 0.00005m, 0.00018m, false),
     };
 

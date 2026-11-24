@@ -17,6 +17,15 @@ public class EmissionCalculatorTests
     ];
 
     [Fact]
+    public void Example1_200t_MDO_is_651_02()
+    {
+        // Rapor GHG workbook / GD No.1 §4.7 Örnek 1: 200 t MDO → 641,2 + 0,28 + 9,54 = 651,02
+        var e = EmissionCalculator.Mrv(new FuelLine("MDO", 200m));
+        Assert.Equal(641.20m, Math.Round(e.Co2, 2));
+        Assert.Equal(651.02m, Math.Round(e.Co2e, 2));
+    }
+
+    [Fact]
     public void Example2_MRV_total_is_2017_43()
     {
         var total = EmissionCalculator.MrvTotalCo2e(Example2());
