@@ -1,5 +1,7 @@
 // @ts-nocheck
 /* index.html THETIS-MRV prototipinden BİREBİR taşındı. Görsel/davranış 1:1. */
+import { api } from '../api'
+
 export function boot() {
 /* ===================== Data ===================== */
 const FLAGS = {
@@ -1911,9 +1913,85 @@ document.querySelectorAll('.navtoggle').forEach(b => b.onclick = e => {
   e.stopPropagation();
   b.closest('header').classList.toggle('navopen');
 });
-$('#logoutBtn').onclick = () => { location.hash = '#public/eumrv'; };
-$('#pubLogin').onclick = e => { e.stopPropagation(); openRoleChooser(e.currentTarget); };
-$('#menuBtn').onclick = e => { e.stopPropagation(); openRoleChooser(e.currentTarget); };
+// ===================== GERÇEK kimlik + veri (MRV-TR backend) =====================
+// Sahte rol anahtarı yerine gerçek giriş: kim olduğun (çalışma alanın) rolü belirler.
+const WS_ROLE = { Sirket: 'company', Dogrulayici: 'verifier', YetkiliIdare: 'authority', SistemYonetimi: 'authority' };
+const WS_LABEL = { Sirket: 'Şirket', Dogrulayici: 'Doğrulayıcı', YetkiliIdare: 'Yetkili İdare', SistemYonetimi: 'Sistem Yönetimi' };
 
-route();
+function applyUser(me) {
+  const role = WS_ROLE[me.workspace] || 'company';
+  state.role = role;
+  ROLES[role].who = me.organizationName || me.userName;
+  ROLES[role].sub = WS_LABEL[me.workspace] || '';
+  if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
+}
+
+// Gerçek gemiyi prototip satır şekline eşle (grid birebir aynı görünsün)
+function mapRealShip(s, i, me, assignments) {
+  return {
+    id: 16600 + i, mpId: 73900 + i, key: i, imo: s.imo, name: s.name,
+    flag: s.flag || '', type: s.shipType || '', period: '', periodNote: '',
+    company: '', companyName: me.organizationName || '',
+    verifier: (assignments || []).map(a => a.verifierName).join(', '),
+    inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
+    feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '', alert: '',
+  };
+}
+// Şirket filosunu GERÇEK /api/fleet'ten yükle (sunucu kuruma göre süzer). Diğer roller şimdilik prototip içeriği.
+async function loadRealShips(me) {
+  if (me.workspace !== 'Sirket') return;
+  try {
+    const r = await api.fleet();
+    const list = r.ships.map((s, i) => mapRealShip(s, i, me, s.assignments));
+    SHIPS.length = 0;
+    list.forEach(x => SHIPS.push(x));
+  } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
+}
+
+async function enterPrivate(me) {
+  applyUser(me);
+  await loadRealShips(me);
+  if (!location.hash || location.hash.indexOf('#public') === 0) location.hash = ROLES[state.role].home;
+  else route();
+}
+async function doLogout() {
+  try { await api.logout(); } catch (e) {}
+  location.hash = '#public/eumrv';
+  route();
+}
+function openLogin() {
+  const demos = [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
+    ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']];
+  const body = `
+    <div class="form-row"><label for="loginUser">Kullanıcı adı</label>
+      <div class="fr-field"><input type="text" id="loginUser"></div></div>
+    <div class="form-row"><label for="loginPass">Parola</label>
+      <div class="fr-field"><input type="password" id="loginPass"></div></div>
+    <p id="loginErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>
+    <div style="margin-top:8px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Demo kullanıcıları (parola: Deneme!123)</div>
+      ${demos.map(([u, l]) => `<button type="button" class="btn dark" data-u="${u}" style="display:block;width:100%;text-align:left;margin-bottom:4px">${l}</button>`).join('')}
+    </div>`;
+  const foot = `<button class="btn dark" id="loginGo">Giriş yap</button><button class="btn" id="loginCancel">Kapat</button>`;
+  const m = modal('MRV-TR — Giriş', body, foot);
+  const go = async (u, p) => {
+    try { const me = await api.login(u, p); m.close(); await enterPrivate(me); }
+    catch (err) { $('#loginErr').textContent = (err && err.message) || 'Giriş başarısız'; }
+  };
+  $('#loginGo').onclick = () => go($('#loginUser').value.trim(), $('#loginPass').value);
+  $('#loginCancel').onclick = m.close;
+  $('#loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') go($('#loginUser').value.trim(), $('#loginPass').value); });
+  m.el.querySelectorAll('[data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
+  $('#loginUser').focus();
+}
+
+$('#logoutBtn').onclick = () => doLogout();
+$('#pubLogin').onclick = e => { e.stopPropagation(); openLogin(); };
+$('#menuBtn').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="logout">Çıkış</div>', k => { if (k === 'logout') doLogout(); }); };
+
+// Açılışta gerçek oturumu sor: varsa özel alan, yoksa public + giriş
+api.me().then(me => {
+  if (me) enterPrivate(me);
+  else { if (!location.hash) location.hash = '#public/eumrv'; route(); }
+}).catch(() => route());
 }
