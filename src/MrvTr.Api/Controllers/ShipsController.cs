@@ -30,16 +30,26 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
         var org = await db.Organizations.FindAsync(user.OrganizationId);
         if (org is null) return Forbid();
 
+        // Erişim ilişkisi ZAMANLIDIR: yalnız bugün AKTİF olan dönem/atama hak doğurur
+        // (rapor YG-006/014/016: "dönem/atama bitince yetki kalkar, geçmiş korunur").
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
         IQueryable<Ship> query = org.Type switch
         {
             OrganizationType.Sirket =>
-                db.ResponsibilityPeriods.Where(rp => rp.CompanyId == org.Id).Select(rp => rp.Ship).Distinct(),
+                db.ResponsibilityPeriods
+                    .Where(rp => rp.CompanyId == org.Id
+                        && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate >= today))
+                    .Select(rp => rp.Ship).Distinct(),
 
             OrganizationType.Dogrulayici =>
-                db.VerifierAssignments.Where(a => a.VerifierId == org.Id).Select(a => a.Ship).Distinct(),
+                db.VerifierAssignments
+                    .Where(a => a.VerifierId == org.Id
+                        && a.StartDate <= today && (a.EndDate == null || a.EndDate >= today))
+                    .Select(a => a.Ship).Distinct(),
 
             OrganizationType.YetkiliIdare =>
-                db.Ships,
+                db.Ships, // M1 yer tutucu: yetki alanı + "kendisine sunulmuş" süzgeci M6'da (rapor Tablo 42)
 
             _ => db.Ships.Where(_ => false)
         };

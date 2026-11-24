@@ -47,6 +47,17 @@ body {
   border-radius: 10px;
   font-size: 13px;
 }
+/* Rapordaki "açık karar" (AK-xx) — henüz kurumla netleşmemiş tasarım kararı rozeti */
+.decision-badge {
+  display: inline-block;
+  background: rgba(255,224,138,.18);
+  border: 1px solid rgba(255,224,138,.5);
+  color: #ffe08a;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  cursor: help;
+}
 
 .container { max-width: 980px; margin: 0 auto; padding: 24px 20px; }
 

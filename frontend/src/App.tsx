@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, WORKSPACE_TR, type Me, type Ship } from './api'
+import { api, WORKSPACE_TR, type Me, type Ship, type Workspace } from './api'
 
 const DEMO_PW = 'Deneme!123'
 const DEMO_USERS = [
@@ -88,19 +88,50 @@ function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   )
 }
 
+// Her çalışma alanının gemi listesine bakışı farklıdır (rapor Böl.16.4/16.8, Tablo 41):
+//  Şirket = kendi filosu · Doğrulayıcı = atanan gemiler · Yetkili idare = gözetim · Sistem = iş verisi görmez.
+const WS_VIEW: Record<Workspace, { title: string; subtitle: string }> = {
+  Sirket: {
+    title: 'Filo',
+    subtitle: 'Sorumluluğunuzdaki gemiler — sorumluluk dönemine göre süzülür.',
+  },
+  Dogrulayici: {
+    title: 'Atanan gemiler',
+    subtitle: 'Doğrulama için size atanan gemiler (gemi × dönem × rejim). Atama bitince erişim kalkar, geçmiş korunur.',
+  },
+  YetkiliIdare: {
+    title: 'Gözetimdeki gemiler',
+    subtitle: 'Yetki alanınızdaki gemiler. Görüntüleme ≠ karar; karar yalnız size sunulan raporlarda verilir.',
+  },
+  SistemYonetimi: {
+    title: 'Sistem yönetimi',
+    subtitle: 'Bu çalışma alanı iş verisi içeriğini görmez (rapor YG-007).',
+  },
+}
+
 function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [ships, setShips] = useState<Ship[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const view = WS_VIEW[me.workspace]
+  const isSystem = me.workspace === 'SistemYonetimi'
+
   useEffect(() => {
+    if (isSystem) return // sistem yönetimi iş verisi çekmez
     api.ships().then((r) => setShips(r.ships)).catch((e) => setError(String(e)))
-  }, [])
+  }, [isSystem])
 
   return (
     <>
       <header className="topbar">
         <span className="brand">MRV-TR</span>
         <span className="ws-badge">{WORKSPACE_TR[me.workspace]}</span>
+        <span
+          className="decision-badge"
+          title="Hangi kurumun hangi işlevsel role (çalışma alanına) atanacağı rapordaki açık kararlardan biridir (AK-02). Son eşleme kurumla netleşecek."
+        >
+          açık karar · AK-02
+        </span>
         <span className="spacer" />
         <span className="who">
           {me.fullName ?? me.userName}
@@ -111,31 +142,45 @@ function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
       </header>
 
       <div className="container">
-        <h2 style={{ marginBottom: 4 }}>Filo</h2>
-        <p style={{ color: 'var(--muted)', marginTop: 0, fontSize: 13 }}>
-          Bu liste sunucu tarafında kuruma/role göre süzülür — yalnız erişim hakkınız olan gemileri görürsünüz.
-        </p>
+        <h2 style={{ marginBottom: 4 }}>{view.title}</h2>
+        <p style={{ color: 'var(--muted)', marginTop: 0, fontSize: 13 }}>{view.subtitle}</p>
 
-        {error && <p style={{ color: '#c0392b' }}>Hata: {error}</p>}
-        {!ships && !error && <p>Yükleniyor…</p>}
-        {ships && (
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <table>
-              <thead>
-                <tr><th>IMO</th><th>Gemi</th><th>Tip</th><th>Bayrak</th></tr>
-              </thead>
-              <tbody>
-                {ships.length === 0 && (
-                  <tr><td colSpan={4} style={{ color: 'var(--muted)' }}>Görüntülenecek gemi yok.</td></tr>
-                )}
-                {ships.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.imo}</td><td>{s.name}</td><td>{s.shipType}</td><td>{s.flag}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {isSystem ? (
+          <div className="card">
+            <p style={{ marginTop: 0 }}>
+              Sistem yönetimi; gemi, izleme planı ve emisyon raporu <b>içeriğini görmez</b> (rapor YG-007).
+              İş verisi üzerinde değişiklik yapamaz, idari karar üretemez.
+            </p>
+            <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
+              Bu alanın yetkileri — kurum onayı, kullanıcı/rol yönetimi, kural ve emisyon katsayısı
+              sürümleri, denetim izinin izlenmesi — sonraki milestone'larda eklenecek.
+            </p>
           </div>
+        ) : (
+          <>
+            {error && <p style={{ color: '#c0392b' }}>Hata: {error}</p>}
+            {!ships && !error && <p>Yükleniyor…</p>}
+            {ships && (
+              <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <table>
+                  <thead>
+                    <tr><th>IMO</th><th>Gemi</th><th>Tip</th><th>Bayrak</th></tr>
+                  </thead>
+                  <tbody>
+                    {ships.length === 0 && (
+                      <tr><td colSpan={4} style={{ color: 'var(--muted)' }}>Görüntülenecek gemi yok.</td></tr>
+                    )}
+                    {ships.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.imo}</td><td>{s.name}</td>
+                        <td>{s.shipType ?? '—'}</td><td>{s.flag ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
 
         <p style={{ fontSize: 12, color: '#9aabb3', marginTop: 24 }}>
