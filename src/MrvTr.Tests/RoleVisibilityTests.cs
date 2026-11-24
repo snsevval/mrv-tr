@@ -1,0 +1,98 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using MrvTr.Infrastructure.Persistence;
+using Testcontainers.PostgreSql;
+
+namespace MrvTr.Tests;
+
+/// <summary>
+/// İzole (Testcontainers) PostgreSQL üzerinde çalışan bir test-ömürlü uygulama fabrikası.
+/// Geliştirme ortamını zorlar → başlangıçta göçler uygulanır + örnek veri tohumlanır (DbSeeder),
+/// böylece "kim neyi görür" testi gerçek şemaya ve gerçek tohum veriye karşı koşar.
+/// </summary>
+public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17-alpine")
+        .Build();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development"); // DbSeeder (göç + tohum) yalnız Development'ta koşar
+        builder.ConfigureAppConfiguration((_, cfg) =>
+            cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = _db.GetConnectionString(),
+            }));
+    }
+
+    // xUnit IAsyncLifetime (Task döner) WebApplicationFactory.DisposeAsync (ValueTask döner)
+    // ile aynı ada sahip → arayüzü açıkça uygula, çakışmayı böyle çöz.
+    async Task IAsyncLifetime.InitializeAsync() => await _db.StartAsync();
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await base.DisposeAsync();
+    }
+}
+
+/// <summary>
+/// M1 kabul testi (rapor Böl.16.8, YG-006/060/007; Tablo 42): gemi listesi SUNUCU TARAFINDA
+/// kuruma/ilişkiye göre süzülür. Arayüz gizlemeye güvenilmez — yetkisiz veri hiç dönmemeli.
+/// </summary>
+public class RoleVisibilityTests(PostgresApiFactory factory) : IClassFixture<PostgresApiFactory>
+{
+    private async Task<HttpClient> LoginAsAsync(string user)
+    {
+        var client = factory.CreateClient();
+        var resp = await client.PostAsJsonAsync("/api/auth/login",
+            new { username = user, password = DbSeeder.DefaultPassword });
+        resp.EnsureSuccessStatusCode();
+        return client;
+    }
+
+    [Theory]
+    [InlineData("sirket", 3)]        // yalnız sorumluluk dönemi olan gemiler
+    [InlineData("digersirket", 1)]   // kurum izolasyonu — başka şirketin gemisini göremez
+    [InlineData("dogrulayici", 2)]   // yalnız atandığı gemiler
+    [InlineData("idare", 4)]         // yetkili idare — tüm gemiler (gözetim)
+    [InlineData("sistem", 0)]        // sistem yönetimi — iş verisi görmez (YG-007)
+    public async Task Each_actor_sees_only_the_ships_it_is_entitled_to(string user, int expectedCount)
+    {
+        var client = await LoginAsAsync(user);
+
+        var result = await client.GetFromJsonAsync<ShipsEnvelope>("/api/ships");
+
+        Assert.NotNull(result);
+        Assert.Equal(expectedCount, result!.Count);
+        Assert.Equal(expectedCount, result.Ships.Count);
+    }
+
+    [Fact]
+    public async Task Verifier_cannot_see_an_unassigned_ship()
+    {
+        var client = await LoginAsAsync("dogrulayici");
+
+        var result = await client.GetFromJsonAsync<ShipsEnvelope>("/api/ships");
+
+        Assert.NotNull(result);
+        // 9238064, atanmamış (digersirket'in) gemi — doğrulayıcının listesinde olmamalı
+        Assert.DoesNotContain(result!.Ships, s => s.Imo == "9238064");
+    }
+
+    [Fact]
+    public async Task Unauthenticated_request_is_rejected_server_side()
+    {
+        var client = factory.CreateClient();
+
+        var resp = await client.GetAsync("/api/ships");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+    }
+
+    private sealed record ShipsEnvelope(string Workspace, int Count, List<ShipDto> Ships);
+    private sealed record ShipDto(Guid Id, string Imo, string Name, string? ShipType, string? Flag);
+}

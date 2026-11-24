@@ -1,0 +1,30 @@
+namespace MrvTr.Domain;
+
+/// <summary>
+/// Kurum türü = kullanıcının çalışma alanı (rapor Tablo 41).
+/// Hangi Türk kurumunun hangi rolü üstleneceği açık karardır (AK-02); adlar işlevseldir.
+/// </summary>
+public enum OrganizationType
+{
+    Sirket = 1,
+    Dogrulayici = 2,
+    YetkiliIdare = 3,
+    SistemYonetimi = 4
+}
+
+/// <summary>Kurum içi yetki düzeyi (rapor Tablo 40).</summary>
+public enum OrgRole
+{
+    KurumYoneticisi = 1,
+    Hazirlayici = 2,
+    Onaylayici = 3,
+    SaltOkuyucu = 4
+}
+
+/// <summary>Rejim = gemi/seferin tabi olduğu izleme sistemi (rapor Böl.16.6). İlk kapsam: MRV, ETS, DCS (AK-13).</summary>
+public enum Regime
+{
+    Mrv = 1,
+    Ets = 2,
+    Dcs = 3
+}

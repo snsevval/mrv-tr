@@ -1,0 +1,22 @@
+namespace MrvTr.Domain;
+
+/// <summary>
+/// Sorumluluk dönemi: Gemi × Şirket × tarih (rapor Şekil 23, YG-014/015).
+/// Bir ŞİRKETİN bir gemiye erişim hakkı bu dönemle doğar; dönem bitince erişim kalkar, geçmiş korunur.
+/// </summary>
+public class ResponsibilityPeriod
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ShipId { get; set; }
+    public Ship Ship { get; set; } = null!;
+
+    /// <summary>Sorumlu şirket (Organization.Type = Sirket).</summary>
+    public Guid CompanyId { get; set; }
+    public Organization Company { get; set; } = null!;
+
+    public DateOnly StartDate { get; set; }
+
+    /// <summary>null = dönem açık (hâlâ sürüyor).</summary>
+    public DateOnly? EndDate { get; set; }
+}

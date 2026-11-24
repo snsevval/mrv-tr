@@ -8,8 +8,8 @@ using MrvTr.Infrastructure.Persistence;
 namespace MrvTr.Infrastructure;
 
 /// <summary>
-/// Altyapı katmanının DI kaydı: EF Core (PostgreSQL) + Identity.
-/// Web katmanı Program.cs içinde <c>AddInfrastructure(Configuration)</c> çağırır.
+/// Altyapı katmanının DI kaydı: EF Core (PostgreSQL) + ASP.NET Identity (kullanıcı/rol/oturum).
+/// Çerez (cookie) ayarları ve kimlik doğrulama şeması Web (API) katmanında yapılandırılır.
 /// </summary>
 public static class DependencyInjection
 {
@@ -20,14 +20,14 @@ public static class DependencyInjection
 
         services.AddDbContext<MrvTrDbContext>(options => options.UseNpgsql(connectionString));
 
-        // Identity çekirdeği — tam kimlik/oturum akışı (giriş, cookie, yetki politikaları) M1'de genişletilecek.
-        services.AddIdentityCore<ApplicationUser>(options =>
+        services.AddIdentity<ApplicationUser, IdentityRole>(options =>
             {
                 options.Password.RequiredLength = 8;
                 options.User.RequireUniqueEmail = true;
+                options.SignIn.RequireConfirmedAccount = false;
             })
-            .AddRoles<IdentityRole>()
-            .AddEntityFrameworkStores<MrvTrDbContext>();
+            .AddEntityFrameworkStores<MrvTrDbContext>()
+            .AddDefaultTokenProviders();
 
         return services;
     }

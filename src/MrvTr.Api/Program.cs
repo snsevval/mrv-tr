@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Identity;
 using MrvTr.Infrastructure;
+using MrvTr.Infrastructure.Persistence;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,7 +16,19 @@ builder.Services.AddOpenApi();
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// React SPA ayrı bir origin'den çağırır → CORS
+// Çerez tabanlı kimlik: API olduğumuz için redirect yerine 401/403 döneriz
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "mrvtr.auth";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.SlidingExpiration = true;
+    options.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+    options.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+});
+
+// React SPA ayrı origin'den çağırır → CORS (çerez için AllowCredentials)
 const string SpaCorsPolicy = "spa";
 builder.Services.AddCors(options => options.AddPolicy(SpaCorsPolicy, policy => policy
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
@@ -24,13 +38,17 @@ builder.Services.AddCors(options => options.AddPolicy(SpaCorsPolicy, policy => p
 
 var app = builder.Build();
 
+// Geliştirmede: göçleri uygula + örnek veriyi tohumla
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi(); // OpenAPI/Swagger dokümanı: /openapi/v1.json
+    app.MapOpenApi(); // /openapi/v1.json
+    using var scope = app.Services.CreateScope();
+    await DbSeeder.SeedAsync(scope.ServiceProvider);
 }
 
 app.UseHttpsRedirection();
 app.UseCors(SpaCorsPolicy);
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 

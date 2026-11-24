@@ -1,0 +1,70 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using MrvTr.Infrastructure.Identity;
+using MrvTr.Infrastructure.Persistence;
+
+namespace MrvTr.Api.Controllers;
+
+public record LoginRequest(string Username, string Password);
+
+/// <summary>
+/// Kimlik: giriş (çerez), çıkış, "ben kimim" (mevcut kullanıcı + kurum + çalışma alanı + rol).
+/// Çalışma alanı = bağlı olunan kurumun türü (rapor Tablo 41).
+/// </summary>
+[ApiController]
+[Route("api/auth")]
+public class AuthController(
+    SignInManager<ApplicationUser> signInManager,
+    UserManager<ApplicationUser> userManager,
+    MrvTrDbContext db) : ControllerBase
+{
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] LoginRequest request)
+    {
+        var user = await userManager.FindByNameAsync(request.Username)
+                   ?? await userManager.FindByEmailAsync(request.Username);
+        if (user is null)
+            return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
+
+        var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);
+        if (!result.Succeeded)
+            return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
+
+        return Ok(await BuildMe(user));
+    }
+
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        await signInManager.SignOutAsync();
+        return NoContent();
+    }
+
+    [HttpGet("me")]
+    public async Task<IActionResult> Me()
+    {
+        if (User.Identity?.IsAuthenticated != true)
+            return Unauthorized();
+
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+            return Unauthorized();
+
+        return Ok(await BuildMe(user));
+    }
+
+    private async Task<object> BuildMe(ApplicationUser user)
+    {
+        var org = await db.Organizations.FindAsync(user.OrganizationId);
+        return new
+        {
+            userId = user.Id,
+            userName = user.UserName,
+            fullName = user.FullName,
+            organizationId = user.OrganizationId,
+            organizationName = org?.Name,
+            workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
+            orgRole = user.Role.ToString()
+        };
+    }
+}

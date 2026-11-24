@@ -1,15 +1,15 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using MrvTr.Domain;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
 
 /// <summary>
-/// Uygulamanın tek EF Core bağlamı. Identity tablolarını (kullanıcı/rol) içerir;
-/// domain varlıkları (rapor Ek-E Tablo 69: Kurum, Gemi, Sorumluluk dönemi, Atama,
-/// Rapor, Revizyon, Durum olayı, Hesaplama kaydı, Denetim izi …) sonraki
-/// milestone'larda DbSet + yapılandırma olarak eklenecek.
+/// Uygulamanın tek EF Core bağlamı. Identity (kullanıcı/rol) + domain varlıkları (rapor Ek-E).
+/// Sonraki milestone'larda İzleme planı, Rapor, Revizyon, Durum olayı, Hesaplama kaydı,
+/// Denetim izi vb. eklenecek.
 /// </summary>
 public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>
 {
@@ -17,10 +17,48 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     {
     }
 
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<Ship> Ships => Set<Ship>();
+    public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
+    public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
-        // Entity yapılandırmaları (IEntityTypeConfiguration) buradan uygulanacak:
-        // builder.ApplyConfigurationsFromAssembly(typeof(MrvTrDbContext).Assembly);
+
+        builder.Entity<Organization>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.ImoCompanyNumber).HasMaxLength(20);
+        });
+
+        builder.Entity<Ship>(e =>
+        {
+            e.Property(x => x.Imo).HasMaxLength(10).IsRequired();
+            e.HasIndex(x => x.Imo).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.ShipType).HasMaxLength(100);
+            e.Property(x => x.Flag).HasMaxLength(100);
+        });
+
+        builder.Entity<ResponsibilityPeriod>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ShipId, x.CompanyId, x.StartDate });
+        });
+
+        builder.Entity<VerifierAssignment>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ShipId, x.VerifierId, x.Regime });
+        });
+
+        builder.Entity<ApplicationUser>(e =>
+        {
+            e.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.FullName).HasMaxLength(200);
+        });
     }
 }
