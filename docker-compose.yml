@@ -1,0 +1,23 @@
+# MRV-TR — yerel geliştirme veritabanı (PostgreSQL)
+# Kullanım: docker compose up -d   /   durdurmak için: docker compose down
+services:
+  db:
+    image: postgres:17
+    container_name: mrvtr-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mrvtr
+      POSTGRES_USER: mrvtr
+      POSTGRES_PASSWORD: mrvtr_dev_pw
+    ports:
+      - "5432:5432"
+    volumes:
+      - mrvtr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mrvtr -d mrvtr"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mrvtr_pgdata:
