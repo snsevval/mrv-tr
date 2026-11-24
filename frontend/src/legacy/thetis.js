@@ -1530,7 +1530,8 @@ const wcols = (...keys) => keys.map(k => WL_COLS[k]);
 
 /* ---------- Verifier role: monitoring-plan evaluation + emission-report verification (Şekil 3.6–3.7) ---------- */
 function renderVerification() {
-  const assigned = SHIPS.filter(s => s.verifier === 'DNV');
+  // Gerçek sistemde /api/ships zaten yalnız ATANAN gemileri döndürür (sunucu süzer, YG-060)
+  const assigned = SHIPS;
   $('#view').innerHTML = messageBoardHtml('verification') + `
     <section class="wsec">
       <h2 class="wsec-title" style="margin-top:14px">Verification — assigned ships</h2>
@@ -1947,23 +1948,30 @@ function applyUser(me) {
 }
 
 // Gerçek gemiyi prototip satır şekline eşle (grid birebir aynı görünsün)
-function mapRealShip(s, i, me, assignments) {
+function mapRealShip(s, i, me, assignments, companyName) {
   return {
     id: 16600 + i, mpId: 73900 + i, key: i, imo: s.imo, name: s.name,
     flag: s.flag || '', type: s.shipType || '', period: '', periodNote: '',
-    company: '', companyName: me.organizationName || '',
+    company: '', companyName: companyName || '',
     verifier: (assignments || []).map(a => a.verifierName).join(', '),
     _assignments: assignments || [], _imo: s.imo,
     inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
     feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '', alert: '',
   };
 }
-// Şirket filosunu GERÇEK /api/fleet'ten yükle (sunucu kuruma göre süzer). Diğer roller şimdilik prototip içeriği.
+// Gemileri GERÇEK backend'den yükle (sunucu role/kuruma göre süzer):
+//  Şirket → /api/fleet (kendi filosu + atamalar) · Doğrulayıcı → /api/ships (atandığı gemiler)
+//  Yetkili idare → /api/ships (yalnız sunulmuş rapor; şimdilik 0, M6)
 async function loadRealShips(me) {
-  if (me.workspace !== 'Sirket') return;
   try {
-    const r = await api.fleet();
-    const list = r.ships.map((s, i) => mapRealShip(s, i, me, s.assignments));
+    let list;
+    if (me.workspace === 'Sirket') {
+      const r = await api.fleet();
+      list = r.ships.map((s, i) => mapRealShip(s, i, me, s.assignments, me.organizationName));
+    } else {
+      const r = await api.ships();
+      list = r.ships.map((s, i) => mapRealShip(s, i, me, [], ''));
+    }
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));
   } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
