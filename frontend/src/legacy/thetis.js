@@ -569,7 +569,7 @@ const LIST_PAGES = {
         <span><button class="btn" id="bulkDl">Download data in bulk</button><button class="btn" id="bulkUl">Upload data in bulk</button></span>
       </div>`,
     bindFooter: (P, rows) => {
-      $('#addShip').onclick = () => toast('Add Ship');
+      $('#addShip').onclick = openAddShip;
       $('#bulkDl').onclick = () => exportCsv(P.cols, rows, 'myfleet.csv');
       $('#bulkUl').onclick = openBulkUpload;
     },
@@ -781,13 +781,32 @@ function openCompanyActions(btn, row) {
 function openShipActions(btn, s) {
   const sub = items => `<div class="menu sub">${items.map(([go, label]) => `<div class="item" data-go="${go}">${label}</div>`).join('')}</div>`;
   const crud = p => [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']];
-  popup(btn, `
+  const asg = s._assignments || [];
+  // Gerçek MRV-TR filo işlemleri (yalnız gerçek gemi satırında; backend bağlı)
+  const real = s._imo ? `
+    <div class="item" data-go="mrv-assign">Doğrulayıcı ata</div>
+    ${asg.length ? `<div class="item">Atamayı bitir <span>›</span>${sub(asg.map(a => [`mrv-unassign:${a.regime}`, `${esc(a.verifierName)} (${a.regime})`]))}</div>` : ''}
+    <div class="item" data-go="mrv-release">Sorumluluğu bırak</div>
+    <div class="sep"></div>` : '';
+  popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-view', 'View']])}</div>
     <div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>
     <div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>
     <div class="item">FEU Monitoring Plan <span>›</span>${sub(crud('feu'))}</div>
     <div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`,
-  (go, it) => {
+  async (go, it) => {
+    // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
+    if (go === 'mrv-assign') return openAssignVerifier(s);
+    if (go === 'mrv-release') {
+      if (!confirm(`Sorumluluğu bırak — ${s.name}? Gemi filodan düşer, aktif atamalar kapanır.`)) return;
+      try { await api.releaseShip(s._imo); await reloadFleet(); toast('Sorumluluk bırakıldı'); } catch (e) { toast((e && e.message) || 'Hata'); }
+      return;
+    }
+    if (go.indexOf('mrv-unassign:') === 0) {
+      try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'Hata'); }
+      return;
+    }
+    // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
     else if (go === 'dl-csv') exportCsv(LIST_PAGES.myfleet.cols, [s], `${s.imo}.csv`);
@@ -1917,6 +1936,7 @@ document.querySelectorAll('.navtoggle').forEach(b => b.onclick = e => {
 // Sahte rol anahtarı yerine gerçek giriş: kim olduğun (çalışma alanın) rolü belirler.
 const WS_ROLE = { Sirket: 'company', Dogrulayici: 'verifier', YetkiliIdare: 'authority', SistemYonetimi: 'authority' };
 const WS_LABEL = { Sirket: 'Şirket', Dogrulayici: 'Doğrulayıcı', YetkiliIdare: 'Yetkili İdare', SistemYonetimi: 'Sistem Yönetimi' };
+let CURRENT_ME = null;
 
 function applyUser(me) {
   const role = WS_ROLE[me.workspace] || 'company';
@@ -1933,6 +1953,7 @@ function mapRealShip(s, i, me, assignments) {
     flag: s.flag || '', type: s.shipType || '', period: '', periodNote: '',
     company: '', companyName: me.organizationName || '',
     verifier: (assignments || []).map(a => a.verifierName).join(', '),
+    _assignments: assignments || [], _imo: s.imo,
     inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
     feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '', alert: '',
   };
@@ -1949,6 +1970,7 @@ async function loadRealShips(me) {
 }
 
 async function enterPrivate(me) {
+  CURRENT_ME = me;
   applyUser(me);
   await loadRealShips(me);
   if (!location.hash || location.hash.indexOf('#public') === 0) location.hash = ROLES[state.role].home;
@@ -1983,6 +2005,49 @@ function openLogin() {
   $('#loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') go($('#loginUser').value.trim(), $('#loginPass').value); });
   m.el.querySelectorAll('[data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
   $('#loginUser').focus();
+}
+
+// Filoyu gerçek /api/fleet'ten yeniden yükle + grid'i tazele (atama/dönem değişince)
+async function reloadFleet() {
+  if (CURRENT_ME) await loadRealShips(CURRENT_ME);
+  renderListPage('myfleet');
+}
+// Gemi ekle (yeni sorumluluk dönemi) → /api/fleet/ships
+function openAddShip() {
+  const body = `
+    <div class="form-row"><label for="asImo">IMO No</label><div class="fr-field"><input id="asImo" maxlength="10" placeholder="7–10 hane"></div></div>
+    <div class="form-row"><label for="asName">Gemi adı</label><div class="fr-field"><input id="asName"></div></div>
+    <div class="form-row"><label for="asType">Gemi tipi</label><div class="fr-field"><input id="asType" placeholder="(opsiyonel)"></div></div>
+    <div class="form-row"><label for="asFlag">Bayrak</label><div class="fr-field"><input id="asFlag" placeholder="(opsiyonel)"></div></div>
+    <p id="asErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>`;
+  const m = modal('Gemi ekle (filoya)', body, `<button class="btn dark" id="asGo">Ekle</button><button class="btn" id="asCancel">Kapat</button>`);
+  $('#asCancel').onclick = m.close;
+  $('#asGo').onclick = async () => {
+    try {
+      await api.registerShip({ imo: $('#asImo').value.trim(), name: $('#asName').value.trim(),
+        shipType: $('#asType').value.trim() || undefined, flag: $('#asFlag').value.trim() || undefined });
+      m.close(); await reloadFleet(); toast('Gemi filoya eklendi');
+    } catch (e) { $('#asErr').textContent = (e && e.message) || 'Eklenemedi'; }
+  };
+}
+// Doğrulayıcı ata → yalnız o rejimde AKTİF 'Yetkili' kuruluşlar listelenir
+async function openAssignVerifier(s) {
+  let verifiers = [];
+  try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) {}
+  if (!verifiers.length) { toast('Atanabilir yetkili doğrulayıcı yok'); return; }
+  const regimesFor = id => (verifiers.find(v => v.id === id) || {}).regimes || [];
+  const body = `
+    <div class="form-row"><label for="avVer">Doğrulayıcı</label><div class="fr-field"><select id="avVer">${verifiers.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div></div>
+    <div class="form-row"><label for="avReg">Rejim</label><div class="fr-field"><select id="avReg"></select></div></div>
+    <p id="avErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>`;
+  const m = modal(`Doğrulayıcı ata — ${esc(s.name)}`, body, `<button class="btn dark" id="avGo">Ata</button><button class="btn" id="avCancel">Kapat</button>`);
+  const fillReg = () => { $('#avReg').innerHTML = regimesFor($('#avVer').value).map(rg => `<option value="${rg}">${rg}</option>`).join(''); };
+  $('#avVer').onchange = fillReg; fillReg();
+  $('#avCancel').onclick = m.close;
+  $('#avGo').onclick = async () => {
+    try { await api.assignVerifier(s._imo, $('#avVer').value, $('#avReg').value); m.close(); await reloadFleet(); toast('Doğrulayıcı atandı'); }
+    catch (e) { $('#avErr').textContent = (e && e.message) || 'Atanamadı'; }
+  };
 }
 
 $('#logoutBtn').onclick = () => doLogout();
