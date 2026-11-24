@@ -47,6 +47,11 @@ public static class DbSeeder
             new ResponsibilityPeriod { Ship = s3, Company = company1, StartDate = start },
             new ResponsibilityPeriod { Ship = s4, Company = company2, StartDate = start });
 
+        // --- Doğrulayıcı yetkisi (akreditasyon durumu): verifier MRV ve ETS'te 'Yetkili' (DCS'te değil) ---
+        db.VerifierAuthorizations.AddRange(
+            new VerifierAuthorization { Verifier = verifier, Regime = Regime.Mrv, Status = VerifierAuthorizationStatus.Yetkili, StartDate = start },
+            new VerifierAuthorization { Verifier = verifier, Regime = Regime.Ets, Status = VerifierAuthorizationStatus.Yetkili, StartDate = start });
+
         // --- Doğrulayıcı ataması: verifier YALNIZ s1,s2'ye atanmış (s3,s4 atama yok) ---
         db.VerifierAssignments.AddRange(
             new VerifierAssignment { Ship = s1, Verifier = verifier, Regime = Regime.Mrv, StartDate = start },

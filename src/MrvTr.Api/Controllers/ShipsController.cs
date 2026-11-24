@@ -33,6 +33,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
 
         // Erişim ilişkisi ZAMANLIDIR: yalnız bugün AKTİF olan dönem/atama hak doğurur
         // (rapor YG-006/014/016: "dönem/atama bitince yetki kalkar, geçmiş korunur").
+        // Yarı-açık aralık [StartDate, EndDate): EndDate = bugün ise bugünden itibaren erişim yok.
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         IQueryable<Ship> query = org.Type switch
@@ -40,13 +41,13 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             OrganizationType.Sirket =>
                 db.ResponsibilityPeriods
                     .Where(rp => rp.CompanyId == org.Id
-                        && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate >= today))
+                        && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
                     .Select(rp => rp.Ship).Distinct(),
 
             OrganizationType.Dogrulayici =>
                 db.VerifierAssignments
                     .Where(a => a.VerifierId == org.Id
-                        && a.StartDate <= today && (a.EndDate == null || a.EndDate >= today))
+                        && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
                     .Select(a => a.Ship).Distinct(),
 
             // RAPORA BİREBİR (Tablo 42): yetkili idare YALNIZ "yetki alanı + kendisine SUNULMUŞ rapor"

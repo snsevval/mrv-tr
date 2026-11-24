@@ -21,6 +21,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<Ship> Ships => Set<Ship>();
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
+    public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -53,6 +54,12 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ShipId, x.VerifierId, x.Regime });
+        });
+
+        builder.Entity<VerifierAuthorization>(e =>
+        {
+            e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.VerifierId, x.Regime, x.Status });
         });
 
         builder.Entity<ApplicationUser>(e =>

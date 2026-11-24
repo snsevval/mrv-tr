@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
 using MrvTr.Infrastructure;
 using MrvTr.Infrastructure.Persistence;

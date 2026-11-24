@@ -269,6 +269,34 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("VerifierAssignments");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.VerifierAuthorization", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Regime")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("VerifierId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VerifierId", "Regime", "Status");
+
+                    b.ToTable("VerifierAuthorizations");
+                });
+
             modelBuilder.Entity("MrvTr.Infrastructure.Identity.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -430,6 +458,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Ship");
+
+                    b.Navigation("Verifier");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.VerifierAuthorization", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Verifier")
+                        .WithMany()
+                        .HasForeignKey("VerifierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Verifier");
                 });

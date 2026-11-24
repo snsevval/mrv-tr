@@ -20,5 +20,6 @@ public class VerifierAssignment
 
     public DateOnly StartDate { get; set; }
 
+    /// <summary>Yarı-açık aralık [StartDate, EndDate): bu tarihten itibaren atama yok. null = hâlâ geçerli.</summary>
     public DateOnly? EndDate { get; set; }
 }

@@ -17,6 +17,6 @@ public class ResponsibilityPeriod
 
     public DateOnly StartDate { get; set; }
 
-    /// <summary>null = dönem açık (hâlâ sürüyor).</summary>
+    /// <summary>Yarı-açık aralık [StartDate, EndDate): bu tarihten itibaren sorumluluk yok. null = hâlâ sürüyor.</summary>
     public DateOnly? EndDate { get; set; }
 }

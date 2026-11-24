@@ -28,3 +28,15 @@ public enum Regime
     Ets = 2,
     Dcs = 3
 }
+
+/// <summary>
+/// Doğrulayıcı yetkisinin durumu (rapor Ek-E "Doğrulayıcı yetkisi(durum)").
+/// Bir doğrulayıcı bir gemiye/rejime ancak AKTİF 'Yetkili' durumu varken atanabilir.
+/// </summary>
+public enum VerifierAuthorizationStatus
+{
+    Basvuruldu = 1,
+    Yetkili = 2,
+    AskiyaAlindi = 3,
+    Iptal = 4
+}
