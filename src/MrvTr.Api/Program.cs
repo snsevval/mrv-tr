@@ -11,7 +11,8 @@ builder.Host.UseSerilog((context, cfg) => cfg
     .ReadFrom.Configuration(context.Configuration)
     .WriteTo.Console());
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 
 // Altyapı: EF Core (PostgreSQL) + Identity
