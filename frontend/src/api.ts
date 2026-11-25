@@ -62,6 +62,8 @@ export interface VoyageInput {
   arrivalPort?: string
   departureDate: string
   arrivalDate: string
+  departureTime?: string
+  arrivalTime?: string
   distanceNm?: number
   seaHours?: number
   etsYear: number
@@ -90,6 +92,8 @@ export interface VoyageItem {
   arrivalPort: string
   departureDate: string
   arrivalDate: string
+  departureTime?: string | null
+  arrivalTime?: string | null
   distanceNm: number | null
   fuels: { fuelKey: string; mass: number; category: string; machine: string }[]
   records: VoyageRecord[]

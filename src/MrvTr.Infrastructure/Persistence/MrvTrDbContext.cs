@@ -81,6 +81,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.DeparturePort).HasMaxLength(50);
             e.Property(x => x.ArrivalPort).HasMaxLength(50);
+            e.Property(x => x.DepartureTime).HasMaxLength(5);
+            e.Property(x => x.ArrivalTime).HasMaxLength(5);
             e.Property(x => x.DistanceNm).HasPrecision(12, 2);
             e.Property(x => x.SeaHours).HasPrecision(10, 2);
             e.HasIndex(x => new { x.ShipId, x.DepartureDate });

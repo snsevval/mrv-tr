@@ -20,6 +20,10 @@ public class Voyage
     public string ArrivalPort { get; set; } = "";      // ör. NLRTM (Rotterdam)
     public DateOnly DepartureDate { get; set; }
     public DateOnly ArrivalDate { get; set; }
+    /// <summary>Kalkış saati (ATD, "HH:mm") — opsiyonel.</summary>
+    public string? DepartureTime { get; set; }
+    /// <summary>Varış saati (ATA, "HH:mm") — opsiyonel.</summary>
+    public string? ArrivalTime { get; set; }
 
     public decimal? DistanceNm { get; set; }
     public decimal? SeaHours { get; set; }

@@ -905,24 +905,26 @@ function emissionsTabHtml(voyages, portTab) {
     return `<div style="background:#fcfbe8;border:1px solid #e6e2ac;color:#6b6a32;padding:10px 12px;border-radius:3px">No ${kind} emissions have been added</div>${buttons}`;
   }
   const rec = (v, r) => { const x = (v.records || []).find(c => c.regime === r); return x ? num(x.total) : '—'; };
+  const dt = (d, tm) => esc(fmtDMY(d) + (tm ? ' ' + tm : ''));
+  const company = (CURRENT_ME && CURRENT_ME.organizationName) || '';
   const body = voyages.map(v => `<tr>
       <td>${esc((v.departureDate || '').slice(0, 4))}</td>
-      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${esc(v.departureDate || '')}</td>
-      <td class="l">${esc(v.arrivalPort || '')}</td><td class="l">${esc(v.arrivalDate || '')}</td>
-      <td class="l">${(v.fuels || []).map(x => `${esc(x.fuelKey)} ${num(x.mass)}t`).join(', ')}</td>
-      <td class="l">${(v.fuels || []).map(x => x.category).filter((x, i, a) => a.indexOf(x) === i).join(', ')}</td>
-      <td>${rec(v, 'Mrv')}</td><td>${rec(v, 'Ets')}</td><td>${rec(v, 'Dcs')}</td></tr>`).join('');
+      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${dt(v.departureDate, v.departureTime)}</td>
+      <td class="l">${esc(v.arrivalPort || '')}</td><td class="l">${dt(v.arrivalDate, v.arrivalTime)}</td>
+      <td>${rec(v, 'Mrv')}</td><td class="l">${esc(company)}</td></tr>`).join('');
   return `<div class="tablewrap"><table class="calc" style="margin-top:10px">
-      <thead><tr><th>Reporting period</th><th class="l">Departure</th><th class="l">ATD</th><th class="l">Arrival</th><th class="l">ATA</th><th class="l">Fuel</th><th class="l">Category</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
+      <thead><tr><th>Reporting period</th><th class="l">Departure</th><th class="l">ATD</th><th class="l">Arrival</th><th class="l">ATA</th><th>CO₂eq emissions [t]</th><th class="l">Company</th></tr></thead>
       <tbody>${body}</tbody></table></div>${buttons}`;
 }
+// ISO tarihi (YYYY-MM-DD) → DD-MM-YYYY (THETIS gösterimi)
+function fmtDMY(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : (d || ''); }
 
 function bindShipVoyageTab(imo, tab) {
   const year = () => +($('#svYear') ? $('#svYear').value : 2026);
   const msg = () => document.getElementById('svMsg');
   $('#view').querySelectorAll('[data-sv]').forEach(b => {
     const k = b.dataset.sv;
-    if (k === 'add') b.onclick = () => openAddVoyage(imo, tab, tab === 'port');
+    if (k === 'add') b.onclick = () => openVoyageForm(imo, tab === 'port');
     else if (k === 'upload') b.onclick = () => { const fi = document.getElementById('svFile'); if (fi) fi.click(); };
     else if (k === 'template') b.onclick = () => {
       const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
@@ -949,40 +951,167 @@ function bindShipVoyageTab(imo, tab) {
   };
 }
 
-// Tek tek sefer/liman emisyonu ekle → api.recordVoyage (M3 ortak faaliyet kaydı)
-function openAddVoyage(imo, tab, portDefault) {
-  const fuelOpts = Object.entries(EF_TABLE).map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('');
-  const catOpts = Object.keys(CAT_FACTOR).map(c => `<option${(portDefault && c === 'Within port') ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  const machOpts = Object.keys(CALC_MACHINES).map(m => `<option>${esc(m)}</option>`).join('');
-  const body = `
-    <div class="form-row"><label>Kalkış limanı</label><div class="fr-field"><input id="avDep" placeholder="BRSSZ"></div></div>
-    <div class="form-row"><label>Varış limanı</label><div class="fr-field"><input id="avArr" placeholder="NLRTM"></div></div>
-    <div class="form-row"><label>Kalkış tarihi</label><div class="fr-field"><input id="avDd" type="date"></div></div>
-    <div class="form-row"><label>Varış tarihi</label><div class="fr-field"><input id="avAd" type="date"></div></div>
-    <div class="form-row"><label>Mesafe (nm)</label><div class="fr-field"><input id="avDist" type="number" placeholder="(ops.)"></div></div>
-    <div class="form-row"><label>Yakıt</label><div class="fr-field"><select id="avFuel">${fuelOpts}</select></div></div>
-    <div class="form-row"><label>Kütle (t)</label><div class="fr-field"><input id="avMass" type="number" min="0" step="any"></div></div>
-    <div class="form-row"><label>Kategori</label><div class="fr-field"><select id="avCat">${catOpts}</select></div></div>
-    <div class="form-row"><label>Makine (Cj)</label><div class="fr-field"><select id="avMach">${machOpts}</select></div></div>
-    <div class="form-row"><label>ETS yılı</label><div class="fr-field"><select id="avYear"><option>2024</option><option>2025</option><option selected>2026</option><option>2027</option><option>2028</option></select></div></div>
-    <p id="avErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>`;
-  const m = modal(portDefault ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle', body,
-    `<button class="btn dark" id="avGo">Ekle</button><button class="btn" id="avCancel">Kapat</button>`);
-  $('#avCancel').onclick = m.close;
-  $('#avGo').onclick = async () => {
-    const mass = +$('#avMass').value;
-    if (!$('#avDd').value || !$('#avAd').value) { $('#avErr').textContent = 'Kalkış ve varış tarihi gerekli.'; return; }
-    if (!(mass > 0)) { $('#avErr').textContent = 'Kütle > 0 olmalı.'; return; }
+/* ---- THETIS "Voyage emissions" akışı: çok sekmeli sefer formu + içte Add voyage emissions + iki Save ---- */
+const VF_TABS = [['voyage', 'Voyage'], ['sea', 'Time at sea'], ['dist', 'Distance travelled'], ['cargo', 'Cargo and transport work'], ['co2', 'CO₂eq Emissions'], ['ccs', 'CCS and CCU']];
+const VF_COUNTRIES = [
+  { c: 'BR', n: 'Brazil', eea: false }, { c: 'TR', n: 'Türkiye', eea: false }, { c: 'US', n: 'United States', eea: false },
+  { c: 'EG', n: 'Egypt', eea: false }, { c: 'CN', n: 'China', eea: false }, { c: 'SG', n: 'Singapore', eea: false },
+  { c: 'NL', n: 'Netherlands (EEA State)', eea: true }, { c: 'PT', n: 'Portugal (EEA State)', eea: true }, { c: 'DE', n: 'Germany (EEA State)', eea: true },
+  { c: 'ES', n: 'Spain (EEA State)', eea: true }, { c: 'IT', n: 'Italy (EEA State)', eea: true }, { c: 'FR', n: 'France (EEA State)', eea: true },
+  { c: 'GR', n: 'Greece (EEA State)', eea: true }, { c: 'NO', n: 'Norway (EEA State)', eea: true },
+];
+function vfCategory(VF) {
+  const d = VF_COUNTRIES.find(x => x.c === VF.dep.country), a = VF_COUNTRIES.find(x => x.c === VF.arr.country);
+  if (!d || !a) return 'EU–EU';
+  if (VF.dep.port && VF.dep.port === VF.arr.port) return 'Within port';
+  return d.eea && a.eea ? 'EU–EU' : d.eea && !a.eea ? 'EU→non-EU' : !d.eea && a.eea ? 'non-EU→EU' : 'Out of scope';
+}
+const vfFld = (label, html) => `<div style="display:flex;flex-direction:column;gap:3px"><span class="l">${label}</span>${html}</div>`;
+
+function openVoyageForm(imo, portMode) {
+  const VF = {
+    tab: 'voyage', unlocked: false, dep: { country: '', port: '' }, arr: { country: '', port: '' },
+    atdDate: '', atdTime: '', ataDate: '', ataTime: '', notes: '',
+    sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '' }, emissions: [],
+  };
+  const m = modal('Voyage emissions', '<div id="vfBody"></div>',
+    '<button class="btn dark" id="vfSave">Save</button><button class="btn" id="vfReset">Reset</button><button class="btn" id="vfClose">Close</button>');
+  const year = () => +((VF.atdDate || '').slice(0, 4)) || new Date().getFullYear();
+  const totals = () => { const s = k => VF.emissions.reduce((a, e) => a + (+e[k] || 0), 0); return { mrv: s('mrv'), ets: s('ets'), dcs: s('dcs'), cons: s('amount') }; };
+
+  function render() {
+    if (!VF.unlocked && VF.dep.country && VF.arr.country && VF.atdDate) VF.unlocked = true;
+    const t = totals();
+    const tabs = VF.unlocked ? VF_TABS : VF_TABS.slice(0, 1);
+    $('#vfBody').innerHTML = `
+      <div class="l" style="margin-bottom:10px">Total Voyage CO₂eq Emissions — <b>MRV:</b> ${num(t.mrv)} t · <b>ETS:</b> ${num(t.ets)} t · <b>DCS:</b> ${num(t.dcs)} t</div>
+      <div class="tabs mp-tabs">${tabs.map(([k, l]) => `<button data-vt="${k}"${k === VF.tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
+      <div id="vfTab" style="padding-top:12px;min-width:620px">${vfTabHtml(VF, t)}</div>`;
+    bind();
+  }
+  function bind() {
+    $('#vfBody').querySelectorAll('[data-vt]').forEach(b => b.onclick = () => { VF.tab = b.dataset.vt; render(); });
+    const on = (id, fn, ev) => { const el = document.getElementById(id); if (el) el[ev || (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'time' ? 'onchange' : 'oninput')] = () => fn(el.value); };
+    const unlock = () => { if (!VF.unlocked && VF.dep.country && VF.arr.country && VF.atdDate) render(); };
+    on('vfDepC', v => { VF.dep.country = v; unlock(); }); on('vfDepP', v => { VF.dep.port = v; });
+    on('vfArrC', v => { VF.arr.country = v; unlock(); }); on('vfArrP', v => { VF.arr.port = v; });
+    on('vfAtdD', v => { VF.atdDate = v; unlock(); }); on('vfAtdT', v => { VF.atdTime = v; });
+    on('vfAtaD', v => { VF.ataDate = v; }); on('vfAtaT', v => { VF.ataTime = v; });
+    on('vfNotes', v => { VF.notes = v; });
+    on('vfSeaR', v => { VF.sea.regular = v; }); on('vfSeaI', v => { VF.sea.ice = v; }); on('vfSeaA', v => { VF.sea.anchorage = v; });
+    on('vfDistR', v => { VF.dist.regular = v; }); on('vfDistI', v => { VF.dist.ice = v; }); on('vfDistL', v => { VF.dist.laden = v; });
+    on('vfCargo', v => { VF.cargo.mass = v; const tw = document.getElementById('vfTw'); if (tw) tw.textContent = num((+v || 0) * (+VF.dist.regular || 0)); });
+    const add = document.getElementById('vfAddEm'); if (add) add.onclick = () => openAddEmission(VF, year(), render);
+    $('#vfTab').querySelectorAll('[data-em-del]').forEach(b => b.onclick = () => { VF.emissions.splice(+b.dataset.emDel, 1); render(); });
+  }
+  $('#vfClose').onclick = m.close;
+  $('#vfReset').onclick = () => { openVoyageForm(imo, portMode); m.close(); };
+  $('#vfSave').onclick = async () => {
+    if (!VF.dep.country || !VF.arr.country) { toast('Kalkış ve varış ülkesi gerekli'); return; }
+    if (!VF.atdDate || !VF.ataDate) { toast('ATD ve ATA tarihi gerekli'); return; }
+    if (!VF.emissions.length) { toast('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
+    const cat = portMode ? 'Within port' : vfCategory(VF);
+    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', category: cat, redII: false }));
+    const depName = VF.dep.port || (VF_COUNTRIES.find(x => x.c === VF.dep.country) || {}).n || VF.dep.country;
+    const arrName = VF.arr.port || (VF_COUNTRIES.find(x => x.c === VF.arr.country) || {}).n || VF.arr.country;
+    const btn = $('#vfSave'); btn.disabled = true;
     try {
       await api.recordVoyage(imo, {
-        departurePort: $('#avDep').value.trim() || undefined, arrivalPort: $('#avArr').value.trim() || undefined,
-        departureDate: $('#avDd').value, arrivalDate: $('#avAd').value,
-        distanceNm: $('#avDist').value ? +$('#avDist').value : undefined,
-        etsYear: +$('#avYear').value, iceClass: false,
-        fuels: [{ fuelKey: $('#avFuel').value, mass, machine: $('#avMach').value, category: $('#avCat').value, redII: false }],
+        departurePort: depName, arrivalPort: arrName,
+        departureDate: VF.atdDate, arrivalDate: VF.ataDate,
+        departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
+        distanceNm: ((+VF.dist.regular || 0) + (+VF.dist.ice || 0)) || undefined,
+        seaHours: ((+VF.sea.regular || 0) + (+VF.sea.ice || 0) + (+VF.sea.anchorage || 0)) || undefined,
+        etsYear: year(), iceClass: false, fuels,
       });
-      m.close(); toast('Emisyon kaydı eklendi'); renderShipTab(imo, tab);
-    } catch (e) { $('#avErr').textContent = (e && e.message) || 'Eklenemedi'; }
+      m.close(); toast('Sefer kaydedildi'); renderShipTab(imo, portMode ? 'port' : 'voyage');
+    } catch (e) { toast((e && e.message) || 'Kaydedilemedi'); btn.disabled = false; }
+  };
+  render();
+}
+
+function vfTabHtml(VF, t) {
+  const cOpts = sel => `<option value="">Select country…</option>` + VF_COUNTRIES.map(x => `<option value="${x.c}"${x.c === sel ? ' selected' : ''}>${esc(x.n)}</option>`).join('');
+  const nIn = (id, val) => `<input id="${id}" type="number" min="0" step="any" value="${esc(val)}" style="max-width:160px">`;
+  const grid = inner => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px">${inner}</div>`;
+  switch (VF.tab) {
+    case 'voyage':
+      return grid(
+        vfFld('Port of departure *', `<select id="vfDepC">${cOpts(VF.dep.country)}</select><input id="vfDepP" value="${esc(VF.dep.port)}" placeholder="Port of departure" style="margin-top:4px">`) +
+        vfFld('Port of arrival *', `<select id="vfArrC">${cOpts(VF.arr.country)}</select><input id="vfArrP" value="${esc(VF.arr.port)}" placeholder="Port of arrival" style="margin-top:4px">`) +
+        vfFld('ATD *', `<span style="display:flex;gap:6px"><input id="vfAtdD" type="date" value="${esc(VF.atdDate)}"><input id="vfAtdT" type="time" value="${esc(VF.atdTime)}"></span>`) +
+        vfFld('ATA *', `<span style="display:flex;gap:6px"><input id="vfAtaD" type="date" value="${esc(VF.ataDate)}"><input id="vfAtaT" type="time" value="${esc(VF.ataTime)}"></span>`) +
+        `<div style="grid-column:1/-1">${vfFld('Additional notes', `<textarea id="vfNotes" rows="2" style="width:100%">${esc(VF.notes)}</textarea>`)}</div>`);
+    case 'sea':
+      return grid(vfFld('Regular navigation (hours)', nIn('vfSeaR', VF.sea.regular)) + vfFld('Through Ice (hours)', nIn('vfSeaI', VF.sea.ice)) + vfFld('At anchorage (hours)', nIn('vfSeaA', VF.sea.anchorage)));
+    case 'dist':
+      return grid(vfFld('Regular navigation (n mile)', nIn('vfDistR', VF.dist.regular)) + vfFld('Through Ice (n mile)', nIn('vfDistI', VF.dist.ice)) + vfFld('On laden voyage (n mile)', nIn('vfDistL', VF.dist.laden)));
+    case 'cargo':
+      return grid(vfFld('Cargo (mass) * (m tonnes)', nIn('vfCargo', VF.cargo.mass)) + vfFld('Transport work (m tonnes · n miles)', `<b id="vfTw">${num((+VF.cargo.mass || 0) * (+VF.dist.regular || 0))}</b>`));
+    case 'co2': {
+      const rows = VF.emissions.map((e, i) => `<tr>
+        <td class="l"><button class="btn" data-em-del="${i}" title="Delete" style="padding:2px 8px">×</button></td>
+        <td class="l">${esc(e.report)}</td><td class="l">${esc(EF_TABLE[e.fuelKey] ? EF_TABLE[e.fuelKey].label : e.fuelKey)}</td>
+        <td class="l">${esc(e.sourceType)} (${esc(e.sourceClass)})</td><td>${num(e.amount)}</td>
+        <td class="l">${esc(e.diff || '')}</td><td class="l">${esc(e.ef)}</td><td>${num(e.mrv)}</td></tr>`).join('');
+      return `<div class="tablewrap"><table class="calc">
+        <thead><tr><th></th><th class="l">Report</th><th class="l">Fuel Type</th><th class="l">Emissions source</th><th>Amount [t]</th><th class="l">Differentiating criteria</th><th class="l">Emission factors</th><th>CO₂eq [t]</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" class="l">No records found!</td></tr>'}</tbody></table></div>
+        <div style="margin-top:12px;display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+          <button class="btn dark" id="vfAddEm">Add emissions</button>
+          <span class="l">Total consumption <b>${num(t.cons)}</b> m tonnes</span>
+          <span class="l">Total CO₂eq — MRV: <b>${num(t.mrv)}</b> · ETS: <b>${num(t.ets)}</b> · DCS: <b>${num(t.dcs)}</b> t</span>
+        </div>`;
+    }
+    case 'ccs': return '<div class="placeholder">CCS and CCU — not implemented yet.</div>';
+    default: return '';
+  }
+}
+
+// İçteki ikinci popup: bir sefere emisyon satırı ekle (canlı MRV/ETS/DCS hesabı). Save → VF.emissions'a ekler.
+function openAddEmission(VF, year, onAdd) {
+  const fuelOpts = Object.entries(EF_TABLE).map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('');
+  const machOpts = Object.keys(CALC_MACHINES).map(mc => `<option>${esc(mc)}</option>`).join('');
+  const srcTypes = ['Main engine', 'Auxiliary engine', 'Boiler', 'Gas turbine', 'Inert gas generator', 'Other'];
+  const body = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 24px">
+      ${vfFld('Report', `<span><label class="l" style="margin-right:12px"><input type="radio" name="emRep" value="Fuel Consumption" checked> Fuel Consumption</label><label class="l"><input type="radio" name="emRep" value="Direct Emissions"> Direct Emissions</label></span>`)}
+      ${vfFld('Fuel type *', `<select id="emFuel">${fuelOpts}</select>`)}
+      ${vfFld('Emission Source Type', `<select id="emType">${srcTypes.map(x => `<option>${x}</option>`).join('')}</select>`)}
+      ${vfFld('Emission Source Class', `<select id="emClass">${machOpts}</select>`)}
+      ${vfFld('Emission Source Name', `<input id="emName" placeholder="ES1">`)}
+      ${vfFld('Amount * (m tonnes)', `<input id="emAmt" type="number" min="0" step="any" value="100">`)}
+      ${vfFld('LCV (MJ/g)', `<input id="emLcv" type="number" step="any" placeholder="(ops.)">`)}
+      ${vfFld('Differentiating criteria', `<input id="emDiff">`)}
+      ${vfFld('Emission Factors', `<b>Default</b>`)}
+    </div>
+    <div id="emCalc" style="margin-top:12px"></div>`;
+  const m2 = modal('Add voyage emissions', body, '<button class="btn dark" id="emSave">Save</button><button class="btn" id="emClose">Close</button>');
+  const read = () => ({ fuel: $('#emFuel').value, mass: +$('#emAmt').value || 0, mach: $('#emClass').value });
+  function recompute() {
+    const { fuel, mass, mach } = read();
+    const em = calcEmissions(fuel, mass, mach);
+    const ets = calcEts(em, { fuel, machine: mach, mass, category: vfCategory(VF), redII: false }, year, false);
+    $('#emCalc').innerHTML = `<div class="tablewrap"><table class="calc">
+      <thead><tr><th class="l">GHG</th><th>MRV [t]</th><th>ETS [t]</th><th>DCS [t]</th></tr></thead>
+      <tbody>
+        <tr><td class="l">CH₄</td><td>${num(em.ch4, 3)}</td><td>${num(em.ch4, 3)}</td><td>—</td></tr>
+        <tr><td class="l">CO₂</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td></tr>
+        <tr><td class="l">N₂O</td><td>${num(em.n2o, 3)}</td><td>${num(em.n2o, 3)}</td><td>—</td></tr>
+        <tr><td class="l"><b>Total CO₂eq (GWP100)</b></td><td><b>${num(em.co2e)}</b></td><td><b>${num(ets)}</b></td><td><b>${num(em.co2)}</b></td></tr>
+      </tbody></table></div>`;
+  }
+  ['emFuel', 'emAmt', 'emClass'].forEach(id => { const el = document.getElementById(id); if (el) { el.oninput = recompute; el.onchange = recompute; } });
+  recompute();
+  $('#emClose').onclick = m2.close;
+  $('#emSave').onclick = () => {
+    const { fuel, mass, mach } = read();
+    if (!(mass > 0)) { toast('Amount > 0 olmalı'); return; }
+    const em = calcEmissions(fuel, mass, mach);
+    const ets = calcEts(em, { fuel, machine: mach, mass, category: vfCategory(VF), redII: false }, year, false);
+    const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
+    VF.emissions.push({ report: rep, fuelKey: fuel, sourceType: $('#emType').value, sourceClass: mach, sourceName: $('#emName').value, amount: mass, unit: 'm tonnes', lcv: $('#emLcv').value, diff: $('#emDiff').value, ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 });
+    m2.close(); onAdd();
   };
 }
 

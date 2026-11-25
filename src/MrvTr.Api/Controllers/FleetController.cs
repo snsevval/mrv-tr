@@ -214,7 +214,8 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
     public record FuelEntryRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII);
     public record VoyageRequest(
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
-        decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass);
+        decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
+        string? DepartureTime = null, string? ArrivalTime = null);
 
     /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
     [HttpPost("ships/{imo}/voyages")]
@@ -239,6 +240,7 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
             ShipId = period.ShipId, CompanyId = org!.Id,
             DeparturePort = req.DeparturePort ?? "", ArrivalPort = req.ArrivalPort ?? "",
             DepartureDate = req.DepartureDate, ArrivalDate = req.ArrivalDate,
+            DepartureTime = req.DepartureTime, ArrivalTime = req.ArrivalTime,
             DistanceNm = req.DistanceNm, SeaHours = req.SeaHours,
             FuelEntries = req.Fuels.Select(f => new FuelEntry
             {
@@ -385,7 +387,8 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
 
         var result = voyages.Select(v => new
         {
-            v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate, v.DistanceNm,
+            v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate,
+            v.DepartureTime, v.ArrivalTime, v.DistanceNm,
             fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine }),
             records = records.Where(c => c.VoyageId == v.Id).Select(c => new
             {
