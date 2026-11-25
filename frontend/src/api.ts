@@ -161,10 +161,16 @@ export interface ErReport {
   updatedAt: string
   availableTriggers?: string[]
   events?: ErEvent[]
+  sourceVoyages?: number
 }
 export interface ErListResponse {
   count: number
   reports: ErReport[]
+}
+export interface UploadResult {
+  created: number
+  failed: number
+  errors: string[]
 }
 
 const opts: RequestInit = { credentials: 'include' }
@@ -238,6 +244,12 @@ export const api = {
   // Geminin kayıtlı seferleri + kalıcı izlenebilir hesap kayıtları
   async shipVoyages(imo: string): Promise<VoyagesResponse> {
     return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
+  },
+  // Sefer emisyonlarını TOPLU yükle (THETIS "Upload file of voyage emissions") — ; ayrılmış CSV metni
+  async uploadVoyages(imo: string, csv: string, etsYear: number, iceClass: boolean): Promise<UploadResult> {
+    return ok<UploadResult>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages/upload`, jsonPost({ csv, etsYear, iceClass })),
+    )
   },
 
   // İzleme Planları (rol-süzülü liste; durum makinesi geçişleri)

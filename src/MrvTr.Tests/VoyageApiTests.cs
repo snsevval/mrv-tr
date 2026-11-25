@@ -50,7 +50,32 @@ public class VoyageApiTests(PostgresApiFactory factory) : IClassFixture<Postgres
         Assert.Single(records.Select(r => r.InputHash).Distinct());
     }
 
+    [Fact]
+    public async Task Bulk_upload_creates_voyages_with_traceable_records()
+    {
+        var client = factory.CreateClient();
+        (await client.PostAsJsonAsync("/api/auth/login",
+            new { username = "sirket", password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
+
+        // THETIS "Upload file of voyage emissions" — ; ile ayrılmış CSV, satır başına bir sefer
+        var csv = "departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n"
+                + "BRSSZ;NLRTM;2026-03-01;2026-03-04;6000;HFO;520;non-EU→EU\n"
+                + "NLRTM;BRSSZ;2026-04-01;2026-04-04;6000;MDO;200;EU–EU\n";
+        var up = await client.PostAsJsonAsync("/api/fleet/ships/9127459/voyages/upload",
+            new { csv, etsYear = 2026, iceClass = false });
+        up.EnsureSuccessStatusCode();
+        var res = await up.Content.ReadFromJsonAsync<UploadResult>();
+        Assert.Equal(2, res!.Created);
+        Assert.Equal(0, res.Failed);
+
+        // Toplu yüklenen her sefer, tek tek girilmiş gibi 3 rejim izlenebilir kaydı üretir
+        var get = await client.GetFromJsonAsync<VoyagesEnvelope>("/api/fleet/ships/9127459/voyages");
+        Assert.Equal(2, get!.Count);
+        Assert.All(get.Voyages, v => Assert.Equal(3, v.Records.Count));
+    }
+
     private sealed record VoyagesEnvelope(int Count, List<VoyageDto> Voyages);
     private sealed record VoyageDto(List<RecordDto> Records);
     private sealed record RecordDto(string Regime, decimal Total, string RuleVersion, string InputHash);
+    private sealed record UploadResult(int Created, int Failed, string[] Errors);
 }

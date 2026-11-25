@@ -1,17 +1,17 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace MrvTr.Tests;
 
 /// <summary>
 /// M0 kabul testi (API): uygulama ayağa kalkıyor ve /api/health 200 + "ok" dönüyor.
-/// WebApplicationFactory tüm Program.cs boru hattını (DI, EF Core kaydı, controllers) gerçek biçimde kurar.
+/// İzole Testcontainers PostgreSQL üzerinde koşar (dev DB'ye / host port-forward'a bağımlı DEĞİL),
+/// tüm Program.cs boru hattını (DI, EF Core kaydı, göç, controllers) gerçek biçimde kurar.
 /// </summary>
-public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+public class HealthEndpointTests : IClassFixture<PostgresApiFactory>
 {
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly PostgresApiFactory _factory;
 
-    public HealthEndpointTests(WebApplicationFactory<Program> factory) => _factory = factory;
+    public HealthEndpointTests(PostgresApiFactory factory) => _factory = factory;
 
     [Fact]
     public async Task Health_returns_200_ok()

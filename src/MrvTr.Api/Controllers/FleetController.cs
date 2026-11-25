@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -259,6 +260,69 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
             snapshotHash = records.Count > 0 ? records[0].InputSnapshot.Hash : null,
             records = records.Select(c => new { regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote }),
         });
+    }
+
+    public record VoyageCsvRequest(string Csv, int EtsYear, bool IceClass);
+
+    /// <summary>
+    /// Sefer emisyonlarını TOPLU yükler (THETIS "Upload file of voyage emissions"). Noktalı virgülle (;)
+    /// ayrılmış CSV; başlık satırı sütun adlarını verir (makine adları virgül içerebildiği için ; tercih edildi).
+    /// Her satır = bir sefer (tek yakıt satırı). Her sefer için M3 anlık görüntü + 3 rejim hesabı üretilir.
+    /// </summary>
+    [HttpPost("ships/{imo}/voyages/upload")]
+    public async Task<IActionResult> UploadVoyages(string imo, VoyageCsvRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+
+        var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+
+        if (string.IsNullOrWhiteSpace(req.Csv)) return BadRequest(new { message = "Boş dosya." });
+        var lines = req.Csv.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length < 2) return BadRequest(new { message = "Başlık + en az bir veri satırı gerekli." });
+
+        var header = lines[0].Split(';').Select(h => h.Trim().ToLowerInvariant()).ToList();
+        int Col(string n) => header.IndexOf(n);
+        int iDep = Col("departureport"), iArr = Col("arrivalport"), iDd = Col("departuredate"), iAd = Col("arrivaldate"),
+            iDist = Col("distancenm"), iFuel = Col("fuelkey"), iMass = Col("mass"), iCat = Col("category"), iMach = Col("machine");
+        if (iFuel < 0 || iMass < 0)
+            return UnprocessableEntity(new { message = "Başlıkta en az 'fuelKey;mass' sütunları olmalı." });
+
+        int year = req.EtsYear == 0 ? Today.Year : req.EtsYear;
+        int created = 0;
+        var errors = new List<string>();
+        for (int r = 1; r < lines.Length; r++)
+        {
+            var c = lines[r].Split(';');
+            string Get(int i) => i >= 0 && i < c.Length ? c[i].Trim() : "";
+            var fuelKey = Get(iFuel);
+            if (!EmissionCalculator.Factors.ContainsKey(fuelKey)) { errors.Add($"Satır {r + 1}: bilinmeyen yakıt '{fuelKey}'"); continue; }
+            if (!decimal.TryParse(Get(iMass), NumberStyles.Any, CultureInfo.InvariantCulture, out var mass)) { errors.Add($"Satır {r + 1}: geçersiz kütle"); continue; }
+            var depDate = DateOnly.TryParse(Get(iDd), CultureInfo.InvariantCulture, out var dd) ? dd : Today;
+            var arrDate = DateOnly.TryParse(Get(iAd), CultureInfo.InvariantCulture, out var ad) ? ad : depDate;
+            decimal? dist = decimal.TryParse(Get(iDist), NumberStyles.Any, CultureInfo.InvariantCulture, out var dv) ? dv : null;
+
+            var voyage = new Voyage
+            {
+                ShipId = period.ShipId, CompanyId = org!.Id,
+                DeparturePort = Get(iDep), ArrivalPort = Get(iArr),
+                DepartureDate = depDate, ArrivalDate = arrDate, DistanceNm = dist,
+                FuelEntries = new List<FuelEntry> { new()
+                {
+                    FuelKey = fuelKey, Mass = mass,
+                    Machine = string.IsNullOrWhiteSpace(Get(iMach)) ? "Not applicable" : Get(iMach),
+                    Category = string.IsNullOrWhiteSpace(Get(iCat)) ? "EU–EU" : Get(iCat),
+                } },
+            };
+            db.Voyages.Add(voyage);
+            await BuildCalculationRecordsAsync(voyage, year, req.IceClass); // anlık görüntü + 3 rejim kaydı
+            created++;
+        }
+        await db.SaveChangesAsync();
+        return Ok(new { created, failed = errors.Count, errors });
     }
 
     /// <summary>

@@ -190,10 +190,15 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
     private async Task<object> DetailAsync(Guid id)
     {
         var r = await db.EmissionReports.Include(x => x.Ship).Include(x => x.Events).FirstAsync(x => x.Id == id);
+        // Raporun toplulaştığı kaynak sefer sayısı (M3 ortak faaliyet kaydı → ER)
+        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId).Select(v => v.Id);
+        var sourceVoyages = await db.CalculationRecords
+            .CountAsync(c => voyageIds.Contains(c.VoyageId) && c.Regime == r.Regime && c.Period == r.Period);
         return new
         {
             r.Id, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
             r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
+            sourceVoyages,
             r.CreatedAt, r.UpdatedAt,
             availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status).Select(t => t.ToString()),
             events = r.Events.OrderBy(e => e.At).Select(e => new

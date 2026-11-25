@@ -2022,21 +2022,68 @@ function renderEmissionReports() {
     <section>
       <h2 class="wsec-title" style="margin-top:14px">${esc(titleByRole[role] || 'Emisyon Raporları')}</h2>
       <p class="wsec-sub">Durum akışı (rapor Tablo 57, S1–S14): Taslak → Gönderildi(kilit) → Doğrulamada → {Doğrulandı · Düzeltme · Olumsuz} → İdareye sunuldu → İdari karar. Gönderimde içerik kilitlenir; düzeltme yeni revizyon (n+1) açar; her izinsiz geçiş kaydedilir.</p>
+      ${role === 'company' ? erUploadBar() : ''}
       ${role === 'company' ? erCreateBar() : ''}
       <div id="erList" class="l">yükleniyor…</div>
     </section>`;
   bindMessageBoard('ereports');
-  if (role === 'company') bindErCreate();
+  if (role === 'company') { bindErUpload(); bindErCreate(); }
   loadErList();
+}
+function erUploadBar() {
+  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
+  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
+  return `<div class="card" style="padding:12px;margin:8px 0;background:#f7fafb">
+    <div style="font-weight:600;color:var(--hdr);margin-bottom:4px">1) Sefer emisyonlarını gir/yükle — rapor bundan toplulaştırılır</div>
+    <p class="wsec-sub" style="margin:0 0 8px">THETIS "Upload file of voyage emissions". Noktalı virgül (;) ayrılmış CSV; başlık: <b>departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category</b> — her satır bir sefer. (Tek tek girmek için Calculator → "sefer olarak kaydet".)</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <label class="vf" style="min-width:230px">Gemi<select id="erUpShip">${shipOpts}</select></label>
+      <label class="vf">ETS yılı<select id="erUpYear">${yrOpts}</select></label>
+      <label class="vf">CSV dosyası<input type="file" id="erUpFile" accept=".csv,text/csv"></label>
+      <button class="btn dark" id="erUpGo">Yükle</button>
+      <button class="btn" id="erUpTemplate">Örnek CSV indir</button>
+    </div>
+    <div id="erUpMsg" class="l" style="margin-top:8px;min-height:16px"></div>
+  </div>`;
+}
+function bindErUpload() {
+  const tpl = $('#erUpTemplate');
+  if (tpl) tpl.onclick = () => {
+    const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
+      + 'BRSSZ;NLRTM;2026-03-01;2026-03-04;6000;HFO;520;non-EU→EU\n'
+      + 'NLRTM;BRSSZ;2026-04-01;2026-04-05;6000;MDO;200;EU–EU\n';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'sefer-emisyonlari-ornek.csv'; a.click();
+  };
+  const go = $('#erUpGo');
+  if (go) go.onclick = async () => {
+    const f = $('#erUpFile') && $('#erUpFile').files[0];
+    const msg = $('#erUpMsg');
+    if (!f) { msg.textContent = 'Önce bir CSV dosyası seçin.'; return; }
+    go.disabled = true; msg.textContent = 'yükleniyor…';
+    try {
+      const text = await f.text();
+      const r = await api.uploadVoyages($('#erUpShip').value, text, +$('#erUpYear').value, false);
+      msg.innerHTML = `<span class="ok">✓ ${r.created} sefer emisyonu yüklendi</span>`
+        + (r.failed ? ` — ${r.failed} satır atlandı: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
+      toast(r.created + ' sefer emisyonu yüklendi');
+      await loadErList();
+    } catch (e) { msg.innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
+    finally { go.disabled = false; }
+  };
 }
 function erCreateBar() {
   const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
   const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
-  return `<div class="card" style="padding:12px;margin:8px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-    <label class="vf" style="min-width:230px">Gemi<select id="erShip">${shipOpts}</select></label>
-    <label class="vf">Rejim<select id="erRegime"><option>Mrv</option><option>Ets</option><option>Dcs</option></select></label>
-    <label class="vf">Dönem (yıl)<select id="erPeriod">${yrOpts}</select></label>
-    <button class="btn dark" id="erCreate">Yeni rapor (taslak)</button>
+  return `<div class="card" style="padding:12px;margin:8px 0">
+    <div style="font-weight:600;color:var(--hdr);margin-bottom:8px">2) Raporu oluştur — seçilen gemi/rejim/dönemin sefer emisyonlarından toplulaştırır</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <label class="vf" style="min-width:230px">Gemi<select id="erShip">${shipOpts}</select></label>
+      <label class="vf">Rejim<select id="erRegime"><option>Mrv</option><option>Ets</option><option>Dcs</option></select></label>
+      <label class="vf">Dönem (yıl)<select id="erPeriod">${yrOpts}</select></label>
+      <button class="btn dark" id="erCreate">Yeni rapor (taslak)</button>
+    </div>
   </div>`;
 }
 function bindErCreate() {
@@ -2079,6 +2126,7 @@ async function loadErCard(id) {
   const btns = acts.map(a => `<button class="btn dark" data-er-act="${esc(a.t)}" data-er-id="${esc(id)}">${esc(a.label)}</button>`).join(' ');
   const lock = r.editable ? '<span class="spill green" style="margin-left:6px">düzenlenebilir</span>'
                           : '<span class="spill gray" style="margin-left:6px">🔒 kilitli (rev.' + esc(r.revision) + ')</span>';
+  const agg = `<span class="l">Toplam <b>${num(r.total)} t</b> · ${esc(r.sourceVoyages || 0)} sefer emisyonundan toplulaştırıldı</span>`;
   const evs = (r.events || []).map(e => `<tr${e.rejected ? ' style="color:#b13a60"' : ''}>
     <td class="l">${esc(mpTime(e.at))}</td>
     <td class="l">${esc(e.stepCode || '')}</td>
@@ -2087,7 +2135,7 @@ async function loadErCard(id) {
     <td class="l">rev.${esc(e.revisionAfter)}</td>
     <td class="l">${esc(e.actorOrgType)}</td></tr>`).join('');
   body.innerHTML = `
-    <div style="margin-bottom:8px">${lock}</div>
+    <div style="margin-bottom:8px">${agg}${lock}</div>
     ${btns ? `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${btns}</div>` : ''}
     <details><summary style="cursor:pointer;color:var(--hdr)">Durum olayı günlüğü — S1–S14 (${(r.events || []).length})</summary>
       <div class="tablewrap"><table class="calc" style="margin-top:6px">
