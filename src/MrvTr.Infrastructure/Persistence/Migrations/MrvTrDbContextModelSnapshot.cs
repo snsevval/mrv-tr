@@ -364,6 +364,94 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("RegimeProfiles");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Regime")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ShipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ShipId", "Regime", "Version");
+
+                    b.ToTable("MonitoringPlans");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorOrgName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("ActorOrgType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ActorUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FromStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("MonitoringPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("Rejected")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoringPlanId", "At");
+
+                    b.ToTable("MonitoringPlanEvents");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -691,6 +779,36 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Voyage");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlan", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MrvTr.Domain.Ship", "Ship")
+                        .WithMany()
+                        .HasForeignKey("ShipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+
+                    b.Navigation("Ship");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanEvent", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Monitoring.MonitoringPlan", "MonitoringPlan")
+                        .WithMany("Events")
+                        .HasForeignKey("MonitoringPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MonitoringPlan");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>
                 {
                     b.HasOne("MrvTr.Domain.Organization", "Company")
@@ -754,6 +872,11 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MrvTr.Domain.Activity.Voyage", b =>
                 {
                     b.Navigation("FuelEntries");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlan", b =>
+                {
+                    b.Navigation("Events");
                 });
 #pragma warning restore 612, 618
         }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
 using MrvTr.Domain.Activity;
 using MrvTr.Domain.Emissions;
+using MrvTr.Domain.Monitoring;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
@@ -29,6 +30,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
     public DbSet<InputSnapshot> InputSnapshots => Set<InputSnapshot>();
     public DbSet<CalculationRecord> CalculationRecords => Set<CalculationRecord>();
+    public DbSet<MonitoringPlan> MonitoringPlans => Set<MonitoringPlan>();
+    public DbSet<MonitoringPlanEvent> MonitoringPlanEvents => Set<MonitoringPlanEvent>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -115,6 +118,24 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Total).HasPrecision(18, 6);
             e.Property(x => x.ScopeNote).HasMaxLength(200);
             e.HasIndex(x => new { x.VoyageId, x.Regime });
+        });
+
+        builder.Entity<MonitoringPlan>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.HasIndex(x => new { x.ShipId, x.Regime, x.Version });
+        });
+
+        builder.Entity<MonitoringPlanEvent>(e =>
+        {
+            e.HasOne(x => x.MonitoringPlan).WithMany(p => p.Events).HasForeignKey(x => x.MonitoringPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Trigger).HasMaxLength(40);
+            e.Property(x => x.ActorOrgName).HasMaxLength(200);
+            e.Property(x => x.ActorUserId).HasMaxLength(450);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasIndex(x => new { x.MonitoringPlanId, x.At });
         });
 
         builder.Entity<ApplicationUser>(e =>

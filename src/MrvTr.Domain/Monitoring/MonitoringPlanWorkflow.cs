@@ -1,0 +1,50 @@
+namespace MrvTr.Domain.Monitoring;
+
+/// <summary>İzleme Planı durum makinesi tetikleyicileri (rapor Tablo 26).</summary>
+public enum MpTrigger
+{
+    DogrulayiciyaGonder, // Taslak / Revizyonda → Doğrulayıcıda   (ŞİRKET)
+    Degerlendir,         // Doğrulayıcıda → Değerlendirildi        (DOĞRULAYICI)
+    RevizyonIste,        // Doğrulayıcıda → Revizyonda             (DOĞRULAYICI)
+    RevizyonaAl,         // Değerlendirildi → Revizyonda           (ŞİRKET: yeni yakıt/kaynak → plan revize)
+    IdareyeSun           // Değerlendirildi → İdareye sunuldu      (ŞİRKET)
+}
+
+/// <summary>
+/// İzleme Planı durum makinesi (rapor Tablo 26, YG-025). TEK yetkili geçiş kümesi burada tanımlıdır;
+/// controller bunun dışında durum değiştiremez. İki değişmez ilke gömülü:
+///  (1) yalnız tabloda tanımlı (durum,tetikleyici) çifti geçerlidir — başka her şey reddedilir;
+///  (2) her tetikleyiciyi yalnız İLGİLİ kurum türü yapabilir (gönderim ≠ doğrulama; Tablo 45).
+/// "Güncelliğini yitirdi" kullanıcı tetikleyicisi değildir: yeni sürüm oluşturulunca otomatik uygulanır.
+/// </summary>
+public static class MonitoringPlanWorkflow
+{
+    private static readonly Dictionary<(MonitoringPlanStatus From, MpTrigger Trigger), MonitoringPlanStatus> Map = new()
+    {
+        { (MonitoringPlanStatus.Taslak,          MpTrigger.DogrulayiciyaGonder), MonitoringPlanStatus.Dogrulayicida },
+        { (MonitoringPlanStatus.Revizyonda,      MpTrigger.DogrulayiciyaGonder), MonitoringPlanStatus.Dogrulayicida },
+        { (MonitoringPlanStatus.Dogrulayicida,   MpTrigger.Degerlendir),         MonitoringPlanStatus.Degerlendirildi },
+        { (MonitoringPlanStatus.Dogrulayicida,   MpTrigger.RevizyonIste),        MonitoringPlanStatus.Revizyonda },
+        { (MonitoringPlanStatus.Degerlendirildi, MpTrigger.RevizyonaAl),         MonitoringPlanStatus.Revizyonda },
+        { (MonitoringPlanStatus.Degerlendirildi, MpTrigger.IdareyeSun),          MonitoringPlanStatus.IdareyeSunuldu },
+    };
+
+    /// <summary>Bu tetikleyiciyi yalnız bu kurum türü yapabilir.</summary>
+    public static OrganizationType ActorFor(MpTrigger trigger) => trigger switch
+    {
+        MpTrigger.Degerlendir or MpTrigger.RevizyonIste => OrganizationType.Dogrulayici,
+        _ => OrganizationType.Sirket,
+    };
+
+    /// <summary>(from,trigger) tablо da varsa hedef durumu verir; yoksa false (izinsiz geçiş).</summary>
+    public static bool TryNext(MonitoringPlanStatus from, MpTrigger trigger, out MonitoringPlanStatus to)
+        => Map.TryGetValue((from, trigger), out to);
+
+    /// <summary>Bir durumdan yapılabilecek tüm yetkili tetikleyiciler (arayüz düğmeleri için).</summary>
+    public static IEnumerable<MpTrigger> TriggersFrom(MonitoringPlanStatus from)
+        => Map.Keys.Where(k => k.From == from).Select(k => k.Trigger);
+
+    /// <summary>Son durumlar — başka geçiş yok.</summary>
+    public static bool IsTerminal(MonitoringPlanStatus s)
+        => s is MonitoringPlanStatus.IdareyeSunuldu or MonitoringPlanStatus.GuncelligiYitirdi;
+}

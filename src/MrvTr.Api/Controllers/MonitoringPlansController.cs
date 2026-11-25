@@ -1,0 +1,226 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MrvTr.Domain;
+using MrvTr.Domain.Monitoring;
+using MrvTr.Infrastructure.Identity;
+using MrvTr.Infrastructure.Persistence;
+
+namespace MrvTr.Api.Controllers;
+
+/// <summary>
+/// İzleme Planı (İP) yaşam döngüsü — rapor Tablo 26, YG-021…027. Durum yalnız
+/// <see cref="MonitoringPlanWorkflow"/> üzerinden ilerler; controller durumu elle değiştirmez.
+/// Üç değişmez ilke uygulanır:
+///  • gönderim ≠ doğrulama ≠ idari görünüm: her tetikleyiciyi yalnız ilgili kurum türü yapar;
+///  • erişim = kurum + ilişki (şirket→sorumluluk, doğrulayıcı→atama) + belge durumu;
+///  • izinsiz/geçersiz geçiş REDDEDİLİR ama durum-olayı günlüğüne Rejected=true olarak KAYDEDİLİR.
+/// </summary>
+[Authorize]
+[ApiController]
+[Route("api/monitoring-plans")]
+public class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+{
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    public record CreatePlanRequest(string Imo, Regime Regime, string? Title);
+    public record NoteRequest(string? Note);
+
+    private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null) return (null, null, Unauthorized());
+        var org = await db.Organizations.FindAsync(user.OrganizationId);
+        if (org is null) return (null, null, Forbid());
+        return (user, org, null);
+    }
+
+    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId) =>
+        db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId
+            && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+
+    private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
+        db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
+            && (verifierId == null || a.VerifierId == verifierId)
+            && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
+
+    private static MonitoringPlanEvent Event(MonitoringPlan plan, MonitoringPlanStatus from, MonitoringPlanStatus to,
+        string trigger, Organization actor, ApplicationUser user, bool rejected, string? note) => new()
+    {
+        MonitoringPlanId = plan.Id, FromStatus = from, ToStatus = to, Trigger = trigger,
+        ActorOrgType = actor.Type, ActorOrgName = actor.Name, ActorUserId = user.Id,
+        Rejected = rejected, Note = note,
+    };
+
+    // ===================== Oluşturma (yeni sürüm) =====================
+    /// <summary>Yeni İP taslağı (ŞİRKET). Aynı gemi+rejimde önceki aktif plan "Güncelliğini yitirdi"ye geçer.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Create(CreatePlanRequest req)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+
+        var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id
+                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+
+        var prior = await db.MonitoringPlans
+            .Where(p => p.ShipId == period.ShipId && p.Regime == req.Regime
+                && p.Status != MonitoringPlanStatus.GuncelligiYitirdi)
+            .OrderByDescending(p => p.Version).FirstOrDefaultAsync();
+        var version = (prior?.Version ?? 0) + 1;
+
+        if (prior is not null)
+        {
+            var from = prior.Status;
+            prior.Status = MonitoringPlanStatus.GuncelligiYitirdi;
+            prior.UpdatedAt = DateTime.UtcNow;
+            db.MonitoringPlanEvents.Add(Event(prior, from, MonitoringPlanStatus.GuncelligiYitirdi,
+                "SurumDegisimi", org, user!, false, $"Sürüm {version} oluşturuldu."));
+        }
+
+        var plan = new MonitoringPlan
+        {
+            ShipId = period.ShipId, CompanyId = org.Id, Regime = req.Regime,
+            Version = version, Status = MonitoringPlanStatus.Taslak, Title = req.Title,
+        };
+        db.MonitoringPlans.Add(plan);
+        db.MonitoringPlanEvents.Add(Event(plan, MonitoringPlanStatus.Taslak, MonitoringPlanStatus.Taslak,
+            "Olusturuldu", org, user!, false, null));
+        await db.SaveChangesAsync();
+        return Created($"/api/monitoring-plans/{plan.Id}", await DetailAsync(plan.Id));
+    }
+
+    // ===================== Durum geçişleri =====================
+    [HttpPost("{id:guid}/submit")]
+    public Task<IActionResult> Submit(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.DogrulayiciyaGonder, body?.Note);
+
+    [HttpPost("{id:guid}/assess")]
+    public Task<IActionResult> Assess(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.Degerlendir, body?.Note);
+
+    [HttpPost("{id:guid}/request-revision")]
+    public Task<IActionResult> RequestRevision(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.RevizyonIste, body?.Note);
+
+    [HttpPost("{id:guid}/revise")]
+    public Task<IActionResult> Revise(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.RevizyonaAl, body?.Note);
+
+    [HttpPost("{id:guid}/submit-to-authority")]
+    public Task<IActionResult> SubmitToAuthority(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.IdareyeSun, body?.Note);
+
+    private async Task<IActionResult> TransitionAsync(Guid id, MpTrigger trigger, string? note)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+
+        var plan = await db.MonitoringPlans.Include(p => p.Ship).FirstOrDefaultAsync(p => p.Id == id);
+        if (plan is null) return NotFound();
+
+        // 1) Aktör yetkisi: doğru kurum türü + geçerli ilişki (gönderim ≠ doğrulama)
+        var requiredType = MonitoringPlanWorkflow.ActorFor(trigger);
+        bool authorized = org!.Type == requiredType && requiredType switch
+        {
+            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id),
+            OrganizationType.Dogrulayici => await HasActiveAssignment(plan.ShipId, plan.Regime, org.Id),
+            _ => false,
+        };
+        if (!authorized)
+            return await Reject(plan, trigger, org, user, StatusCodes.Status403Forbidden,
+                "Bu geçiş için yetkiniz yok.", note ?? "Yetkisiz aktör.");
+
+        // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart (yoksa plan doğrulayıcıya ulaşamaz)
+        if (trigger == MpTrigger.DogrulayiciyaGonder && !await HasActiveAssignment(plan.ShipId, plan.Regime, null))
+            return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
+                "Önce bu rejim için yetkili doğrulayıcı atayın.", note ?? "Atanmış doğrulayıcı yok.");
+
+        // 3) Durum geçişi tabloda tanımlı mı? (izinsiz geçiş → reddet + kaydet)
+        if (!MonitoringPlanWorkflow.TryNext(plan.Status, trigger, out var to))
+            return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
+                $"'{plan.Status}' durumunda '{trigger}' geçişi yapılamaz.", note ?? "Geçersiz durum geçişi.");
+
+        var fromStatus = plan.Status;
+        plan.Status = to;
+        plan.UpdatedAt = DateTime.UtcNow;
+        db.MonitoringPlanEvents.Add(Event(plan, fromStatus, to, trigger.ToString(), org, user, false, note));
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(plan.Id));
+    }
+
+    /// <summary>İzinsiz/geçersiz geçiş: durum DEĞİŞMEZ; yalnız Rejected=true olayı eklenir (denetim izi).</summary>
+    private async Task<IActionResult> Reject(MonitoringPlan plan, MpTrigger trigger, Organization org,
+        ApplicationUser user, int status, string message, string note)
+    {
+        db.MonitoringPlanEvents.Add(Event(plan, plan.Status, plan.Status, trigger.ToString(), org, user, true, note));
+        await db.SaveChangesAsync();
+        return StatusCode(status, new { message, recorded = true });
+    }
+
+    // ===================== Görüntüleme (rol-süzülü) =====================
+    [HttpGet]
+    public async Task<IActionResult> List()
+    {
+        var (_, org, error) = await ActorAsync();
+        if (error is not null) return error;
+
+        var q = Visible(db.MonitoringPlans.Include(p => p.Ship), org!);
+        var plans = await q.OrderByDescending(p => p.UpdatedAt).Select(p => new
+        {
+            p.Id, imo = p.Ship.Imo, shipName = p.Ship.Name, regime = p.Regime.ToString(),
+            p.Version, status = p.Status.ToString(), p.Title, p.UpdatedAt,
+        }).ToListAsync();
+        return Ok(new { count = plans.Count, plans });
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> Get(Guid id)
+    {
+        var (_, org, error) = await ActorAsync();
+        if (error is not null) return error;
+
+        bool visible = await Visible(db.MonitoringPlans, org!).AnyAsync(p => p.Id == id);
+        if (!visible) return NotFound(); // görünmüyorsa varlığını sızdırma
+        return Ok(await DetailAsync(id));
+    }
+
+    /// <summary>Rol + ilişki + belge durumuna göre görünür plan kümesi (rapor Tablo 41–42).</summary>
+    private IQueryable<MonitoringPlan> Visible(IQueryable<MonitoringPlan> q, Organization org)
+    {
+        switch (org.Type)
+        {
+            case OrganizationType.Sirket:
+                return q.Where(p => p.CompanyId == org.Id);
+            case OrganizationType.Dogrulayici:
+                // yalnız atandığı gemi+rejim VE taslak-dışı (sunulmuş olanı görür)
+                var assigned = db.VerifierAssignments.Where(a => a.VerifierId == org.Id
+                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
+                return q.Where(p => p.Status != MonitoringPlanStatus.Taslak
+                    && assigned.Any(a => a.ShipId == p.ShipId && a.Regime == p.Regime));
+            case OrganizationType.YetkiliIdare:
+                // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar)
+                return q.Where(p => p.Status == MonitoringPlanStatus.IdareyeSunuldu);
+            default:
+                return q.Where(_ => false); // Sistem yönetimi iş verisi içeriğini görmez
+        }
+    }
+
+    private async Task<object> DetailAsync(Guid id)
+    {
+        var plan = await db.MonitoringPlans.Include(p => p.Ship).Include(p => p.Events)
+            .FirstAsync(p => p.Id == id);
+        return new
+        {
+            plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
+            plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
+            availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),
+            terminal = MonitoringPlanWorkflow.IsTerminal(plan.Status),
+            events = plan.Events.OrderBy(e => e.At).Select(e => new
+            {
+                from = e.FromStatus.ToString(), to = e.ToStatus.ToString(), e.Trigger,
+                actorOrgType = e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At,
+            }),
+        };
+    }
+}
