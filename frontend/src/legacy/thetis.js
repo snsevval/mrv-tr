@@ -822,27 +822,43 @@ function openShipActions(btn, s) {
 
 /* ===================== Gemi detay (My Fleet → Actions → Ship → Edit) — THETIS gemi sayfası =====================
    Sefer/Liman emisyonları girişi + toplu CSV yükleme BURADA (rapor bu veriden toplulaştırılır). */
-const SHIP_TABS = [['sefer', 'Sefer emisyonları'], ['liman', 'Liman emisyonları'], ['yillik', 'Yıllık emisyon'], ['gemi', 'Gemi']];
+const SHIP_TABS = [
+  ['ship', 'Ship'], ['company', 'Company'], ['verifier', 'Verifier'],
+  ['voyage', 'Voyage emissions'], ['port', 'Port emissions'], ['annual', 'Annual emissions'],
+  ['figures', 'Voyage figures'], ['publication', 'Publication of information'], ['docs', 'Docs'],
+];
 
 function renderShipEdit(imo, tab) {
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo);
-  if (!s) { $('#view').innerHTML = messageBoardHtml('myfleet') + '<div class="placeholder">Gemi bulunamadı.</div>'; bindMessageBoard('myfleet'); return; }
-  tab = SHIP_TABS.some(([k]) => k === tab) ? tab : 'sefer';
+  if (!s) { $('#view').innerHTML = messageBoardHtml('myfleet') + '<div class="placeholder">Ship not found.</div>'; bindMessageBoard('myfleet'); return; }
+  tab = SHIP_TABS.some(([k]) => k === tab) ? tab : 'voyage';
   $('#view').innerHTML = `${messageBoardHtml('myfleet')}
   <section class="detail">
     <div class="bar">
       <button class="btn" id="toFleet">MyFleet</button>
-      <button class="btn dark">Ship — ${esc(s.name)}</button>
+      <button class="btn dark" id="shipBtn">Ship</button>
+      <button class="btn split" id="mpMenu">Monitoring Plan<i></i></button>
+      <button class="btn split" id="erMenu">Emission Report<i></i></button>
+      <span class="right">
+        <button class="btn" id="dlBtn">Download</button>
+        <button class="btn" id="printBtn">Print to PDF</button>
+        <button class="btn" id="histBtn">Data history</button>
+      </span>
     </div>
-    <div class="summary">
-      ${field('IMO', s.imo)}${field('Ad', s.name)}${field('Tip', s.type || '')}${fieldHtml('Bayrak', flag(s.flag))}
-      ${field('Şirket', s.companyName || '')}${field('Doğrulayıcı', s.verifier || '—')}
+    <div class="summary mp">
+      ${field('IMO', s.imo)}${field('Name', s.name)}${field('MRV MP status', '—')}
+      ${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}${field('MRV ER status', '—')}
     </div>
     <div class="tabs mp-tabs">${SHIP_TABS.map(([k, l]) => `<button data-stab="${k}"${k === tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
-    <div id="shipTab"><span class="l">yükleniyor…</span></div>
+    <div id="shipTab"><span class="l">loading…</span></div>
   </section>`;
   bindMessageBoard('myfleet');
   $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
+  $('#printBtn').onclick = () => window.print();
+  $('#dlBtn').onclick = () => toast('Download — ' + s.name);
+  $('#histBtn').onclick = () => toast('Data history — ' + s.name);
+  $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => { location.hash = '#private/mplans'; }); };
+  $('#erMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="er">MRV Emission Report</div>', () => { location.hash = '#private/ereports'; }); };
   $('#view').querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/${b.dataset.stab}`; });
   renderShipTab(imo, tab);
 }
@@ -850,53 +866,54 @@ function renderShipEdit(imo, tab) {
 async function renderShipTab(imo, tab) {
   const box = document.getElementById('shipTab'); if (!box) return;
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo) || {};
-  if (tab === 'gemi') {
-    box.innerHTML = `<div class="summary" style="margin-top:10px">
-      ${field('IMO', s.imo)}${field('Ad', s.name)}${field('Gemi tipi', s.type || '')}${fieldHtml('Bayrak', flag(s.flag))}
-      ${field('Şirket', s.companyName || '')}${field('Doğrulayıcı atamaları', s.verifier || '—')}</div>
-      <p class="wsec-sub" style="margin-top:8px">Gemi künyesi (M2). Düzenlenebilir alanlar sonraki milestone'da.</p>`;
-    return;
-  }
-  box.innerHTML = '<span class="l">yükleniyor…</span>';
+  // Bilgi sekmeleri
+  if (tab === 'ship') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('IMO', s.imo)}${field('Name', s.name)}${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}</div>`; return; }
+  if (tab === 'company') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('Company', s.companyName || '')}</div>`; return; }
+  if (tab === 'verifier') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('Verifier', s.verifier || '—')}</div>`; return; }
+  if (tab === 'figures' || tab === 'publication' || tab === 'docs') { box.innerHTML = '<div class="placeholder">This section is not implemented yet.</div>'; return; }
+
+  // Emisyon veri sekmeleri (gerçek backend) — rapor bu kayıtlardan toplulaştırılır
+  box.innerHTML = '<span class="l">loading…</span>';
   let voyages;
   try { voyages = (await api.shipVoyages(imo)).voyages || []; }
-  catch (e) { box.innerHTML = '<div class="l">Yüklenemedi: ' + esc((e && e.message) || e) + '</div>'; return; }
+  catch (e) { box.innerHTML = '<div class="placeholder">Could not load emissions: ' + esc((e && e.message) || e) + '</div>'; return; }
 
   const isPort = v => (v.fuels || []).length > 0 && (v.fuels || []).every(f => f.category === 'Within port');
-  if (tab === 'yillik') { box.innerHTML = annualEmissionsHtml(voyages); return; }
-  const portTab = tab === 'liman';
+  if (tab === 'annual') { box.innerHTML = annualEmissionsHtml(voyages); return; }
+  const portTab = tab === 'port';
   const rows = voyages.filter(v => portTab ? isPort(v) : !isPort(v));
-  box.innerHTML = voyageEmissionsHtml(rows, portTab);
+  box.innerHTML = emissionsTabHtml(rows, portTab);
   bindShipVoyageTab(imo, tab);
 }
 
-function voyageEmissionsHtml(voyages, portTab) {
-  const rec = (v, r) => { const x = (v.records || []).find(c => c.regime === r); return x ? num(x.total) : '—'; };
-  const body = voyages.map(v => {
-    const f = (v.fuels || []).map(x => `${esc(x.fuelKey)} ${num(x.mass)}t`).join(', ');
-    const cat = (v.fuels || []).map(x => x.category).filter((x, i, a) => a.indexOf(x) === i).join(', ');
-    return `<tr>
-      <td>${esc((v.departureDate || '').slice(0, 4))}</td>
-      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${esc(v.arrivalPort || '')}</td>
-      <td>${v.distanceNm ? num(v.distanceNm) : ''}</td>
-      <td class="l">${f}</td><td class="l">${esc(cat)}</td>
-      <td>${rec(v, 'Mrv')}</td><td>${rec(v, 'Ets')}</td><td>${rec(v, 'Dcs')}</td></tr>`;
-  }).join('');
+function emissionsTabHtml(voyages, portTab) {
+  const kind = portTab ? 'Port' : 'Voyage';
+  const addLabel = portTab ? 'Add Port emission' : 'Add Voyage emission';
+  const upLabel = portTab ? 'Upload file of port emissions' : 'Upload file of voyage emissions';
   const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
-  return `
-    <p class="wsec-sub" style="margin:10px 0 6px">${portTab ? 'Rıhtımda (liman içi) emisyonlar' : 'Deniz seferi emisyonları'} — Emisyon Raporu bu kayıtlardan toplulaştırılır (THETIS: "Voyage/Port emissions"). Tek tek ekle veya dosyadan toplu yükle.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-      <button class="btn dark" data-sv="add">${portTab ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle'}</button>
-      <label class="l">ETS yılı <select id="svYear">${yrOpts}</select></label>
-      <button class="btn" data-sv="upload">Dosyadan yükle (CSV)</button>
-      <button class="btn" data-sv="template">Örnek CSV indir</button>
+  const buttons = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
+      <button class="btn dark" data-sv="add">${addLabel}</button>
+      <button class="btn dark" data-sv="upload">${upLabel}</button>
+      <label class="l" style="margin-left:6px">ETS year <select id="svYear">${yrOpts}</select></label>
+      <button class="btn" data-sv="template">Sample CSV</button>
       <input type="file" id="svFile" accept=".csv,text/csv" style="display:none">
     </div>
-    <div id="svMsg" class="l" style="margin-bottom:8px;min-height:16px"></div>
-    <div class="tablewrap"><table class="calc">
-      <thead><tr><th>Dönem</th><th class="l">Kalkış</th><th class="l">Varış</th><th>Mesafe [nm]</th><th class="l">Yakıt</th><th class="l">Kategori</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
-      <tbody>${body || `<tr><td colspan="9" class="l">Kayıt yok. "${portTab ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle'}" veya "Dosyadan yükle (CSV)".</td></tr>`}</tbody>
-    </table></div>`;
+    <div id="svMsg" class="l" style="margin-top:8px;min-height:16px"></div>`;
+  if (!voyages.length) {
+    return `<div style="background:#fcfbe8;border:1px solid #e6e2ac;color:#6b6a32;padding:10px 12px;border-radius:3px">No ${kind} emissions have been added</div>${buttons}`;
+  }
+  const rec = (v, r) => { const x = (v.records || []).find(c => c.regime === r); return x ? num(x.total) : '—'; };
+  const body = voyages.map(v => `<tr>
+      <td>${esc((v.departureDate || '').slice(0, 4))}</td>
+      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${esc(v.departureDate || '')}</td>
+      <td class="l">${esc(v.arrivalPort || '')}</td><td class="l">${esc(v.arrivalDate || '')}</td>
+      <td class="l">${(v.fuels || []).map(x => `${esc(x.fuelKey)} ${num(x.mass)}t`).join(', ')}</td>
+      <td class="l">${(v.fuels || []).map(x => x.category).filter((x, i, a) => a.indexOf(x) === i).join(', ')}</td>
+      <td>${rec(v, 'Mrv')}</td><td>${rec(v, 'Ets')}</td><td>${rec(v, 'Dcs')}</td></tr>`).join('');
+  return `<div class="tablewrap"><table class="calc" style="margin-top:10px">
+      <thead><tr><th>Reporting period</th><th class="l">Departure</th><th class="l">ATD</th><th class="l">Arrival</th><th class="l">ATA</th><th class="l">Fuel</th><th class="l">Category</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
+      <tbody>${body}</tbody></table></div>${buttons}`;
 }
 
 function bindShipVoyageTab(imo, tab) {
@@ -904,7 +921,7 @@ function bindShipVoyageTab(imo, tab) {
   const msg = () => document.getElementById('svMsg');
   $('#view').querySelectorAll('[data-sv]').forEach(b => {
     const k = b.dataset.sv;
-    if (k === 'add') b.onclick = () => openAddVoyage(imo, tab, tab === 'liman');
+    if (k === 'add') b.onclick = () => openAddVoyage(imo, tab, tab === 'port');
     else if (k === 'upload') b.onclick = () => { const fi = document.getElementById('svFile'); if (fi) fi.click(); };
     else if (k === 'template') b.onclick = () => {
       const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
