@@ -1724,6 +1724,10 @@ function renderCalculator() {
         <button class="btn" data-c="reset">Reset to example</button>
       </div>
       <div class="calc-eua"><div class="n">${int(Math.round(tEts))} EUA</div><div class="l">Allowances to surrender (whole tonnes CO₂e, 30 Sept Y+1)</div></div>
+      <div class="card" style="margin:14px 0;padding:14px;border:1px solid var(--input-border);background:#f7fafb">
+        <div style="font-weight:600;color:var(--hdr);margin-bottom:8px">MRV-TR sunucusu — gerçek hesap motoru (rapor Böl.4): MRV · ETS · DCS</div>
+        <div id="calcServer" class="l">hesaplanıyor…</div>
+      </div>
       <div class="valid">
         <h3 class="wsec-title">Formula validation — guidance examples (GD No.1 §4.7)</h3>
         <p class="wsec-sub">The engine must reproduce the guidance benchmarks exactly.</p>
@@ -1745,6 +1749,23 @@ function renderCalculator() {
   $('[data-c="ice"]').onchange = e => { C.ice = e.target.checked; renderCalculator(); };
   $('[data-c="add"]').onclick = () => { C.lines.push({ fuel: 'MDO', machine: 'Not applicable', mass: 0, category: 'EU–EU', redII: false }); renderCalculator(); };
   $('[data-c="reset"]').onclick = () => { state.calc = newCalc(); renderCalculator(); };
+
+  // Aynı yakıt satırlarını GERÇEK backend hesap motoruna gönder (MRV/ETS/DCS)
+  (async function serverCompute() {
+    const box = document.getElementById('calcServer');
+    if (!box) return;
+    const fuels = C.lines.map(ln => ({ fuelKey: ln.fuel, mass: +ln.mass || 0, machine: ln.machine, category: ln.category, redII: !!ln.redII }));
+    try {
+      const r = await api.computeEmissions(fuels, C.year, C.ice);
+      box.innerHTML = `<div style="display:flex;gap:32px;flex-wrap:wrap">
+        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.mrv)}</div><div class="l">MRV CO₂e [t]</div></div>
+        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.ets)}</div><div class="l">ETS CO₂e [t] (${C.year}${C.ice ? ', buz' : ''})</div></div>
+        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.dcs)}</div><div class="l">DCS CO₂ [t]</div></div>
+      </div>`;
+    } catch (e) {
+      box.textContent = 'Sunucu hesabı başarısız: ' + ((e && e.message) || e);
+    }
+  })();
 }
 
 /* ===================== Data quality control (report Böl. 4.2, Tablo 4.2 — 15 rules SK-01…15) ===================== */

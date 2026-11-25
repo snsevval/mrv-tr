@@ -101,6 +101,21 @@ export const api = {
   async unassignVerifier(imo: string, regime: Regime): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/unassign-verifier`, jsonPost({ regime })))
   },
+
+  // Durumsuz emisyon hesabı (MRV/ETS/DCS) — rapor Böl.4
+  async computeEmissions(
+    fuels: { fuelKey: string; mass: number; machine?: string; category?: string; redII?: boolean }[],
+    etsYear: number,
+    iceClass: boolean,
+  ): Promise<EmissionResult> {
+    return ok<EmissionResult>(await fetch('/api/emissions/compute', jsonPost({ fuels, etsYear, iceClass })))
+  },
+}
+
+export interface EmissionResult {
+  mrv: number
+  ets: number
+  dcs: number
 }
 
 export const WORKSPACE_TR: Record<Workspace, string> = {
