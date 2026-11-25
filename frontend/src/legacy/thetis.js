@@ -1467,21 +1467,22 @@ const NAV_SVG = {
   oversight: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>',
   calculator: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4"/></svg>',
   quality: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 7.8-7 9-4-1.2-7-4.4-7-9V6z"/><path d="M8.7 12l2.2 2.2 4.4-4.6"/></svg>',
+  mplans: '<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9.5 13l1.8 1.8 3.4-3.6"/></svg>',
 };
 const NAV_LABEL = {
   myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
-  calculator: 'Calculator', quality: 'Data Quality',
+  calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları',
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
-               nav: ['myfleet', 'mycompanies', 'config', 'support', 'verifier', 'calculator', 'quality'], home: '#private/mycompanies' },
+               nav: ['myfleet', 'mycompanies', 'mplans', 'config', 'support', 'verifier', 'calculator', 'quality'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['verification', 'support'], home: '#private/verification' },
+               nav: ['verification', 'mplans', 'support'], home: '#private/verification' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
-               nav: ['oversight', 'config', 'support'], home: '#private/oversight' },
+               nav: ['oversight', 'mplans', 'config', 'support'], home: '#private/oversight' },
 };
 const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrulayıcı)', flagstate: 'Flag State (Bayrak Devleti)', authority: 'Authority (Kurum)' };
 
@@ -1865,6 +1866,117 @@ function bindVoyagePanel() {
   loadVoyages(V.imo);
 }
 
+/* ===================== M4: İzleme Planları — durum makinesi (rapor Tablo 26, YG-021…027) ===================== */
+const MP_STATUS_TR = {
+  Taslak: 'Taslak', Dogrulayicida: 'Doğrulayıcıda', Degerlendirildi: 'Değerlendirildi',
+  Revizyonda: 'Revizyonda', GuncelligiYitirdi: 'Güncelliğini yitirdi', IdareyeSunuldu: 'İdareye sunuldu',
+};
+const MP_STATUS_PILL = {
+  Taslak: 'gray', Dogrulayicida: 'blue', Degerlendirildi: 'teal',
+  Revizyonda: 'red', GuncelligiYitirdi: 'gray', IdareyeSunuldu: 'amber',
+};
+const MP_TRIG_TR = {
+  Olusturuldu: 'Oluşturuldu', SurumDegisimi: 'Sürüm değişimi (üstü örtüldü)',
+  DogrulayiciyaGonder: 'Doğrulayıcıya gönderildi', Degerlendir: 'Değerlendirildi (olumlu)',
+  RevizyonIste: 'Revizyon istendi', RevizyonaAl: 'Revizyona alındı', IdareyeSun: 'İdareye sunuldu',
+};
+// Tetikleyici → { uç nokta, etiket, bu eylemi yapan rol } (gönderim ≠ doğrulama)
+const MPLAN_ACTIONS = {
+  DogrulayiciyaGonder: { ep: 'submit', label: 'Doğrulayıcıya gönder', role: 'company' },
+  RevizyonaAl:         { ep: 'revise', label: 'Revizyona al', role: 'company' },
+  IdareyeSun:          { ep: 'submit-to-authority', label: 'İdareye sun', role: 'company' },
+  Degerlendir:         { ep: 'assess', label: 'Değerlendir (olumlu)', role: 'verifier' },
+  RevizyonIste:        { ep: 'request-revision', label: 'Revizyon iste', role: 'verifier' },
+};
+const mpTime = s => { try { return new Date(s).toLocaleString('tr-TR'); } catch (e) { return s; } };
+
+function renderMonitoringPlans() {
+  const role = state.role;
+  const titleByRole = {
+    company: 'İzleme Planları — filonuz',
+    verifier: 'İzleme Planları — atandığınız gemiler',
+    authority: 'İzleme Planları — size sunulanlar',
+  };
+  $('#view').innerHTML = messageBoardHtml('mplans') + `
+    <section>
+      <h2 class="wsec-title" style="margin-top:14px">${esc(titleByRole[role] || 'İzleme Planları')}</h2>
+      <p class="wsec-sub">Durum akışı (rapor Tablo 26): Taslak → Doğrulayıcıda → Değerlendirildi → {Revizyonda · İdareye sunuldu}. Gönderim ≠ doğrulama: her geçişi yalnız ilgili taraf yapar; her geçiş ve her izinsiz deneme değişmez olay günlüğüne yazılır.</p>
+      ${role === 'company' ? mpCreateBar() : ''}
+      <div id="mpList" class="l">yükleniyor…</div>
+    </section>`;
+  bindMessageBoard('mplans');
+  if (role === 'company') bindMpCreate();
+  loadMpList();
+}
+
+function mpCreateBar() {
+  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
+  return `<div class="card" style="padding:12px;margin:8px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <label class="vf" style="min-width:230px">Gemi<select id="mpShip">${shipOpts}</select></label>
+    <label class="vf">Rejim<select id="mpRegime"><option>Mrv</option><option>Ets</option><option>Dcs</option></select></label>
+    <label class="vf" style="min-width:220px">Başlık (opsiyonel)<input id="mpTitle" placeholder="İzleme Planı"></label>
+    <button class="btn dark" id="mpCreate">Yeni plan (taslak)</button>
+  </div>`;
+}
+function bindMpCreate() {
+  const btn = $('#mpCreate'); if (!btn) return;
+  btn.onclick = async () => {
+    const imo = $('#mpShip') && $('#mpShip').value, regime = $('#mpRegime').value, title = $('#mpTitle').value.trim() || undefined;
+    if (!imo) { toast('Önce filonuza gemi ekleyin'); return; }
+    btn.disabled = true;
+    try { await api.createPlan(imo, regime, title); toast('İzleme Planı taslağı oluşturuldu'); await loadMpList(); }
+    catch (e) { toast((e && e.message) || 'Oluşturulamadı'); }
+    finally { btn.disabled = false; }
+  };
+}
+
+async function loadMpList() {
+  const box = document.getElementById('mpList'); if (!box) return;
+  box.innerHTML = '<span class="l">yükleniyor…</span>';
+  let plans;
+  try { plans = (await api.monitoringPlans()).plans; }
+  catch (e) { box.innerHTML = '<div class="l">Yüklenemedi: ' + esc((e && e.message) || e) + '</div>'; return; }
+  if (!plans.length) { box.innerHTML = '<div class="placeholder">Kayıt yok.</div>'; return; }
+  box.innerHTML = plans.map(mpCardSkeleton).join('');
+  plans.forEach(p => loadMpCard(p.id)); // detay (olay günlüğü + yetkili eylemler) kart başına yüklenir
+}
+function mpCardSkeleton(p) {
+  return `<div class="card" id="mp-${esc(p.id)}" style="padding:12px;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><b>${esc(p.shipName)}</b> · IMO ${esc(p.imo)} · ${esc(p.regime)} · s.${esc(p.version)}${p.title ? ' · ' + esc(p.title) : ''}</div>
+      <span class="spill ${MP_STATUS_PILL[p.status] || 'gray'}">${esc(MP_STATUS_TR[p.status] || p.status)}</span>
+    </div>
+    <div class="mp-body l" style="margin-top:8px">…</div>
+  </div>`;
+}
+async function loadMpCard(id) {
+  const card = document.getElementById('mp-' + id); if (!card) return;
+  const body = card.querySelector('.mp-body');
+  let p;
+  try { p = await api.monitoringPlan(id); } catch (e) { body.textContent = 'detay yüklenemedi'; return; }
+  const acts = (p.availableTriggers || []).map(t => MPLAN_ACTIONS[t]).filter(a => a && a.role === state.role);
+  const btns = acts.map(a => `<button class="btn dark" data-mp-act="${a.ep}" data-mp-id="${esc(id)}">${esc(a.label)}</button>`).join(' ');
+  const evs = (p.events || []).map(e => `<tr${e.rejected ? ' style="color:#b13a60"' : ''}>
+    <td class="l">${esc(mpTime(e.at))}</td>
+    <td class="l">${esc(MP_TRIG_TR[e.trigger] || e.trigger)}${e.rejected ? ' ⛔ reddedildi' : ''}</td>
+    <td class="l">${esc(MP_STATUS_TR[e.from] || e.from)} → ${esc(MP_STATUS_TR[e.to] || e.to)}</td>
+    <td class="l">${esc(e.actorOrgType)}</td>
+    <td class="l">${esc(e.note || '')}</td></tr>`).join('');
+  body.innerHTML = `
+    ${btns ? `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${btns}</div>`
+      : (p.terminal ? '<div class="l" style="margin-bottom:6px">Son durum — başka işlem yok.</div>' : '')}
+    <details><summary style="cursor:pointer;color:var(--hdr)">Durum olayı günlüğü (${(p.events || []).length})</summary>
+      <div class="tablewrap"><table class="calc" style="margin-top:6px">
+        <thead><tr><th class="l">Zaman</th><th class="l">İşlem</th><th class="l">Geçiş</th><th class="l">Aktör</th><th class="l">Not</th></tr></thead>
+        <tbody>${evs}</tbody></table></div></details>`;
+  body.querySelectorAll('[data-mp-act]').forEach(b => b.onclick = () => mpDoAction(b.dataset.mpId, b.dataset.mpAct, b));
+}
+async function mpDoAction(id, action, btn) {
+  btn.disabled = true;
+  try { await api.planAction(id, action); toast('İşlem uygulandı'); await loadMpList(); }
+  catch (e) { toast((e && e.message) || 'İşlem reddedildi (kayıt altına alındı)'); btn.disabled = false; }
+}
+
 /* ===================== Data quality control (report Böl. 4.2, Tablo 4.2 — 15 rules SK-01…15) ===================== */
 const QC_EU = new Set(['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','NO','LI']); // EU + EEA
 const QC_PLAN_FUELS = ['HFO','LFO','MDO','MGO','LNG','HVO','BIO DIESEL'];   // fuels declared in the monitoring plan
@@ -2023,7 +2135,7 @@ function renderQuality() {
 }
 
 /* ===================== Router ===================== */
-const ROLE_RENDER = { verification: renderVerification, flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality };
+const ROLE_RENDER = { verification: renderVerification, flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans };
 function route() {
   closeMenu();
   tip.classList.remove('show');

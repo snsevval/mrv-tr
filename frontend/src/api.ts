@@ -99,6 +99,38 @@ export interface VoyagesResponse {
   voyages: VoyageItem[]
 }
 
+// M4 — İzleme Planı + durum makinesi (rapor Tablo 26)
+export type MpStatus =
+  | 'Taslak' | 'Dogrulayicida' | 'Degerlendirildi' | 'Revizyonda' | 'GuncelligiYitirdi' | 'IdareyeSunuldu'
+export interface MpEvent {
+  from: MpStatus
+  to: MpStatus
+  trigger: string
+  actorOrgType: string
+  actorOrgName?: string
+  rejected: boolean
+  note?: string
+  at: string
+}
+export interface MpPlan {
+  id: string
+  imo: string
+  shipName: string
+  regime: Regime
+  version: number
+  status: MpStatus
+  title?: string
+  createdAt?: string
+  updatedAt: string
+  availableTriggers?: string[]
+  terminal?: boolean
+  events?: MpEvent[]
+}
+export interface MpListResponse {
+  count: number
+  plans: MpPlan[]
+}
+
 const opts: RequestInit = { credentials: 'include' }
 const jsonPost = (body: unknown): RequestInit => ({
   ...opts,
@@ -170,6 +202,21 @@ export const api = {
   // Geminin kayıtlı seferleri + kalıcı izlenebilir hesap kayıtları
   async shipVoyages(imo: string): Promise<VoyagesResponse> {
     return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
+  },
+
+  // İzleme Planları (rol-süzülü liste; durum makinesi geçişleri)
+  async monitoringPlans(): Promise<MpListResponse> {
+    return ok<MpListResponse>(await fetch('/api/monitoring-plans', opts))
+  },
+  async monitoringPlan(id: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}`, opts))
+  },
+  async createPlan(imo: string, regime: Regime, title?: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title })))
+  },
+  // action: submit | assess | request-revision | revise | submit-to-authority
+  async planAction(id: string, action: string, note?: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note })))
   },
 }
 
