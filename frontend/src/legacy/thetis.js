@@ -1728,6 +1728,7 @@ function renderCalculator() {
         <div style="font-weight:600;color:var(--hdr);margin-bottom:8px">MRV-TR sunucusu — gerçek hesap motoru (rapor Böl.4): MRV · ETS · DCS</div>
         <div id="calcServer" class="l">hesaplanıyor…</div>
       </div>
+      ${voyagePanelHtml()}
       <div class="valid">
         <h3 class="wsec-title">Formula validation — guidance examples (GD No.1 §4.7)</h3>
         <p class="wsec-sub">The engine must reproduce the guidance benchmarks exactly.</p>
@@ -1766,6 +1767,102 @@ function renderCalculator() {
       box.textContent = 'Sunucu hesabı başarısız: ' + ((e && e.message) || e);
     }
   })();
+
+  bindVoyagePanel();
+}
+
+/* ---- M3: Calculator → "sefer olarak kaydet" (ortak faaliyet kaydı + izlenebilir hesap) ---- */
+// Yalnız Şirket çalışma alanında ve filosunda gemi varsa görünür (sefer POST şirket + sorumluluk ister).
+function voyageEligible() {
+  return !!(CURRENT_ME && CURRENT_ME.workspace === 'Sirket' && SHIPS.length);
+}
+function voyagePanelHtml() {
+  if (!voyageEligible()) return '';
+  const V = state.calcVoyage ||= { imo: '', dep: '', arr: '', depDate: '', arrDate: '', dist: '' };
+  if (!V.imo || !SHIPS.some(s => s._imo === V.imo)) V.imo = SHIPS[0]._imo;
+  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}"${s._imo === V.imo ? ' selected' : ''}>${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
+  const fld = (k, label, type, ph) => `<label class="vf">${label}<input data-v="${k}" type="${type}" value="${esc(V[k] || '')}"${ph ? ` placeholder="${ph}"` : ''}></label>`;
+  return `
+    <div class="card" style="margin:14px 0;padding:14px;border:1px solid var(--input-border)">
+      <div style="font-weight:600;color:var(--hdr);margin-bottom:4px">Seferi kaydet — ortak faaliyet kaydı (YG-028/029)</div>
+      <p class="wsec-sub" style="margin:0 0 10px">Yukarıdaki yakıt satırları + yıl/buz, seçili gemiye <b>sefer</b> olarak kaydedilir. Sunucu üç rejimde (MRV/ETS/DCS) <b>değişmez</b> hesaplama kaydı ve SHA-256 girdi anlık görüntüsü üretir (YG-041/042).</p>
+      <div class="voyage-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="vf" style="min-width:220px">Gemi<select data-v="imo">${shipOpts}</select></label>
+        ${fld('dep', 'Kalkış limanı', 'text', 'BRSSZ')}
+        ${fld('arr', 'Varış limanı', 'text', 'NLRTM')}
+        ${fld('depDate', 'Kalkış tarihi', 'date')}
+        ${fld('arrDate', 'Varış tarihi', 'date')}
+        ${fld('dist', 'Mesafe (nm)', 'number')}
+        <button class="btn dark" data-v="save">Sefer olarak kaydet</button>
+      </div>
+      <div id="voySaveMsg" class="l" style="margin-top:8px;min-height:16px"></div>
+      <div id="voyList" style="margin-top:10px">kayıtlı seferler yükleniyor…</div>
+    </div>`;
+}
+function voyRecTable(records) {
+  if (!records || !records.length) return '<div class="l">(bu sefer için kayıt yok)</div>';
+  const short = h => (h || '').slice(0, 10) + '…';
+  const rows = records.map(r => `<tr>
+    <td class="l">${esc(r.regime)}</td><td>${num(r.total)}</td>
+    <td class="l">${esc(r.ruleVersion || '')}</td>
+    <td class="l" title="${esc(r.factorSource || '')}">${esc(r.methodVersion || '')}</td>
+    <td class="l mono" title="${esc(r.inputHash || '')}">${esc(short(r.inputHash))}</td></tr>`).join('');
+  const oneHash = new Set(records.map(r => r.inputHash)).size === 1;
+  return `<table class="calc" style="margin-top:4px"><thead><tr>
+      <th class="l">Rejim</th><th>Sonuç [t]</th><th class="l">Kural sürümü</th><th class="l">Yöntem</th><th class="l">Girdi özeti (SHA-256)</th>
+    </tr></thead><tbody>${rows}</tbody></table>
+    <div class="l" style="margin-top:4px">${oneHash ? '✓ üç rejim tek değişmez girdi anlık görüntüsünü paylaşıyor (YG-042)' : ''}</div>`;
+}
+async function loadVoyages(imo) {
+  const box = document.getElementById('voyList');
+  if (!box) return;
+  if (!imo) { box.innerHTML = ''; return; }
+  box.innerHTML = '<span class="l">kayıtlı seferler yükleniyor…</span>';
+  try {
+    const r = await api.shipVoyages(imo);
+    if (!r.voyages.length) { box.innerHTML = '<div class="l">Bu gemi için henüz kayıtlı sefer yok.</div>'; return; }
+    box.innerHTML = `<div style="font-weight:600;color:var(--hdr);margin:4px 0 6px">Kayıtlı seferler (${r.count}) — izlenebilir hesap kayıtları</div>` +
+      r.voyages.map(v => `<div class="card" style="padding:10px;margin-bottom:8px;background:#f7fafb">
+        <div class="l" style="margin-bottom:2px"><b>${esc(v.departurePort || '—')} → ${esc(v.arrivalPort || '—')}</b> · ${esc(v.departureDate)}–${esc(v.arrivalDate)}${v.distanceNm ? ' · ' + num(v.distanceNm) + ' nm' : ''}</div>
+        ${voyRecTable(v.records)}</div>`).join('');
+  } catch (e) {
+    box.innerHTML = '<div class="l">Seferler yüklenemedi: ' + esc((e && e.message) || e) + '</div>';
+  }
+}
+function bindVoyagePanel() {
+  if (!voyageEligible()) return;
+  const V = state.calcVoyage;
+  // Form alanları state'te saklanır → yakıt ızgarası düzenlenince (yeniden render) değerler kaybolmaz.
+  document.querySelectorAll('[data-v]').forEach(el => {
+    const k = el.dataset.v;
+    if (k === 'save') return;
+    el.oninput = el.onchange = () => { V[k] = el.value; if (k === 'imo') loadVoyages(V.imo); };
+  });
+  const btn = document.querySelector('[data-v="save"]');
+  if (btn) btn.onclick = async () => {
+    const msg = document.getElementById('voySaveMsg');
+    const C = state.calc;
+    if (!V.depDate || !V.arrDate) { msg.textContent = 'Kalkış ve varış tarihi gerekli.'; return; }
+    const fuels = C.lines.filter(ln => +ln.mass > 0)
+      .map(ln => ({ fuelKey: ln.fuel, mass: +ln.mass, machine: ln.machine, category: ln.category, redII: !!ln.redII }));
+    if (!fuels.length) { msg.textContent = 'En az bir yakıt satırı (kütle > 0) gerekli.'; return; }
+    btn.disabled = true; msg.textContent = 'kaydediliyor…';
+    try {
+      const r = await api.recordVoyage(V.imo, {
+        departurePort: V.dep || undefined, arrivalPort: V.arr || undefined,
+        departureDate: V.depDate, arrivalDate: V.arrDate,
+        distanceNm: V.dist ? +V.dist : undefined,
+        etsYear: C.year, iceClass: C.ice, fuels,
+      });
+      const got = Object.fromEntries(r.records.map(x => [x.regime, num(x.total)]));
+      msg.innerHTML = `<span class="ok">✓ sefer kaydedildi</span> — MRV ${got.Mrv || '—'} · ETS ${got.Ets || '—'} · DCS ${got.Dcs || '—'} [t] · girdi özeti ${esc((r.snapshotHash || '').slice(0, 10))}…`;
+      toast('Sefer kaydedildi — üç rejimde izlenebilir hesap üretildi');
+      await loadVoyages(V.imo);
+    } catch (e) {
+      msg.innerHTML = '<span class="bad">✗ kaydedilemedi</span> — ' + esc((e && e.message) || e);
+    } finally { btn.disabled = false; }
+  };
+  loadVoyages(V.imo);
 }
 
 /* ===================== Data quality control (report Böl. 4.2, Tablo 4.2 — 15 rules SK-01…15) ===================== */

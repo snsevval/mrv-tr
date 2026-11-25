@@ -49,6 +49,56 @@ export interface AuthorizedVerifier {
   regimes: Regime[]
 }
 
+// M3 — ortak faaliyet kaydı (sefer) + izlenebilir hesap
+export interface VoyageFuel {
+  fuelKey: string
+  mass: number
+  machine?: string
+  category?: string
+  redII?: boolean
+}
+export interface VoyageInput {
+  departurePort?: string
+  arrivalPort?: string
+  departureDate: string
+  arrivalDate: string
+  distanceNm?: number
+  seaHours?: number
+  etsYear: number
+  iceClass: boolean
+  fuels: VoyageFuel[]
+}
+export interface RecordVoyageResult {
+  id: string
+  snapshotHash: string | null
+  records: { regime: Regime; total: number; period: number; scopeNote: string }[]
+}
+export interface VoyageRecord {
+  regime: Regime
+  total: number
+  period: number
+  scopeNote: string
+  ruleVersion: string
+  methodVersion: string
+  factorSource: string
+  inputHash: string
+  computedAt: string
+}
+export interface VoyageItem {
+  id: string
+  departurePort: string
+  arrivalPort: string
+  departureDate: string
+  arrivalDate: string
+  distanceNm: number | null
+  fuels: { fuelKey: string; mass: number; category: string; machine: string }[]
+  records: VoyageRecord[]
+}
+export interface VoyagesResponse {
+  count: number
+  voyages: VoyageItem[]
+}
+
 const opts: RequestInit = { credentials: 'include' }
 const jsonPost = (body: unknown): RequestInit => ({
   ...opts,
@@ -104,11 +154,22 @@ export const api = {
 
   // Durumsuz emisyon hesabı (MRV/ETS/DCS) — rapor Böl.4
   async computeEmissions(
-    fuels: { fuelKey: string; mass: number; machine?: string; category?: string; redII?: boolean }[],
+    fuels: VoyageFuel[],
     etsYear: number,
     iceClass: boolean,
   ): Promise<EmissionResult> {
     return ok<EmissionResult>(await fetch('/api/emissions/compute', jsonPost({ fuels, etsYear, iceClass })))
+  },
+
+  // Sefer kaydet (ortak faaliyet kaydı) → değişmez 3-rejim hesap kaydı (YG-028/029/041/042)
+  async recordVoyage(imo: string, body: VoyageInput): Promise<RecordVoyageResult> {
+    return ok<RecordVoyageResult>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, jsonPost(body)),
+    )
+  },
+  // Geminin kayıtlı seferleri + kalıcı izlenebilir hesap kayıtları
+  async shipVoyages(imo: string): Promise<VoyagesResponse> {
+    return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
   },
 }
 
