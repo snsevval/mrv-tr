@@ -177,7 +177,8 @@ const MONITORING_PLANS = {
 };
 // Ships without a plan in the photos get an empty one built from their fleet row.
 function monitoringPlan(s) {
-  const c = COMPANIES[s.company];
+  // Gerçek gemide s.company boş olabilir → COMPANIES[''] undefined; güvenli varsayılan (sayfa çökmesin)
+  const c = COMPANIES[s.company] || { imo: '', name: s.companyName || '', ppb: '', address: '', city: '', country: '', contact: { name: '', email: '' } };
   return MONITORING_PLANS[s.mpId] ||= {
     status: '',
     particulars: { created: '', firstToVerifier: '', firstApprovalAA: '', status: '', firstToAA: '' },
@@ -1347,7 +1348,7 @@ function renderMonitoringPlan(shipId, mpId, tab) {
       <span class="right">${MP_ACTIONS.map(a => `<button class="btn" data-mp-action="${a}">${a}</button>`).join('')}</span>
     </div>
     <div class="summary mp">
-      ${field('IMO', s.imo)}${field('Name', mp.ship.name)}${field('Company', COMPANIES[s.company].name)}${field('MRV MP status', mp.status)}
+      ${field('IMO', s.imo)}${field('Name', mp.ship.name)}${field('Company', (COMPANIES[s.company] || {}).name || s.companyName || '')}${field('MRV MP status', mp.status)}
       ${field('Ship type', mp.ship.type)}${fieldHtml('Flag', flag(mp.ship.flag))}${field('Verifier', s.verifier)}
     </div>
     <div class="tabs mp-tabs">${MP_TABS.map(([k, l]) => `<button data-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
