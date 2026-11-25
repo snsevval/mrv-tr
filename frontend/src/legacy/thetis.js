@@ -857,7 +857,7 @@ function renderShipEdit(imo, tab) {
   $('#printBtn').onclick = () => window.print();
   $('#dlBtn').onclick = () => toast('Download — ' + s.name);
   $('#histBtn').onclick = () => toast('Data history — ' + s.name);
-  $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => { location.hash = '#private/mplans'; }); };
+  $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => { location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`; }); };
   $('#erMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="er">MRV Emission Report</div>', () => { location.hash = '#private/ereports'; }); };
   $('#view').querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/${b.dataset.stab}`; });
   renderShipTab(imo, tab);
