@@ -806,9 +806,10 @@ function openShipActions(btn, s) {
       try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'Hata'); }
       return;
     }
-    // Ship > Edit/View → gemi detay sayfası (Sefer/Liman/Yıllık emisyonları) — gerçek gemi
+    // Ship > Edit/View → gemi detay sayfası (Sefer/Liman/Yıllık emisyonları)
     if (go === 'ship-edit' || go === 'ship-view') {
-      if (s._imo) { location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/edit`; return; }
+      const id = s._imo || s.imo;
+      if (id) { location.hash = `#private/myfleet/ship/${encodeURIComponent(id)}/edit`; return; }
     }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
