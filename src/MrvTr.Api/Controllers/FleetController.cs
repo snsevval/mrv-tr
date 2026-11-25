@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -247,13 +250,60 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
         db.Voyages.Add(voyage);
         await db.SaveChangesAsync();
 
-        var results = VoyageEmissions.Compute(voyage, req.EtsYear == 0 ? Today.Year : req.EtsYear, req.IceClass);
-        return Created($"/api/fleet/ships/{imo}/voyages", new { voyage.Id, results });
+        var records = await BuildCalculationRecordsAsync(voyage, req.EtsYear == 0 ? Today.Year : req.EtsYear, req.IceClass);
+        await db.SaveChangesAsync();
+
+        return Created($"/api/fleet/ships/{imo}/voyages", new
+        {
+            voyage.Id,
+            snapshotHash = records.Count > 0 ? records[0].InputSnapshot.Hash : null,
+            records = records.Select(c => new { regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote }),
+        });
     }
 
-    /// <summary>Geminin seferleri + her sefer için üç rejim sonucu (tek faaliyet kaydından).</summary>
+    /// <summary>
+    /// Sefer için DEĞİŞMEZ girdi anlık görüntüsü (YG-042) + rejim başına kalıcı hesaplama kaydı
+    /// (aktif rejim profili sürümüne bağlı; YG-041/045). Yeni kayıtlar context'e eklenir (SaveChanges çağıran yapar).
+    /// </summary>
+    private async Task<List<CalculationRecord>> BuildCalculationRecordsAsync(Voyage voyage, int year, bool ice)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            fuels = voyage.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Machine, f.Category, f.RedII }),
+            etsYear = year,
+            iceClass = ice,
+        });
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+        var snapshot = new InputSnapshot { Payload = payload, Hash = hash };
+        db.InputSnapshots.Add(snapshot);
+
+        var profiles = await db.RegimeProfiles
+            .Where(p => p.Approved && p.ValidFrom <= Today && (p.ValidTo == null || p.ValidTo > Today))
+            .ToListAsync();
+        var scopeNote = string.Join(" + ", voyage.FuelEntries.Select(f => f.Category).Distinct());
+
+        var records = new List<CalculationRecord>();
+        foreach (var rr in VoyageEmissions.Compute(voyage, year, ice))
+        {
+            var regime = Enum.Parse<Regime>(rr.Regime);
+            var profile = profiles.FirstOrDefault(p => p.Regime == regime);
+            if (profile is null) continue; // profil tohumla garanti; yoksa atla
+            var record = new CalculationRecord
+            {
+                VoyageId = voyage.Id, Regime = regime,
+                RegimeProfileId = profile.Id, RegimeProfile = profile,
+                InputSnapshotId = snapshot.Id, InputSnapshot = snapshot,
+                Period = year, Total = rr.Total, ScopeNote = scopeNote,
+            };
+            db.CalculationRecords.Add(record);
+            records.Add(record);
+        }
+        return records;
+    }
+
+    /// <summary>Geminin seferleri + her sefer için KALICI hesaplama kayıtları (profil sürümü + girdi özeti).</summary>
     [HttpGet("ships/{imo}/voyages")]
-    public async Task<IActionResult> ShipVoyages(string imo, [FromQuery] int etsYear = 0, [FromQuery] bool ice = false)
+    public async Task<IActionResult> ShipVoyages(string imo)
     {
         var (org, error) = await GetCompanyAsync();
         if (error is not null) return error;
@@ -262,16 +312,23 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
         if (!mine) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
-        var year = etsYear == 0 ? Today.Year : etsYear;
         var voyages = await db.Voyages.Include(v => v.FuelEntries)
             .Where(v => v.Ship.Imo == imo && v.CompanyId == org!.Id)
             .OrderByDescending(v => v.DepartureDate).ToListAsync();
+        var ids = voyages.Select(v => v.Id).ToList();
+        var records = await db.CalculationRecords.Include(c => c.RegimeProfile).Include(c => c.InputSnapshot)
+            .Where(c => ids.Contains(c.VoyageId)).ToListAsync();
 
         var result = voyages.Select(v => new
         {
             v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate, v.DistanceNm,
             fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine }),
-            results = VoyageEmissions.Compute(v, year, ice),
+            records = records.Where(c => c.VoyageId == v.Id).Select(c => new
+            {
+                regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote,
+                ruleVersion = c.RegimeProfile.RuleVersion, methodVersion = c.RegimeProfile.MethodVersion,
+                factorSource = c.RegimeProfile.FactorSource, inputHash = c.InputSnapshot.Hash, c.ComputedAt,
+            }),
         });
         return Ok(new { count = voyages.Count, voyages = result });
     }

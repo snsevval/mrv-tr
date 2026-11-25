@@ -2,7 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MrvTr.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 
@@ -21,11 +22,22 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development"); // DbSeeder (göç + tohum) yalnız Development'ta koşar
-        builder.ConfigureAppConfiguration((_, cfg) =>
-            cfg.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Default"] = _db.GetConnectionString(),
-            }));
+
+        // Minimal hosting'de AddInfrastructure bağlantı dizesini Program'ın üst-düzey kodunda
+        // (builder.Build()'den ÖNCE) okur; ConfigureAppConfiguration override'ı geç kalır ve
+        // uygulama appsettings'teki dev DB'ye (localhost:5432) bağlanır. Bu yüzden DbContext
+        // kaydını burada — uygulama servisleri kurulduktan SONRA — izole konteynere çeviriyoruz.
+        builder.ConfigureServices(services =>
+        {
+            var toRemove = services
+                .Where(d => d.ServiceType == typeof(DbContextOptions<MrvTrDbContext>)
+                         || d.ServiceType == typeof(DbContextOptions)
+                         || d.ServiceType == typeof(MrvTrDbContext))
+                .ToList();
+            foreach (var d in toRemove) services.Remove(d);
+
+            services.AddDbContext<MrvTrDbContext>(o => o.UseNpgsql(_db.GetConnectionString()));
+        });
     }
 
     // xUnit IAsyncLifetime (Task döner) WebApplicationFactory.DisposeAsync (ValueTask döner)

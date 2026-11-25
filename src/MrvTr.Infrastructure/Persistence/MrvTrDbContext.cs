@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
 using MrvTr.Domain.Activity;
+using MrvTr.Domain.Emissions;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
@@ -25,6 +26,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
+    public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
+    public DbSet<InputSnapshot> InputSnapshots => Set<InputSnapshot>();
+    public DbSet<CalculationRecord> CalculationRecords => Set<CalculationRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -83,6 +87,34 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Machine).HasMaxLength(60);
             e.Property(x => x.Category).HasMaxLength(30);
             e.Property(x => x.Mass).HasPrecision(14, 4);
+        });
+
+        builder.Entity<RegimeProfile>(e =>
+        {
+            e.Property(x => x.RuleVersion).HasMaxLength(40);
+            e.Property(x => x.MethodVersion).HasMaxLength(40);
+            e.Property(x => x.FactorSource).HasMaxLength(120);
+            e.Property(x => x.PreparedBy).HasMaxLength(100);
+            e.Property(x => x.ApprovedBy).HasMaxLength(100);
+            e.Property(x => x.GwpCh4).HasPrecision(8, 2);
+            e.Property(x => x.GwpN2o).HasPrecision(8, 2);
+            e.HasIndex(x => new { x.Regime, x.Version }).IsUnique();
+        });
+
+        builder.Entity<InputSnapshot>(e =>
+        {
+            e.Property(x => x.Hash).HasMaxLength(64);
+            // Payload: değişmez JSON (uzun) — kısıtsız metin
+        });
+
+        builder.Entity<CalculationRecord>(e =>
+        {
+            e.HasOne(x => x.Voyage).WithMany().HasForeignKey(x => x.VoyageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.RegimeProfile).WithMany().HasForeignKey(x => x.RegimeProfileId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.InputSnapshot).WithMany().HasForeignKey(x => x.InputSnapshotId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Total).HasPrecision(18, 6);
+            e.Property(x => x.ScopeNote).HasMaxLength(200);
+            e.HasIndex(x => new { x.VoyageId, x.Regime });
         });
 
         builder.Entity<ApplicationUser>(e =>

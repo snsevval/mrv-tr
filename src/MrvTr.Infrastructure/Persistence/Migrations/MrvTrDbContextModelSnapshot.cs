@@ -237,6 +237,133 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("Voyages");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Emissions.CalculationRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ComputedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InputSnapshotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Regime")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RegimeProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ScopeNote")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<Guid>("VoyageId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InputSnapshotId");
+
+                    b.HasIndex("RegimeProfileId");
+
+                    b.HasIndex("VoyageId", "Regime");
+
+                    b.ToTable("CalculationRecords");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Emissions.InputSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("InputSnapshots");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Emissions.RegimeProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("FactorSource")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("GwpCh4")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<decimal>("GwpN2o")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<string>("MethodVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PreparedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Regime")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Regime", "Version")
+                        .IsUnique();
+
+                    b.ToTable("RegimeProfiles");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -535,6 +662,33 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Company");
 
                     b.Navigation("Ship");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Emissions.CalculationRecord", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Emissions.InputSnapshot", "InputSnapshot")
+                        .WithMany()
+                        .HasForeignKey("InputSnapshotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MrvTr.Domain.Emissions.RegimeProfile", "RegimeProfile")
+                        .WithMany()
+                        .HasForeignKey("RegimeProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MrvTr.Domain.Activity.Voyage", "Voyage")
+                        .WithMany()
+                        .HasForeignKey("VoyageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("InputSnapshot");
+
+                    b.Navigation("RegimeProfile");
+
+                    b.Navigation("Voyage");
                 });
 
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>

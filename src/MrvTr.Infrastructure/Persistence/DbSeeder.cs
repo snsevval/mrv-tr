@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MrvTr.Domain;
+using MrvTr.Domain.Emissions;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
@@ -19,6 +20,17 @@ public static class DbSeeder
     {
         var db = services.GetRequiredService<MrvTrDbContext>();
         await db.Database.MigrateAsync();
+
+        // --- Rejim profilleri (sürümlü kural kümesi; idempotent — kurumlar tohumlu olsa da ekle) ---
+        if (!await db.RegimeProfiles.AnyAsync())
+        {
+            var profileStart = new DateOnly(2026, 1, 1);
+            db.RegimeProfiles.AddRange(
+                new RegimeProfile { Regime = Regime.Mrv, Version = 1, RuleVersion = "MRV-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2023/2776 Ek I A.2", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
+                new RegimeProfile { Regime = Regime.Ets, Version = 1, RuleVersion = "ETS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2003/87 Ek II C + 2023/2776", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
+                new RegimeProfile { Regime = Regime.Dcs, Version = 1, RuleVersion = "DCS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "IMO MEPC.308(73) CF", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" });
+            await db.SaveChangesAsync();
+        }
 
         if (await db.Organizations.AnyAsync())
             return; // zaten tohumlanmış
