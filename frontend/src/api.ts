@@ -131,6 +131,42 @@ export interface MpListResponse {
   plans: MpPlan[]
 }
 
+// M5 — Emisyon Raporu + S1–S14 durum makinesi (rapor Tablo 57)
+export type ErStatus =
+  | 'Taslak' | 'Gonderildi' | 'Dogrulamada' | 'DuzeltmeIstendi'
+  | 'OlumsuzSonuclandi' | 'Dogrulandi' | 'IdareyeSunuldu' | 'IdariKararVerildi'
+export interface ErEvent {
+  from: ErStatus
+  to: ErStatus
+  trigger: string
+  stepCode: string
+  revisionAfter: number
+  actorOrgType: string
+  actorOrgName?: string
+  rejected: boolean
+  note?: string
+  at: string
+}
+export interface ErReport {
+  id: string
+  imo: string
+  shipName: string
+  regime: Regime
+  period: number
+  revision: number
+  status: ErStatus
+  total: number
+  editable?: boolean
+  createdAt?: string
+  updatedAt: string
+  availableTriggers?: string[]
+  events?: ErEvent[]
+}
+export interface ErListResponse {
+  count: number
+  reports: ErReport[]
+}
+
 const opts: RequestInit = { credentials: 'include' }
 const jsonPost = (body: unknown): RequestInit => ({
   ...opts,
@@ -217,6 +253,22 @@ export const api = {
   // action: submit | assess | request-revision | revise | submit-to-authority
   async planAction(id: string, action: string, note?: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note })))
+  },
+
+  // Emisyon Raporları (S1–S14 durum makinesi)
+  async emissionReports(): Promise<ErListResponse> {
+    return ok<ErListResponse>(await fetch('/api/emission-reports', opts))
+  },
+  async emissionReport(id: string): Promise<ErReport> {
+    return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}`, opts))
+  },
+  async createReport(imo: string, regime: Regime, period: number): Promise<ErReport> {
+    return ok<ErReport>(await fetch('/api/emission-reports', jsonPost({ imo, regime, period })))
+  },
+  // trigger: Gonder | DogrulamayaBasla | DuzeltmeIste | OlumsuzSonucla | Dogrula | YenidenDuzenle
+  //          | IdareyeSun | EkBilgiIste | EkBilgiYanitla | KararOncesiDuzeltmeIste | IdariKararVer | KararSonrasiDuzelt
+  async reportTransition(id: string, trigger: string, note?: string): Promise<ErReport> {
+    return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/transition`, jsonPost({ trigger, note })))
   },
 }
 

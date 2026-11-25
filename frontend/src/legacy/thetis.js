@@ -1468,21 +1468,22 @@ const NAV_SVG = {
   calculator: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4"/></svg>',
   quality: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 7.8-7 9-4-1.2-7-4.4-7-9V6z"/><path d="M8.7 12l2.2 2.2 4.4-4.6"/></svg>',
   mplans: '<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9.5 13l1.8 1.8 3.4-3.6"/></svg>',
+  ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
   myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
-  calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları',
+  calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları', ereports: 'Emisyon Raporları',
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
-               nav: ['myfleet', 'mycompanies', 'mplans', 'config', 'support', 'verifier', 'calculator', 'quality'], home: '#private/mycompanies' },
+               nav: ['myfleet', 'mycompanies', 'mplans', 'ereports', 'config', 'support', 'verifier', 'calculator', 'quality'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['verification', 'mplans', 'support'], home: '#private/verification' },
+               nav: ['verification', 'mplans', 'ereports', 'support'], home: '#private/verification' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
-               nav: ['oversight', 'mplans', 'config', 'support'], home: '#private/oversight' },
+               nav: ['oversight', 'mplans', 'ereports', 'config', 'support'], home: '#private/oversight' },
 };
 const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrulayıcı)', flagstate: 'Flag State (Bayrak Devleti)', authority: 'Authority (Kurum)' };
 
@@ -1977,6 +1978,129 @@ async function mpDoAction(id, action, btn) {
   catch (e) { toast((e && e.message) || 'İşlem reddedildi (kayıt altına alındı)'); btn.disabled = false; }
 }
 
+/* ===================== M5: Emisyon Raporları — S1–S14 durum makinesi (rapor Tablo 57 / Şekil 26) ===================== */
+const ER_STATUS_TR = {
+  Taslak: 'Taslak', Gonderildi: 'Gönderildi (kilitli)', Dogrulamada: 'Doğrulamada',
+  DuzeltmeIstendi: 'Düzeltme istendi', OlumsuzSonuclandi: 'Olumsuz sonuçlandı',
+  Dogrulandi: 'Doğrulandı', IdareyeSunuldu: 'İdareye sunuldu', IdariKararVerildi: 'İdari karar verildi',
+};
+const ER_STATUS_PILL = {
+  Taslak: 'gray', Gonderildi: 'blue', Dogrulamada: 'teal', DuzeltmeIstendi: 'red',
+  OlumsuzSonuclandi: 'red', Dogrulandi: 'green', IdareyeSunuldu: 'amber', IdariKararVerildi: 'green',
+};
+// Tetikleyici → { etiket, rol } (gönderim ≠ doğrulama ≠ idari karar)
+const ER_ACTIONS = {
+  Gonder:                  { label: 'Gönder (doğrulayıcıya)', role: 'company' },
+  YenidenDuzenle:          { label: 'Yeniden düzenle (n+1)', role: 'company' },
+  IdareyeSun:              { label: 'İdareye sun', role: 'company' },
+  EkBilgiYanitla:          { label: 'Ek bilgi yanıtla', role: 'company' },
+  KararSonrasiDuzelt:      { label: 'Karar sonrası düzelt (n+1)', role: 'company' },
+  DogrulamayaBasla:        { label: 'Doğrulamaya başla', role: 'verifier' },
+  Dogrula:                 { label: 'Doğrula (olumlu)', role: 'verifier' },
+  DuzeltmeIste:            { label: 'Düzeltme iste (n+1)', role: 'verifier' },
+  OlumsuzSonucla:          { label: 'Olumsuz sonuçlandır', role: 'verifier' },
+  EkBilgiIste:             { label: 'Ek bilgi iste', role: 'authority' },
+  KararOncesiDuzeltmeIste: { label: 'Karar öncesi düzeltme (n+1)', role: 'authority' },
+  IdariKararVer:           { label: 'İdari karar ver', role: 'authority' },
+};
+const ER_TRIG_TR = {
+  Olusturuldu: 'Oluşturuldu', Gonder: 'Gönderildi', DogrulamayaBasla: 'Doğrulamaya alındı',
+  DuzeltmeIste: 'Düzeltme istendi', OlumsuzSonucla: 'Olumsuz sonuçlandırıldı', Dogrula: 'Doğrulandı',
+  YenidenDuzenle: 'Yeniden düzenlendi', IdareyeSun: 'İdareye sunuldu', EkBilgiIste: 'Ek bilgi istendi',
+  EkBilgiYanitla: 'Ek bilgi yanıtlandı', KararOncesiDuzeltmeIste: 'Karar öncesi düzeltme istendi',
+  IdariKararVer: 'İdari karar verildi', KararSonrasiDuzelt: 'Karar sonrası düzeltildi',
+};
+
+function renderEmissionReports() {
+  const role = state.role;
+  const titleByRole = {
+    company: 'Emisyon Raporları — filonuz',
+    verifier: 'Emisyon Raporları — doğrulama iş listeniz',
+    authority: 'Emisyon Raporları — size sunulanlar',
+  };
+  $('#view').innerHTML = messageBoardHtml('ereports') + `
+    <section>
+      <h2 class="wsec-title" style="margin-top:14px">${esc(titleByRole[role] || 'Emisyon Raporları')}</h2>
+      <p class="wsec-sub">Durum akışı (rapor Tablo 57, S1–S14): Taslak → Gönderildi(kilit) → Doğrulamada → {Doğrulandı · Düzeltme · Olumsuz} → İdareye sunuldu → İdari karar. Gönderimde içerik kilitlenir; düzeltme yeni revizyon (n+1) açar; her izinsiz geçiş kaydedilir.</p>
+      ${role === 'company' ? erCreateBar() : ''}
+      <div id="erList" class="l">yükleniyor…</div>
+    </section>`;
+  bindMessageBoard('ereports');
+  if (role === 'company') bindErCreate();
+  loadErList();
+}
+function erCreateBar() {
+  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
+  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
+  return `<div class="card" style="padding:12px;margin:8px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <label class="vf" style="min-width:230px">Gemi<select id="erShip">${shipOpts}</select></label>
+    <label class="vf">Rejim<select id="erRegime"><option>Mrv</option><option>Ets</option><option>Dcs</option></select></label>
+    <label class="vf">Dönem (yıl)<select id="erPeriod">${yrOpts}</select></label>
+    <button class="btn dark" id="erCreate">Yeni rapor (taslak)</button>
+  </div>`;
+}
+function bindErCreate() {
+  const btn = $('#erCreate'); if (!btn) return;
+  btn.onclick = async () => {
+    const imo = $('#erShip') && $('#erShip').value;
+    if (!imo) { toast('Önce filonuza gemi ekleyin'); return; }
+    btn.disabled = true;
+    try { await api.createReport(imo, $('#erRegime').value, +$('#erPeriod').value); toast('Emisyon Raporu taslağı oluşturuldu'); await loadErList(); }
+    catch (e) { toast((e && e.message) || 'Oluşturulamadı'); }
+    finally { btn.disabled = false; }
+  };
+}
+async function loadErList() {
+  const box = document.getElementById('erList'); if (!box) return;
+  box.innerHTML = '<span class="l">yükleniyor…</span>';
+  let reports;
+  try { reports = (await api.emissionReports()).reports; }
+  catch (e) { box.innerHTML = '<div class="l">Yüklenemedi: ' + esc((e && e.message) || e) + '</div>'; return; }
+  if (!reports.length) { box.innerHTML = '<div class="placeholder">Kayıt yok.</div>'; return; }
+  box.innerHTML = reports.map(erCardSkeleton).join('');
+  reports.forEach(r => loadErCard(r.id));
+}
+function erCardSkeleton(r) {
+  return `<div class="card" id="er-${esc(r.id)}" style="padding:12px;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><b>${esc(r.shipName)}</b> · IMO ${esc(r.imo)} · ${esc(r.regime)} · ${esc(r.period)} · rev.${esc(r.revision)} · ${num(r.total)} t</div>
+      <span class="spill ${ER_STATUS_PILL[r.status] || 'gray'}">${esc(ER_STATUS_TR[r.status] || r.status)}</span>
+    </div>
+    <div class="er-body l" style="margin-top:8px">…</div>
+  </div>`;
+}
+async function loadErCard(id) {
+  const card = document.getElementById('er-' + id); if (!card) return;
+  const body = card.querySelector('.er-body');
+  let r;
+  try { r = await api.emissionReport(id); } catch (e) { body.textContent = 'detay yüklenemedi'; return; }
+  const acts = (r.availableTriggers || []).map(t => { const a = ER_ACTIONS[t]; return a ? { t, ...a } : null; })
+    .filter(a => a && a.role === state.role);
+  const btns = acts.map(a => `<button class="btn dark" data-er-act="${esc(a.t)}" data-er-id="${esc(id)}">${esc(a.label)}</button>`).join(' ');
+  const lock = r.editable ? '<span class="spill green" style="margin-left:6px">düzenlenebilir</span>'
+                          : '<span class="spill gray" style="margin-left:6px">🔒 kilitli (rev.' + esc(r.revision) + ')</span>';
+  const evs = (r.events || []).map(e => `<tr${e.rejected ? ' style="color:#b13a60"' : ''}>
+    <td class="l">${esc(mpTime(e.at))}</td>
+    <td class="l">${esc(e.stepCode || '')}</td>
+    <td class="l">${esc(ER_TRIG_TR[e.trigger] || e.trigger)}${e.rejected ? ' ⛔ reddedildi' : ''}</td>
+    <td class="l">${esc(ER_STATUS_TR[e.from] || e.from)} → ${esc(ER_STATUS_TR[e.to] || e.to)}</td>
+    <td class="l">rev.${esc(e.revisionAfter)}</td>
+    <td class="l">${esc(e.actorOrgType)}</td></tr>`).join('');
+  body.innerHTML = `
+    <div style="margin-bottom:8px">${lock}</div>
+    ${btns ? `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${btns}</div>` : ''}
+    <details><summary style="cursor:pointer;color:var(--hdr)">Durum olayı günlüğü — S1–S14 (${(r.events || []).length})</summary>
+      <div class="tablewrap"><table class="calc" style="margin-top:6px">
+        <thead><tr><th class="l">Zaman</th><th class="l">Adım</th><th class="l">İşlem</th><th class="l">Geçiş</th><th class="l">Revizyon</th><th class="l">Aktör</th></tr></thead>
+        <tbody>${evs}</tbody></table></div></details>`;
+  body.querySelectorAll('[data-er-act]').forEach(b => b.onclick = () => erDoAction(b.dataset.erId, b.dataset.erAct, b));
+}
+async function erDoAction(id, trigger, btn) {
+  btn.disabled = true;
+  try { await api.reportTransition(id, trigger); toast('İşlem uygulandı'); await loadErList(); }
+  catch (e) { toast((e && e.message) || 'İşlem reddedildi (kayıt altına alındı)'); btn.disabled = false; }
+}
+
 /* ===================== Data quality control (report Böl. 4.2, Tablo 4.2 — 15 rules SK-01…15) ===================== */
 const QC_EU = new Set(['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','NO','LI']); // EU + EEA
 const QC_PLAN_FUELS = ['HFO','LFO','MDO','MGO','LNG','HVO','BIO DIESEL'];   // fuels declared in the monitoring plan
@@ -2135,7 +2259,7 @@ function renderQuality() {
 }
 
 /* ===================== Router ===================== */
-const ROLE_RENDER = { verification: renderVerification, flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans };
+const ROLE_RENDER = { verification: renderVerification, flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
