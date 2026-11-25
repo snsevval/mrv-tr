@@ -789,7 +789,7 @@ function openShipActions(btn, s) {
     <div class="item" data-go="mrv-release">Sorumluluğu bırak</div>
     <div class="sep"></div>` : '';
   popup(btn, `${real}
-    <div class="item">Ship <span>›</span>${sub([['ship-view', 'View']])}</div>
+    <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-view', 'View']])}</div>
     <div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>
     <div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>
     <div class="item">FEU Monitoring Plan <span>›</span>${sub(crud('feu'))}</div>
@@ -806,6 +806,10 @@ function openShipActions(btn, s) {
       try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'Hata'); }
       return;
     }
+    // Ship > Edit/View → gemi detay sayfası (Sefer/Liman/Yıllık emisyonları) — gerçek gemi
+    if (go === 'ship-edit' || go === 'ship-view') {
+      if (s._imo) { location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/edit`; return; }
+    }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
@@ -813,6 +817,174 @@ function openShipActions(btn, s) {
     else if (go.endsWith('-delete') && !confirm(`${label} — ${s.name}?`)) return;
     else toast(`${label} — ${s.name}`);
   });
+}
+
+/* ===================== Gemi detay (My Fleet → Actions → Ship → Edit) — THETIS gemi sayfası =====================
+   Sefer/Liman emisyonları girişi + toplu CSV yükleme BURADA (rapor bu veriden toplulaştırılır). */
+const SHIP_TABS = [['sefer', 'Sefer emisyonları'], ['liman', 'Liman emisyonları'], ['yillik', 'Yıllık emisyon'], ['gemi', 'Gemi']];
+
+function renderShipEdit(imo, tab) {
+  const s = SHIPS.find(x => x._imo === imo || x.imo === imo);
+  if (!s) { $('#view').innerHTML = messageBoardHtml('myfleet') + '<div class="placeholder">Gemi bulunamadı.</div>'; bindMessageBoard('myfleet'); return; }
+  tab = SHIP_TABS.some(([k]) => k === tab) ? tab : 'sefer';
+  $('#view').innerHTML = `${messageBoardHtml('myfleet')}
+  <section class="detail">
+    <div class="bar">
+      <button class="btn" id="toFleet">MyFleet</button>
+      <button class="btn dark">Ship — ${esc(s.name)}</button>
+    </div>
+    <div class="summary">
+      ${field('IMO', s.imo)}${field('Ad', s.name)}${field('Tip', s.type || '')}${fieldHtml('Bayrak', flag(s.flag))}
+      ${field('Şirket', s.companyName || '')}${field('Doğrulayıcı', s.verifier || '—')}
+    </div>
+    <div class="tabs mp-tabs">${SHIP_TABS.map(([k, l]) => `<button data-stab="${k}"${k === tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
+    <div id="shipTab"><span class="l">yükleniyor…</span></div>
+  </section>`;
+  bindMessageBoard('myfleet');
+  $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
+  $('#view').querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/${b.dataset.stab}`; });
+  renderShipTab(imo, tab);
+}
+
+async function renderShipTab(imo, tab) {
+  const box = document.getElementById('shipTab'); if (!box) return;
+  const s = SHIPS.find(x => x._imo === imo || x.imo === imo) || {};
+  if (tab === 'gemi') {
+    box.innerHTML = `<div class="summary" style="margin-top:10px">
+      ${field('IMO', s.imo)}${field('Ad', s.name)}${field('Gemi tipi', s.type || '')}${fieldHtml('Bayrak', flag(s.flag))}
+      ${field('Şirket', s.companyName || '')}${field('Doğrulayıcı atamaları', s.verifier || '—')}</div>
+      <p class="wsec-sub" style="margin-top:8px">Gemi künyesi (M2). Düzenlenebilir alanlar sonraki milestone'da.</p>`;
+    return;
+  }
+  box.innerHTML = '<span class="l">yükleniyor…</span>';
+  let voyages;
+  try { voyages = (await api.shipVoyages(imo)).voyages || []; }
+  catch (e) { box.innerHTML = '<div class="l">Yüklenemedi: ' + esc((e && e.message) || e) + '</div>'; return; }
+
+  const isPort = v => (v.fuels || []).length > 0 && (v.fuels || []).every(f => f.category === 'Within port');
+  if (tab === 'yillik') { box.innerHTML = annualEmissionsHtml(voyages); return; }
+  const portTab = tab === 'liman';
+  const rows = voyages.filter(v => portTab ? isPort(v) : !isPort(v));
+  box.innerHTML = voyageEmissionsHtml(rows, portTab);
+  bindShipVoyageTab(imo, tab);
+}
+
+function voyageEmissionsHtml(voyages, portTab) {
+  const rec = (v, r) => { const x = (v.records || []).find(c => c.regime === r); return x ? num(x.total) : '—'; };
+  const body = voyages.map(v => {
+    const f = (v.fuels || []).map(x => `${esc(x.fuelKey)} ${num(x.mass)}t`).join(', ');
+    const cat = (v.fuels || []).map(x => x.category).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+    return `<tr>
+      <td>${esc((v.departureDate || '').slice(0, 4))}</td>
+      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${esc(v.arrivalPort || '')}</td>
+      <td>${v.distanceNm ? num(v.distanceNm) : ''}</td>
+      <td class="l">${f}</td><td class="l">${esc(cat)}</td>
+      <td>${rec(v, 'Mrv')}</td><td>${rec(v, 'Ets')}</td><td>${rec(v, 'Dcs')}</td></tr>`;
+  }).join('');
+  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
+  return `
+    <p class="wsec-sub" style="margin:10px 0 6px">${portTab ? 'Rıhtımda (liman içi) emisyonlar' : 'Deniz seferi emisyonları'} — Emisyon Raporu bu kayıtlardan toplulaştırılır (THETIS: "Voyage/Port emissions"). Tek tek ekle veya dosyadan toplu yükle.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <button class="btn dark" data-sv="add">${portTab ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle'}</button>
+      <label class="l">ETS yılı <select id="svYear">${yrOpts}</select></label>
+      <button class="btn" data-sv="upload">Dosyadan yükle (CSV)</button>
+      <button class="btn" data-sv="template">Örnek CSV indir</button>
+      <input type="file" id="svFile" accept=".csv,text/csv" style="display:none">
+    </div>
+    <div id="svMsg" class="l" style="margin-bottom:8px;min-height:16px"></div>
+    <div class="tablewrap"><table class="calc">
+      <thead><tr><th>Dönem</th><th class="l">Kalkış</th><th class="l">Varış</th><th>Mesafe [nm]</th><th class="l">Yakıt</th><th class="l">Kategori</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
+      <tbody>${body || `<tr><td colspan="9" class="l">Kayıt yok. "${portTab ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle'}" veya "Dosyadan yükle (CSV)".</td></tr>`}</tbody>
+    </table></div>`;
+}
+
+function bindShipVoyageTab(imo, tab) {
+  const year = () => +($('#svYear') ? $('#svYear').value : 2026);
+  const msg = () => document.getElementById('svMsg');
+  $('#view').querySelectorAll('[data-sv]').forEach(b => {
+    const k = b.dataset.sv;
+    if (k === 'add') b.onclick = () => openAddVoyage(imo, tab, tab === 'liman');
+    else if (k === 'upload') b.onclick = () => { const fi = document.getElementById('svFile'); if (fi) fi.click(); };
+    else if (k === 'template') b.onclick = () => {
+      const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
+        + 'BRSSZ;NLRTM;2026-03-01;2026-03-04;6000;HFO;520;non-EU→EU\n'
+        + 'NLRTM;BRSSZ;2026-04-01;2026-04-05;6000;MDO;200;EU–EU\n';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'sefer-emisyonlari-ornek.csv'; a.click();
+    };
+  });
+  const fi = document.getElementById('svFile');
+  if (fi) fi.onchange = async () => {
+    const f = fi.files && fi.files[0]; if (!f) return;
+    msg().textContent = 'yükleniyor…';
+    try {
+      const text = await f.text();
+      const r = await api.uploadVoyages(imo, text, year(), false);
+      msg().innerHTML = `<span class="ok">✓ ${r.created} kayıt yüklendi</span>`
+        + (r.failed ? ` — ${r.failed} satır atlandı: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
+      toast(r.created + ' emisyon kaydı yüklendi');
+      renderShipTab(imo, tab);
+    } catch (e) { msg().innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
+    finally { fi.value = ''; }
+  };
+}
+
+// Tek tek sefer/liman emisyonu ekle → api.recordVoyage (M3 ortak faaliyet kaydı)
+function openAddVoyage(imo, tab, portDefault) {
+  const fuelOpts = Object.entries(EF_TABLE).map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('');
+  const catOpts = Object.keys(CAT_FACTOR).map(c => `<option${(portDefault && c === 'Within port') ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  const machOpts = Object.keys(CALC_MACHINES).map(m => `<option>${esc(m)}</option>`).join('');
+  const body = `
+    <div class="form-row"><label>Kalkış limanı</label><div class="fr-field"><input id="avDep" placeholder="BRSSZ"></div></div>
+    <div class="form-row"><label>Varış limanı</label><div class="fr-field"><input id="avArr" placeholder="NLRTM"></div></div>
+    <div class="form-row"><label>Kalkış tarihi</label><div class="fr-field"><input id="avDd" type="date"></div></div>
+    <div class="form-row"><label>Varış tarihi</label><div class="fr-field"><input id="avAd" type="date"></div></div>
+    <div class="form-row"><label>Mesafe (nm)</label><div class="fr-field"><input id="avDist" type="number" placeholder="(ops.)"></div></div>
+    <div class="form-row"><label>Yakıt</label><div class="fr-field"><select id="avFuel">${fuelOpts}</select></div></div>
+    <div class="form-row"><label>Kütle (t)</label><div class="fr-field"><input id="avMass" type="number" min="0" step="any"></div></div>
+    <div class="form-row"><label>Kategori</label><div class="fr-field"><select id="avCat">${catOpts}</select></div></div>
+    <div class="form-row"><label>Makine (Cj)</label><div class="fr-field"><select id="avMach">${machOpts}</select></div></div>
+    <div class="form-row"><label>ETS yılı</label><div class="fr-field"><select id="avYear"><option>2024</option><option>2025</option><option selected>2026</option><option>2027</option><option>2028</option></select></div></div>
+    <p id="avErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>`;
+  const m = modal(portDefault ? 'Liman emisyonu ekle' : 'Sefer emisyonu ekle', body,
+    `<button class="btn dark" id="avGo">Ekle</button><button class="btn" id="avCancel">Kapat</button>`);
+  $('#avCancel').onclick = m.close;
+  $('#avGo').onclick = async () => {
+    const mass = +$('#avMass').value;
+    if (!$('#avDd').value || !$('#avAd').value) { $('#avErr').textContent = 'Kalkış ve varış tarihi gerekli.'; return; }
+    if (!(mass > 0)) { $('#avErr').textContent = 'Kütle > 0 olmalı.'; return; }
+    try {
+      await api.recordVoyage(imo, {
+        departurePort: $('#avDep').value.trim() || undefined, arrivalPort: $('#avArr').value.trim() || undefined,
+        departureDate: $('#avDd').value, arrivalDate: $('#avAd').value,
+        distanceNm: $('#avDist').value ? +$('#avDist').value : undefined,
+        etsYear: +$('#avYear').value, iceClass: false,
+        fuels: [{ fuelKey: $('#avFuel').value, mass, machine: $('#avMach').value, category: $('#avCat').value, redII: false }],
+      });
+      m.close(); toast('Emisyon kaydı eklendi'); renderShipTab(imo, tab);
+    } catch (e) { $('#avErr').textContent = (e && e.message) || 'Eklenemedi'; }
+  };
+}
+
+// Yıllık emisyon özeti — seferlerin rejim başına toplamı (THETIS "Annual emissions")
+function annualEmissionsHtml(voyages) {
+  const byPeriod = {};
+  voyages.forEach(v => { (v.records || []).forEach(c => {
+    const key = c.period || (v.departureDate || '').slice(0, 4);
+    byPeriod[key] = byPeriod[key] || { Mrv: 0, Ets: 0, Dcs: 0, n: 0 };
+    byPeriod[key][c.regime] = (byPeriod[key][c.regime] || 0) + c.total;
+  }); });
+  // sefer sayısı dönem başına
+  voyages.forEach(v => { const key = (v.records && v.records[0] && v.records[0].period) || (v.departureDate || '').slice(0, 4); if (byPeriod[key]) byPeriod[key].n++; });
+  const rows = Object.keys(byPeriod).sort().map(p => {
+    const t = byPeriod[p];
+    return `<tr><td>${esc(p)}</td><td>${t.n}</td><td>${num(t.Mrv)}</td><td>${num(t.Ets)}</td><td>${num(t.Dcs)}</td></tr>`;
+  }).join('');
+  return `<p class="wsec-sub" style="margin:10px 0 6px">Dönem başına toplulaştırılmış emisyon (sefer + liman kayıtlarından). Emisyon Raporu bu toplamı taşır.</p>
+    <div class="tablewrap"><table class="calc">
+      <thead><tr><th>Dönem</th><th>Sefer sayısı</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="l">Kayıt yok.</td></tr>'}</tbody></table></div>`;
 }
 
 /* ===================== Company detail ===================== */
@@ -2022,62 +2194,19 @@ function renderEmissionReports() {
     <section>
       <h2 class="wsec-title" style="margin-top:14px">${esc(titleByRole[role] || 'Emisyon Raporları')}</h2>
       <p class="wsec-sub">Durum akışı (rapor Tablo 57, S1–S14): Taslak → Gönderildi(kilit) → Doğrulamada → {Doğrulandı · Düzeltme · Olumsuz} → İdareye sunuldu → İdari karar. Gönderimde içerik kilitlenir; düzeltme yeni revizyon (n+1) açar; her izinsiz geçiş kaydedilir.</p>
-      ${role === 'company' ? erUploadBar() : ''}
       ${role === 'company' ? erCreateBar() : ''}
       <div id="erList" class="l">yükleniyor…</div>
     </section>`;
   bindMessageBoard('ereports');
-  if (role === 'company') { bindErUpload(); bindErCreate(); }
+  if (role === 'company') bindErCreate();
   loadErList();
-}
-function erUploadBar() {
-  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
-  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
-  return `<div class="card" style="padding:12px;margin:8px 0;background:#f7fafb">
-    <div style="font-weight:600;color:var(--hdr);margin-bottom:4px">1) Sefer emisyonlarını gir/yükle — rapor bundan toplulaştırılır</div>
-    <p class="wsec-sub" style="margin:0 0 8px">THETIS "Upload file of voyage emissions". Noktalı virgül (;) ayrılmış CSV; başlık: <b>departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category</b> — her satır bir sefer. (Tek tek girmek için Calculator → "sefer olarak kaydet".)</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-      <label class="vf" style="min-width:230px">Gemi<select id="erUpShip">${shipOpts}</select></label>
-      <label class="vf">ETS yılı<select id="erUpYear">${yrOpts}</select></label>
-      <label class="vf">CSV dosyası<input type="file" id="erUpFile" accept=".csv,text/csv"></label>
-      <button class="btn dark" id="erUpGo">Yükle</button>
-      <button class="btn" id="erUpTemplate">Örnek CSV indir</button>
-    </div>
-    <div id="erUpMsg" class="l" style="margin-top:8px;min-height:16px"></div>
-  </div>`;
-}
-function bindErUpload() {
-  const tpl = $('#erUpTemplate');
-  if (tpl) tpl.onclick = () => {
-    const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
-      + 'BRSSZ;NLRTM;2026-03-01;2026-03-04;6000;HFO;520;non-EU→EU\n'
-      + 'NLRTM;BRSSZ;2026-04-01;2026-04-05;6000;MDO;200;EU–EU\n';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'sefer-emisyonlari-ornek.csv'; a.click();
-  };
-  const go = $('#erUpGo');
-  if (go) go.onclick = async () => {
-    const f = $('#erUpFile') && $('#erUpFile').files[0];
-    const msg = $('#erUpMsg');
-    if (!f) { msg.textContent = 'Önce bir CSV dosyası seçin.'; return; }
-    go.disabled = true; msg.textContent = 'yükleniyor…';
-    try {
-      const text = await f.text();
-      const r = await api.uploadVoyages($('#erUpShip').value, text, +$('#erUpYear').value, false);
-      msg.innerHTML = `<span class="ok">✓ ${r.created} sefer emisyonu yüklendi</span>`
-        + (r.failed ? ` — ${r.failed} satır atlandı: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
-      toast(r.created + ' sefer emisyonu yüklendi');
-      await loadErList();
-    } catch (e) { msg.innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
-    finally { go.disabled = false; }
-  };
 }
 function erCreateBar() {
   const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}">${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
   const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
   return `<div class="card" style="padding:12px;margin:8px 0">
-    <div style="font-weight:600;color:var(--hdr);margin-bottom:8px">2) Raporu oluştur — seçilen gemi/rejim/dönemin sefer emisyonlarından toplulaştırır</div>
+    <div style="font-weight:600;color:var(--hdr);margin-bottom:4px">Raporu oluştur — seçilen gemi/rejim/dönemin sefer emisyonlarından toplulaştırır</div>
+    <p class="wsec-sub" style="margin:0 0 8px">Önce sefer/liman emisyonlarını girin: My Fleet → Actions → Ship → Edit → "Sefer emisyonları".</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
       <label class="vf" style="min-width:230px">Gemi<select id="erShip">${shipOpts}</select></label>
       <label class="vf">Rejim<select id="erRegime"><option>Mrv</option><option>Ets</option><option>Dcs</option></select></label>
@@ -2320,6 +2449,7 @@ function route() {
   document.querySelectorAll('#privNav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
 
   if (section === 'mycompanies' && parts[2] === 'company') renderCompany(parts[3], parts[4]);
+  else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'edit') renderShipEdit(parts[3], parts[5]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'monitoring-plan') renderMonitoringPlan(parts[3], parts[5], parts[6]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
