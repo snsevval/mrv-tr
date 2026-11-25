@@ -5,6 +5,7 @@ using MrvTr.Domain;
 using MrvTr.Domain.Activity;
 using MrvTr.Domain.Emissions;
 using MrvTr.Domain.Monitoring;
+using MrvTr.Domain.Reporting;
 using MrvTr.Infrastructure.Identity;
 
 namespace MrvTr.Infrastructure.Persistence;
@@ -32,6 +33,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<CalculationRecord> CalculationRecords => Set<CalculationRecord>();
     public DbSet<MonitoringPlan> MonitoringPlans => Set<MonitoringPlan>();
     public DbSet<MonitoringPlanEvent> MonitoringPlanEvents => Set<MonitoringPlanEvent>();
+    public DbSet<EmissionReport> EmissionReports => Set<EmissionReport>();
+    public DbSet<EmissionReportEvent> EmissionReportEvents => Set<EmissionReportEvent>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -136,6 +139,26 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.ActorUserId).HasMaxLength(450);
             e.Property(x => x.Note).HasMaxLength(500);
             e.HasIndex(x => new { x.MonitoringPlanId, x.At });
+        });
+
+        builder.Entity<EmissionReport>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Total).HasPrecision(18, 6);
+            e.Ignore(x => x.IsEditable);
+            e.HasIndex(x => new { x.ShipId, x.Regime, x.Period });
+        });
+
+        builder.Entity<EmissionReportEvent>(e =>
+        {
+            e.HasOne(x => x.EmissionReport).WithMany(r => r.Events).HasForeignKey(x => x.EmissionReportId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Trigger).HasMaxLength(40);
+            e.Property(x => x.StepCode).HasMaxLength(8);
+            e.Property(x => x.ActorOrgName).HasMaxLength(200);
+            e.Property(x => x.ActorUserId).HasMaxLength(450);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasIndex(x => new { x.EmissionReportId, x.At });
         });
 
         builder.Entity<ApplicationUser>(e =>

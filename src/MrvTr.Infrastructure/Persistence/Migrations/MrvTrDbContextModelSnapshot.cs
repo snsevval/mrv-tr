@@ -478,6 +478,105 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("Organizations");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Regime")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ShipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ShipId", "Regime", "Period");
+
+                    b.ToTable("EmissionReports");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReportEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorOrgName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("ActorOrgType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ActorUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EmissionReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FromStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("Rejected")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("RevisionAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StepCode")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmissionReportId", "At");
+
+                    b.ToTable("EmissionReportEvents");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>
                 {
                     b.Property<Guid>("Id")
@@ -809,6 +908,36 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("MonitoringPlan");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MrvTr.Domain.Ship", "Ship")
+                        .WithMany()
+                        .HasForeignKey("ShipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+
+                    b.Navigation("Ship");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReportEvent", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Reporting.EmissionReport", "EmissionReport")
+                        .WithMany("Events")
+                        .HasForeignKey("EmissionReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EmissionReport");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>
                 {
                     b.HasOne("MrvTr.Domain.Organization", "Company")
@@ -875,6 +1004,11 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlan", b =>
+                {
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>
                 {
                     b.Navigation("Events");
                 });
