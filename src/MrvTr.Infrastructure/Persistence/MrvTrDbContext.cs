@@ -31,10 +31,13 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
     public DbSet<InputSnapshot> InputSnapshots => Set<InputSnapshot>();
     public DbSet<CalculationRecord> CalculationRecords => Set<CalculationRecord>();
+    public DbSet<AnnualEmission> AnnualEmissions => Set<AnnualEmission>();
     public DbSet<MonitoringPlan> MonitoringPlans => Set<MonitoringPlan>();
     public DbSet<MonitoringPlanEvent> MonitoringPlanEvents => Set<MonitoringPlanEvent>();
     public DbSet<EmissionReport> EmissionReports => Set<EmissionReport>();
     public DbSet<EmissionReportEvent> EmissionReportEvents => Set<EmissionReportEvent>();
+    public DbSet<MeasurementEquipment> MeasurementEquipment => Set<MeasurementEquipment>();
+    public DbSet<EmissionSource> EmissionSources => Set<EmissionSource>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -83,6 +86,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.ArrivalPort).HasMaxLength(50);
             e.Property(x => x.DepartureTime).HasMaxLength(5);
             e.Property(x => x.ArrivalTime).HasMaxLength(5);
+            e.Property(x => x.PortActivity).HasMaxLength(32);
+            e.Property(x => x.PortCountry).HasMaxLength(2);
             e.Property(x => x.DistanceNm).HasPrecision(12, 2);
             e.Property(x => x.SeaHours).HasPrecision(10, 2);
             e.HasIndex(x => new { x.ShipId, x.DepartureDate });
@@ -94,6 +99,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.FuelKey).HasMaxLength(20).IsRequired();
             e.Property(x => x.Machine).HasMaxLength(60);
             e.Property(x => x.Category).HasMaxLength(30);
+            e.Property(x => x.PortActivity).HasMaxLength(32);
             e.Property(x => x.Mass).HasPrecision(14, 4);
         });
 
@@ -113,6 +119,13 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         {
             e.Property(x => x.Hash).HasMaxLength(64);
             // Payload: değişmez JSON (uzun) — kısıtsız metin
+        });
+
+        builder.Entity<AnnualEmission>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ShipId, x.CompanyId, x.Period }).IsUnique();
         });
 
         builder.Entity<CalculationRecord>(e =>
@@ -161,6 +174,33 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.ActorUserId).HasMaxLength(450);
             e.Property(x => x.Note).HasMaxLength(500);
             e.HasIndex(x => new { x.EmissionReportId, x.At });
+        });
+
+        builder.Entity<MeasurementEquipment>(e =>
+        {
+            e.ToTable("MeasurementEquipment", table => table.HasCheckConstraint("CK_MeasurementEquipment_OneOwner",
+                """("EmissionReportId" IS NULL) <> ("MonitoringPlanId" IS NULL)"""));
+            e.HasOne<EmissionReport>().WithMany().HasForeignKey(x => x.EmissionReportId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<MonitoringPlan>().WithMany().HasForeignKey(x => x.MonitoringPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.AppliedTo).HasMaxLength(200);
+            e.Property(x => x.TechnicalDescription).HasMaxLength(2000);
+        });
+
+        builder.Entity<EmissionSource>(e =>
+        {
+            e.ToTable("EmissionSources", table => table.HasCheckConstraint("CK_EmissionSources_OneOwner",
+                """("EmissionReportId" IS NULL) <> ("MonitoringPlanId" IS NULL)"""));
+            e.HasOne<EmissionReport>().WithMany().HasForeignKey(x => x.EmissionReportId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<MonitoringPlan>().WithMany().HasForeignKey(x => x.MonitoringPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Number).HasMaxLength(100);
+            e.Property(x => x.Identification).HasMaxLength(200);
+            e.Property(x => x.SourceClass).HasMaxLength(200);
+            e.Property(x => x.FuelTypes).HasMaxLength(1000);
+            e.Property(x => x.MonitoringMethod).HasMaxLength(200);
+            e.Property(x => x.EquipmentDescription).HasMaxLength(1000);
+            e.Property(x => x.Uncertainty).HasMaxLength(100);
+            e.Property(x => x.TechnicalDescription).HasMaxLength(2000);
         });
 
         builder.Entity<ApplicationUser>(e =>

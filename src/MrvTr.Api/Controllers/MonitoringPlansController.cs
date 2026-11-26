@@ -91,8 +91,72 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         db.MonitoringPlanEvents.Add(Event(plan, MonitoringPlanStatus.Taslak, MonitoringPlanStatus.Taslak,
             "Olusturuldu", org, user!, false, null));
         await db.SaveChangesAsync();
-        return Created($"/api/monitoring-plans/{plan.Id}", await DetailAsync(plan.Id));
+        return Created($"/api/monitoring-plans/{plan.Id}", await DetailAsync(plan.Id, user!, org));
     }
+
+    [HttpPost("{id:guid}/equipment")]
+    public Task<IActionResult> AddEquipment(Guid id, MeasurementEquipmentInput input, CancellationToken token) =>
+        EditPlanTablesAsync(id, async plan =>
+        {
+            var items = await db.MeasurementEquipment.Where(item => item.MonitoringPlanId == id)
+                .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
+            var entry = input.ToEquipment();
+            var key = MeasurementEquipmentItem.Key(entry);
+            var duplicate = items.Any(item => MeasurementEquipmentItem.Key(item) == key);
+            if (!duplicate)
+            {
+                entry.MonitoringPlanId = plan.Id;
+                db.MeasurementEquipment.Add(entry);
+                items.Add(entry);
+            }
+            return Ok(new { items = items.Select(MeasurementEquipmentItem.From), added = duplicate ? 0 : 1 });
+        }, token);
+
+    [HttpPost("{id:guid}/sources")]
+    public Task<IActionResult> AddSource(Guid id, EmissionSourceInput input, CancellationToken token) =>
+        EditPlanTablesAsync(id, async plan =>
+        {
+            var items = await db.EmissionSources.Where(item => item.MonitoringPlanId == id)
+                .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
+            var entry = input.ToSource();
+            var key = EmissionSourceItem.Key(entry);
+            var duplicate = items.Any(item => EmissionSourceItem.Key(item) == key);
+            if (!duplicate)
+            {
+                entry.MonitoringPlanId = plan.Id;
+                db.EmissionSources.Add(entry);
+                items.Add(entry);
+            }
+            return Ok(new { items = items.Select(EmissionSourceItem.From), added = duplicate ? 0 : 1 });
+        }, token);
+
+    private async Task<IActionResult> EditPlanTablesAsync(Guid id, Func<MonitoringPlan, Task<IActionResult>> edit, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var plan = await db.MonitoringPlans.FromSqlInterpolated($"""
+            SELECT * FROM "MonitoringPlans" WHERE "Id" = {id} AND "CompanyId" = {org.Id} FOR UPDATE
+            """).FirstOrDefaultAsync(token);
+        if (plan is null) return NotFound();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!EquipmentIsEditable(plan.Status))
+            return Conflict(new { message = "This monitoring plan no longer allows equipment or emission source changes." });
+
+        var result = await edit(plan);
+        if (db.ChangeTracker.HasChanges())
+        {
+            plan.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(token);
+        }
+        await transaction.CommitAsync(token);
+        return result;
+    }
+
+    private static bool EquipmentIsEditable(MonitoringPlanStatus status) =>
+        status is MonitoringPlanStatus.Taslak or MonitoringPlanStatus.Revizyonda;
 
     // ===================== Durum geçişleri =====================
     [HttpPost("{id:guid}/submit")]
@@ -146,7 +210,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         plan.UpdatedAt = DateTime.UtcNow;
         db.MonitoringPlanEvents.Add(Event(plan, fromStatus, to, trigger.ToString(), org, user, false, note));
         await db.SaveChangesAsync();
-        return Ok(await DetailAsync(plan.Id));
+        return Ok(await DetailAsync(plan.Id, user, org));
     }
 
     /// <summary>İzinsiz/geçersiz geçiş: durum DEĞİŞMEZ; yalnız Rejected=true olayı eklenir (denetim izi).</summary>
@@ -177,12 +241,12 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
-        var (_, org, error) = await ActorAsync();
+        var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
 
         bool visible = await Visible(db.MonitoringPlans, org!).AnyAsync(p => p.Id == id);
         if (!visible) return NotFound(); // görünmüyorsa varlığını sızdırma
-        return Ok(await DetailAsync(id));
+        return Ok(await DetailAsync(id, user!, org!));
     }
 
     /// <summary>Rol + ilişki + belge durumuna göre görünür plan kümesi (rapor Tablo 41–42).</summary>
@@ -206,14 +270,25 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         }
     }
 
-    private async Task<object> DetailAsync(Guid id)
+    private async Task<object> DetailAsync(Guid id, ApplicationUser user, Organization actor)
     {
         var plan = await db.MonitoringPlans.Include(p => p.Ship).Include(p => p.Events)
             .FirstAsync(p => p.Id == id);
+        var equipment = await db.MeasurementEquipment.AsNoTracking()
+            .Where(item => item.MonitoringPlanId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .Select(item => new MeasurementEquipmentItem(item.Id, item.Name, item.AppliedTo, item.TechnicalDescription))
+            .ToListAsync();
+        var sources = (await db.EmissionSources.AsNoTracking()
+            .Where(item => item.MonitoringPlanId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .ToListAsync()).Select(EmissionSourceItem.From);
+        var canEditEquipment = EquipmentIsEditable(plan.Status) && actor.Type == OrganizationType.Sirket &&
+            plan.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
+            await HasActiveResponsibility(plan.ShipId, actor.Id);
         return new
         {
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
             plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
+            equipment, sources, canEditEquipment,
             availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),
             terminal = MonitoringPlanWorkflow.IsTerminal(plan.Status),
             events = plan.Events.OrderBy(e => e.At).Select(e => new

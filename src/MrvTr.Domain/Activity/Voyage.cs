@@ -25,6 +25,9 @@ public class Voyage
     /// <summary>Varış saati (ATA, "HH:mm") — opsiyonel.</summary>
     public string? ArrivalTime { get; set; }
 
+    public string? PortActivity { get; set; }
+    public string? PortCountry { get; set; }
+
     public decimal? DistanceNm { get; set; }
     public decimal? SeaHours { get; set; }
 
@@ -53,6 +56,9 @@ public class FuelEntry
 
     /// <summary>Coğrafi kapsam ayağı (ETS çarpanı): EU–EU, non-EU→EU, EU→non-EU, Within port, Out of scope.</summary>
     public string Category { get; set; } = "EU–EU";
+
+    /// <summary>Liman faaliyeti. Liman kayıtlarında her yakıt satırı farklı bir faaliyete ait olabilir.</summary>
+    public string? PortActivity { get; set; }
 
     /// <summary>RED II sürdürülebilir biyokütle → ETS CO₂'si 0 sayılır.</summary>
     public bool RedII { get; set; }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
+using MrvTr.Domain.Monitoring;
 using MrvTr.Domain.Reporting;
 using MrvTr.Infrastructure.Identity;
 using MrvTr.Infrastructure.Persistence;
@@ -23,7 +24,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record CreateReportRequest(string Imo, Regime Regime, int Period);
+    public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false);
     public record TransitionRequest(ErTrigger Trigger, string? Note);
 
     private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
@@ -44,6 +45,12 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             && (verifierId == null || a.VerifierId == verifierId)
             && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
 
+    // Report creation and deletion of a source annual record use the same transaction lock.
+    internal static Task<int> LockShipForReportChangesAsync(MrvTrDbContext db, Guid shipId, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM "Ships" WHERE "Id" = {shipId} FOR UPDATE
+            """, token);
+
     private static EmissionReportEvent Event(EmissionReport r, EmissionReportStatus from, EmissionReportStatus to,
         ErTrigger trigger, string step, Organization actor, ApplicationUser user, bool rejected, string? note) => new()
     {
@@ -55,7 +62,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
     // ===================== S1: Oluşturma =====================
     /// <summary>S1 — yeni ER (Taslak, revizyon 1). Total dönemin sefer hesap kayıtlarından türetilir (M3).</summary>
     [HttpPost]
-    public async Task<IActionResult> Create(CreateReportRequest req)
+    public async Task<IActionResult> Create(CreateReportRequest req, CancellationToken token)
     {
         var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
@@ -66,14 +73,44 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
         if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
-        if (await db.EmissionReports.AnyAsync(r => r.ShipId == period.ShipId && r.Regime == req.Regime && r.Period == req.Period))
-            return Conflict(new { message = "Bu gemi/rejim/dönem için rapor zaten var." });
+        if (req.FromAnnual && req.Regime != Regime.Mrv)
+            return UnprocessableEntity(new { message = "Yıllık kayıttan yalnızca MRV raporu oluşturulabilir." });
 
-        // Total: dönemdeki ilgili rejim sefer hesap kayıtlarının toplamı (M3 izlenebilir hesap)
-        var voyageIds = db.Voyages.Where(v => v.ShipId == period.ShipId).Select(v => v.Id);
-        var total = await db.CalculationRecords
-            .Where(c => voyageIds.Contains(c.VoyageId) && c.Regime == req.Regime && c.Period == req.Period)
-            .SumAsync(c => (decimal?)c.Total) ?? 0m;
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await LockShipForReportChangesAsync(db, period.ShipId, token);
+
+        var duplicate = await db.EmissionReports.AsNoTracking()
+            .Where(r => r.ShipId == period.ShipId && r.Regime == req.Regime && r.Period == req.Period)
+            .OrderByDescending(r => r.CompanyId == org.Id).ThenBy(r => r.CreatedAt)
+            .Select(r => new { r.Id, r.CompanyId }).FirstOrDefaultAsync(token);
+        if (duplicate is not null)
+            return Conflict(new { message = "Bu gemi/rejim/dönem için rapor zaten var.",
+                reportId = duplicate.CompanyId == org.Id ? (Guid?)duplicate.Id : null });
+
+        decimal total;
+        FleetController.AnnualReportFigures? annualFigures = null;
+        if (req.FromAnnual)
+        {
+            var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
+                record.ShipId == period.ShipId && record.CompanyId == org.Id && record.Period == req.Period, token);
+            if (annual is null)
+                return UnprocessableEntity(new { message = "Rapor oluşturmak için önce bu dönemin yıllık emisyon kaydını kaydedin." });
+
+            annualFigures = FleetController.ReadAnnualReportFigures(annual);
+            if (annualFigures.Total is not { } annualTotal)
+                return UnprocessableEntity(new { message = "Yıllık MRV toplamını hesaplamak için eksik gaz değerlerini tamamlayın." });
+            total = decimal.Round(annualTotal, 6, MidpointRounding.AwayFromZero);
+            if (total >= 1_000_000_000_000m)
+                return UnprocessableEntity(new { message = "Yıllık MRV toplamı rapor için izin verilen aralığı aşıyor." });
+        }
+        else
+        {
+            // Keep direct report creation from the selected company's voyage calculations.
+            var voyageIds = db.Voyages.Where(v => v.ShipId == period.ShipId && v.CompanyId == org.Id).Select(v => v.Id);
+            total = await db.CalculationRecords
+                .Where(c => voyageIds.Contains(c.VoyageId) && c.Regime == req.Regime && c.Period == req.Period)
+                .SumAsync(c => (decimal?)c.Total, token) ?? 0m;
+        }
 
         var report = new EmissionReport
         {
@@ -85,8 +122,216 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             ErTrigger.Gonder, "S1", org, user!, false, "Rapor oluşturuldu (revizyon 1).");
         created.Trigger = "Olusturuldu";
         db.EmissionReportEvents.Add(created);
-        await db.SaveChangesAsync();
-        return Created($"/api/emission-reports/{report.Id}", await DetailAsync(report.Id));
+        await db.SaveChangesAsync(token);
+        var detail = await DetailAsync(report.Id, user, org, annualFigures);
+        await transaction.CommitAsync(token);
+        return Created($"/api/emission-reports/{report.Id}", detail);
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+
+        var reports = db.EmissionReports.Where(r => r.Id == id && r.CompanyId == org.Id);
+        var shipId = await reports.Select(r => (Guid?)r.ShipId).SingleOrDefaultAsync(token);
+        if (shipId is null) return NotFound();
+        if (!await HasActiveResponsibility(shipId.Value, org.Id)) return Forbid();
+
+        // The conditional delete also protects a draft which is submitted concurrently.
+        var deleted = await reports.Where(r => r.Status == EmissionReportStatus.Taslak && r.Revision == 1).ExecuteDeleteAsync(token);
+        return deleted != 0 ? NoContent() : Conflict(new { message = "Yalnızca henüz gönderilmemiş ilk taslak silinebilir." });
+    }
+
+    [HttpPost("{id:guid}/equipment")]
+    public Task<IActionResult> AddEquipment(Guid id, MeasurementEquipmentInput input, CancellationToken token) =>
+        ChangeEquipmentAsync(id, null, input, token);
+
+    [HttpPut("{id:guid}/equipment/{equipmentId:guid}")]
+    public Task<IActionResult> EditEquipment(Guid id, Guid equipmentId, MeasurementEquipmentInput input, CancellationToken token) =>
+        ChangeEquipmentAsync(id, equipmentId, input, token);
+
+    [HttpDelete("{id:guid}/equipment/{equipmentId:guid}")]
+    public Task<IActionResult> DeleteEquipment(Guid id, Guid equipmentId, CancellationToken token) =>
+        ChangeEquipmentAsync(id, equipmentId, null, token);
+
+    [HttpPost("{id:guid}/sources")]
+    public Task<IActionResult> AddSource(Guid id, EmissionSourceInput input, CancellationToken token) =>
+        ChangeSourcesAsync(id, null, input, token);
+
+    [HttpPut("{id:guid}/sources/{sourceId:guid}")]
+    public Task<IActionResult> EditSource(Guid id, Guid sourceId, EmissionSourceInput input, CancellationToken token) =>
+        ChangeSourcesAsync(id, sourceId, input, token);
+
+    [HttpDelete("{id:guid}/sources/{sourceId:guid}")]
+    public Task<IActionResult> DeleteSource(Guid id, Guid sourceId, CancellationToken token) =>
+        ChangeSourcesAsync(id, sourceId, null, token);
+
+    [HttpPost("{id:guid}/equipment/load-from-mp")]
+    public Task<IActionResult> LoadEquipmentFromPlan(Guid id, CancellationToken token) =>
+        EditReportTablesAsync(id, report => CopyPlanTablesAsync(report, token), token);
+
+    private async Task<IActionResult> CopyPlanTablesAsync(EmissionReport report, CancellationToken token)
+    {
+        var planId = await db.MonitoringPlans.AsNoTracking()
+            .Where(plan => plan.ShipId == report.ShipId && plan.CompanyId == report.CompanyId &&
+                plan.Regime == report.Regime && plan.Status != MonitoringPlanStatus.GuncelligiYitirdi)
+            .OrderByDescending(plan => plan.Version).ThenByDescending(plan => plan.CreatedAt).ThenBy(plan => plan.Id)
+            .Select(plan => (Guid?)plan.Id).FirstOrDefaultAsync(token);
+        if (planId is null)
+            return UnprocessableEntity(new { message = "No monitoring plan found for this ship and reporting regime." });
+
+        // Plan row edits take an exclusive lock on the same parent row. Read both tables while this lock is held.
+        var plan = await db.MonitoringPlans.FromSqlInterpolated($"""
+            SELECT * FROM "MonitoringPlans" WHERE "Id" = {planId.Value} FOR SHARE
+            """).AsNoTracking().FirstOrDefaultAsync(token);
+        if (plan is null || plan.Status == MonitoringPlanStatus.GuncelligiYitirdi)
+            return Conflict(new { message = "The monitoring plan changed. Please try loading its tables again." });
+
+        var planEquipment = await db.MeasurementEquipment.AsNoTracking()
+            .Where(item => item.MonitoringPlanId == planId).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .ToListAsync(token);
+        var planSources = await db.EmissionSources.AsNoTracking()
+            .Where(item => item.MonitoringPlanId == planId).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .ToListAsync(token);
+
+        var equipment = await ReportEquipmentAsync(report.Id, token);
+        if (!equipment.Select(MeasurementEquipmentItem.From).Select(item => item with { Id = Guid.Empty })
+            .SequenceEqual(planEquipment.Select(MeasurementEquipmentItem.From).Select(item => item with { Id = Guid.Empty })))
+        {
+            db.MeasurementEquipment.RemoveRange(equipment);
+            equipment = planEquipment.Select((item, index) => new MeasurementEquipment
+            {
+                EmissionReportId = report.Id, Name = item.Name, AppliedTo = item.AppliedTo,
+                TechnicalDescription = item.TechnicalDescription, CreatedAt = item.CreatedAt.AddTicks(index * 10L),
+            }).ToList();
+            db.MeasurementEquipment.AddRange(equipment);
+        }
+
+        var sources = await ReportSourcesAsync(report.Id, token);
+        if (!sources.Select(EmissionSourceItem.From).Select(item => item with { Id = Guid.Empty })
+            .SequenceEqual(planSources.Select(EmissionSourceItem.From).Select(item => item with { Id = Guid.Empty })))
+        {
+            db.EmissionSources.RemoveRange(sources);
+            sources = planSources.Select((item, index) => new EmissionSource
+            {
+                EmissionReportId = report.Id, Number = item.Number, Identification = item.Identification,
+                SourceClass = item.SourceClass, FuelTypes = item.FuelTypes, MonitoringMethod = item.MonitoringMethod,
+                EquipmentDescription = item.EquipmentDescription, Uncertainty = item.Uncertainty,
+                TechnicalDescription = item.TechnicalDescription, CreatedAt = item.CreatedAt.AddTicks(index * 10L),
+            }).ToList();
+            db.EmissionSources.AddRange(sources);
+        }
+
+        return Ok(new { items = equipment.Select(MeasurementEquipmentItem.From), added = equipment.Count,
+            sources = sources.Select(EmissionSourceItem.From) });
+    }
+
+    private Task<List<MeasurementEquipment>> ReportEquipmentAsync(Guid id, CancellationToken token) =>
+        db.MeasurementEquipment.Where(item => item.EmissionReportId == id)
+            .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
+
+    private Task<List<EmissionSource>> ReportSourcesAsync(Guid id, CancellationToken token) =>
+        db.EmissionSources.Where(item => item.EmissionReportId == id)
+            .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
+
+    private Task<IActionResult> ChangeEquipmentAsync(Guid id, Guid? itemId, MeasurementEquipmentInput? input, CancellationToken token) =>
+        EditReportTablesAsync(id, async report =>
+        {
+            var items = await ReportEquipmentAsync(report.Id, token);
+            var target = itemId.HasValue ? items.Find(item => item.Id == itemId.Value) : null;
+            if (itemId.HasValue && target is null) return NotFound();
+
+            var added = 0;
+            if (input is null)
+            {
+                db.MeasurementEquipment.Remove(target!);
+                items.Remove(target!);
+            }
+            else
+            {
+                var entry = input.ToEquipment();
+                var key = MeasurementEquipmentItem.Key(entry);
+                var duplicate = items.Any(item => item != target && MeasurementEquipmentItem.Key(item) == key);
+                if (target is not null)
+                {
+                    if (duplicate) return Conflict(new { message = "This equipment is already in the table." });
+                    target.Name = entry.Name;
+                    target.AppliedTo = entry.AppliedTo;
+                    target.TechnicalDescription = entry.TechnicalDescription;
+                }
+                else if (!duplicate)
+                {
+                    entry.EmissionReportId = report.Id;
+                    db.MeasurementEquipment.Add(entry);
+                    items.Add(entry);
+                    added = 1;
+                }
+            }
+            return Ok(new { items = items.Select(MeasurementEquipmentItem.From), added });
+        }, token);
+
+    private Task<IActionResult> ChangeSourcesAsync(Guid id, Guid? itemId, EmissionSourceInput? input, CancellationToken token) =>
+        EditReportTablesAsync(id, async report =>
+        {
+            var items = await ReportSourcesAsync(report.Id, token);
+            var target = itemId.HasValue ? items.Find(item => item.Id == itemId.Value) : null;
+            if (itemId.HasValue && target is null) return NotFound();
+
+            var added = 0;
+            if (input is null)
+            {
+                db.EmissionSources.Remove(target!);
+                items.Remove(target!);
+            }
+            else
+            {
+                var entry = input.ToSource();
+                var key = EmissionSourceItem.Key(entry);
+                var duplicate = items.Any(item => item != target && EmissionSourceItem.Key(item) == key);
+                if (target is not null)
+                {
+                    if (duplicate) return Conflict(new { message = "This emission source is already in the table." });
+                    input.ApplyTo(target);
+                }
+                else if (!duplicate)
+                {
+                    entry.EmissionReportId = report.Id;
+                    db.EmissionSources.Add(entry);
+                    items.Add(entry);
+                    added = 1;
+                }
+            }
+            return Ok(new { items = items.Select(EmissionSourceItem.From), added });
+        }, token);
+
+    private async Task<IActionResult> EditReportTablesAsync(Guid id, Func<EmissionReport, Task<IActionResult>> edit, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+
+        // Take the same row lock as a report status transition before checking editability.
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var report = await db.EmissionReports.FromSqlInterpolated($"""
+            SELECT * FROM "EmissionReports" WHERE "Id" = {id} AND "CompanyId" = {org.Id} FOR UPDATE
+            """).FirstOrDefaultAsync(token);
+        if (report is null) return NotFound();
+        if (!await HasActiveResponsibility(report.ShipId, org.Id)) return Forbid();
+        if (!report.IsEditable)
+            return Conflict(new { message = "This emission report no longer allows equipment or emission source changes." });
+
+        var result = await edit(report);
+        if (result is not OkObjectResult) return result;
+        if (db.ChangeTracker.HasChanges())
+        {
+            report.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(token);
+        }
+        await transaction.CommitAsync(token);
+        return result;
     }
 
     // ===================== S2–S14: Durum geçişleri =====================
@@ -97,7 +342,10 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (error is not null) return error;
         if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
 
-        var report = await db.EmissionReports.Include(r => r.Ship).FirstOrDefaultAsync(r => r.Id == id);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var report = await db.EmissionReports.FromSqlInterpolated($"""
+            SELECT * FROM "EmissionReports" WHERE "Id" = {id} FOR UPDATE
+            """).FirstOrDefaultAsync();
         if (report is null) return NotFound();
 
         var trigger = req.Trigger;
@@ -113,18 +361,18 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             _ => false,
         };
         if (!authorized)
-            return await Reject(report, trigger, step, org, user, StatusCodes.Status403Forbidden,
-                "Bu geçiş için yetkiniz yok.", req.Note ?? "Yetkisiz aktör.");
+            return await RejectAndCommit(StatusCodes.Status403Forbidden, "Bu geçiş için yetkiniz yok.",
+                req.Note ?? "Yetkisiz aktör.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
         if (trigger == ErTrigger.Gonder && !await HasActiveAssignment(report.ShipId, report.Regime, null))
-            return await Reject(report, trigger, step, org, user, StatusCodes.Status409Conflict,
-                "Önce bu rejim için yetkili doğrulayıcı atayın.", req.Note ?? "Atanmış doğrulayıcı yok.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, "Önce bu rejim için yetkili doğrulayıcı atayın.",
+                req.Note ?? "Atanmış doğrulayıcı yok.");
 
         // 3) Geçiş tabloda tanımlı mı? (listelenmeyen → reddet + kaydet — YG-051)
         if (!EmissionReportWorkflow.TryNext(report.Status, trigger, out var to))
-            return await Reject(report, trigger, step, org, user, StatusCodes.Status409Conflict,
-                $"'{report.Status}' durumunda '{trigger}' geçişi yapılamaz.", req.Note ?? "Geçersiz durum geçişi.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, $"'{report.Status}' durumunda '{trigger}' geçişi yapılamaz.",
+                req.Note ?? "Geçersiz durum geçişi.");
 
         var fromStatus = report.Status;
         report.Status = to;
@@ -132,7 +380,16 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         report.UpdatedAt = DateTime.UtcNow;
         db.EmissionReportEvents.Add(Event(report, fromStatus, to, trigger, step, org, user, false, req.Note));
         await db.SaveChangesAsync();
-        return Ok(await DetailAsync(report.Id));
+        var detail = await DetailAsync(report.Id, user, org);
+        await transaction.CommitAsync();
+        return Ok(detail);
+
+        async Task<IActionResult> RejectAndCommit(int status, string message, string note)
+        {
+            var rejected = await Reject(report, trigger, step, org, user, status, message, note);
+            await transaction.CommitAsync();
+            return rejected;
+        }
     }
 
     private async Task<IActionResult> Reject(EmissionReport r, ErTrigger trigger, string step, Organization org,
@@ -162,10 +419,11 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
-        var (_, org, error) = await ActorAsync();
+        var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
         if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
-        return Ok(await DetailAsync(id));
+        var detail = await DetailAsync(id, user!, org!);
+        return detail is not null ? Ok(detail) : NotFound();
     }
 
     private IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Organization org)
@@ -187,18 +445,54 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         }
     }
 
-    private async Task<object> DetailAsync(Guid id)
+    private async Task<object?> DetailAsync(Guid id, ApplicationUser user, Organization actor,
+        FleetController.AnnualReportFigures? annualFigures = null)
     {
-        var r = await db.EmissionReports.Include(x => x.Ship).Include(x => x.Events).FirstAsync(x => x.Id == id);
-        // Raporun toplulaştığı kaynak sefer sayısı (M3 ortak faaliyet kaydı → ER)
-        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId).Select(v => v.Id);
-        var sourceVoyages = await db.CalculationRecords
+        var r = await db.EmissionReports.Include(x => x.Ship).Include(x => x.Company).Include(x => x.Events)
+            .FirstOrDefaultAsync(x => x.Id == id);
+        if (r is null) return null;
+
+        if (annualFigures is null && r.Regime == Regime.Mrv)
+        {
+            var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
+                record.ShipId == r.ShipId && record.CompanyId == r.CompanyId && record.Period == r.Period &&
+                record.RecordedAt <= r.CreatedAt);
+            if (annual is not null)
+            {
+                var figures = FleetController.ReadAnnualReportFigures(annual);
+                if (figures.Total is { } total && decimal.Round(total, 6, MidpointRounding.AwayFromZero) == r.Total)
+                    annualFigures = figures;
+            }
+        }
+
+        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
+        var sourceVoyages = annualFigures?.SourceVoyages ?? await db.CalculationRecords
             .CountAsync(c => voyageIds.Contains(c.VoyageId) && c.Regime == r.Regime && c.Period == r.Period);
+        var verifier = await db.VerifierAssignments.AsNoTracking()
+            .Where(a => a.ShipId == r.ShipId && a.Regime == r.Regime &&
+                a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
+            .OrderByDescending(a => a.StartDate).ThenBy(a => a.Id)
+            .Select(a => a.Verifier.Name).FirstOrDefaultAsync();
+        var canEditEquipment = r.IsEditable && actor.Type == OrganizationType.Sirket &&
+            r.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
+            await HasActiveResponsibility(r.ShipId, actor.Id);
+        var canDelete = canEditEquipment && r.Status == EmissionReportStatus.Taslak && r.Revision == 1;
+        var equipment = await db.MeasurementEquipment.AsNoTracking()
+            .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .Select(item => new MeasurementEquipmentItem(item.Id, item.Name, item.AppliedTo, item.TechnicalDescription))
+            .ToListAsync();
+        var sources = (await db.EmissionSources.AsNoTracking()
+            .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .ToListAsync()).Select(EmissionSourceItem.From);
         return new
         {
             r.Id, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
+            company = r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag, canDelete,
+            equipment, sources, canEditEquipment,
             r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
             sourceVoyages,
+            distanceNm = annualFigures?.DistanceNm, seaHours = annualFigures?.SeaHours,
+            fuelConsumption = annualFigures?.FuelConsumption,
             r.CreatedAt, r.UpdatedAt,
             availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status).Select(t => t.ToString()),
             events = r.Events.OrderBy(e => e.At).Select(e => new

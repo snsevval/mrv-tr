@@ -69,13 +69,19 @@ public static class EmissionCalculator
     }
 
     /// <summary>Bir yakıt satırı için ETS kapsamındaki emisyon (adım 1.1–1.7).</summary>
-    public static decimal Ets(LineEmission em, FuelLine line, int year, bool ice)
+    public static decimal Ets(LineEmission em, FuelLine line, int year, bool ice) =>
+        EtsBreakdown(em, line, year, ice).Co2e;
+
+    /// <summary>ETS kapsamı ve dönem çarpanları uygulandıktan sonra gaz bazında miktarlar.</summary>
+    public static LineEmission EtsBreakdown(LineEmission em, FuelLine line, int year, bool ice)
     {
-        var co2 = line.RedII ? 0m : em.Co2;                                      // 1.2 RED II biyokütle CO₂ ×0
-        var gas = co2 + (year >= 2026 ? em.Ch4 * GwpCh4 + em.N2o * GwpN2o : 0m); // 1.1 CH₄/N₂O 2026'dan
-        var phase = year <= 2024 ? 0.40m : year == 2025 ? 0.70m : 1m;           // 1.7 kademeli giriş
+        var co2 = line.RedII ? 0m : em.Co2;
+        var ch4 = year >= 2026 ? em.Ch4 : 0m;
+        var n2o = year >= 2026 ? em.N2o : 0m;
+        var phase = year <= 2024 ? 0.40m : year == 2025 ? 0.70m : 1m;
         var cat = CategoryFactor.TryGetValue(line.Category, out var c) ? c : 1m;
-        return gas * cat * (ice ? 0.95m : 1m) * phase;                          // 1.3 kategori, 1.6 buz sınıfı
+        decimal Scale(decimal amount) => amount * cat * (ice ? 0.95m : 1m) * phase;
+        return new LineEmission(Scale(co2), Scale(ch4), Scale(n2o), Scale(co2 + (ch4 * GwpCh4 + n2o * GwpN2o)));
     }
 
     // --- Toplamlar (rejim profiline göre) ---

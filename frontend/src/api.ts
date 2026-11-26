@@ -56,6 +56,7 @@ export interface VoyageFuel {
   machine?: string
   category?: string
   redII?: boolean
+  portActivity?: string
 }
 export interface VoyageInput {
   departurePort?: string
@@ -64,6 +65,8 @@ export interface VoyageInput {
   arrivalDate: string
   departureTime?: string
   arrivalTime?: string
+  portActivity?: string
+  portCountry?: string
   distanceNm?: number
   seaHours?: number
   etsYear: number
@@ -94,13 +97,100 @@ export interface VoyageItem {
   arrivalDate: string
   departureTime?: string | null
   arrivalTime?: string | null
+  portActivity?: string | null
+  portCountry?: string | null
   distanceNm: number | null
-  fuels: { fuelKey: string; mass: number; category: string; machine: string }[]
+  fuels: { fuelKey: string; mass: number; category: string; machine: string; portActivity?: string | null }[]
   records: VoyageRecord[]
 }
 export interface VoyagesResponse {
   count: number
   voyages: VoyageItem[]
+}
+
+export interface AnnualEmissionPeriod {
+  period: number
+  fromDate: string
+  toDate: string
+}
+
+export interface AnnualEmissionManualRow {
+  fuelKey: string
+  mass: number
+  machine: string
+  category: string
+  report: string
+  activity?: string
+  sourceType?: string
+  sourceName?: string
+  diff?: string
+}
+
+export interface AnnualEmissionGas {
+  ch4: number
+  co2: number
+  n2o: number
+}
+
+export interface AnnualEmissionMeasurements {
+  regularDistanceNm?: number | null
+  iceDistanceNm?: number | null
+  regularSeaHours?: number | null
+  iceSeaHours?: number | null
+  anchorageHours?: number | null
+  transportWorkMass?: number | null
+}
+
+export interface AnnualEmissionTotalsOverrides {
+  mrv?: Record<string, Partial<AnnualEmissionGas>>
+  ets?: Record<string, Partial<AnnualEmissionGas>>
+  ccs?: Record<string, { storage?: number; utilisation?: number }>
+}
+
+export interface AnnualEmissionRow {
+  fuelKey: string
+  amount: number
+  sourceClass: string
+  category: string
+  activity: string
+  report: string
+  sourceType?: string
+  sourceName?: string
+  diff?: string
+  ef: string
+  mrv: number
+  ets: number
+  dcs: number
+  manual?: boolean
+  sourceKey?: string | null
+  mrvGas?: AnnualEmissionGas | null
+  etsGas?: AnnualEmissionGas | null
+}
+
+export interface AnnualEmissionInput extends AnnualEmissionPeriod {
+  partial: boolean
+  discriminateIce: boolean
+  sourceIds: string[]
+  manualRows: AnnualEmissionManualRow[]
+  automaticFill?: boolean
+  excludedSourceKeys?: string[]
+  measurements?: AnnualEmissionMeasurements
+  totalsOverrides?: AnnualEmissionTotalsOverrides
+}
+
+export interface AnnualEmissionDetails extends AnnualEmissionInput {
+  id?: string
+  rows: AnnualEmissionRow[]
+  distanceNm: number | null
+  seaHours: number | null
+  recordedAt?: string | null
+  emissionReportStatus?: ErStatus | null
+  company?: string | null
+}
+
+export interface AnnualEmissionsResponse {
+  items: AnnualEmissionDetails[]
+  availablePeriods?: number[]
 }
 
 // M4 — İzleme Planı + durum makinesi (rapor Tablo 26)
@@ -129,10 +219,52 @@ export interface MpPlan {
   availableTriggers?: string[]
   terminal?: boolean
   events?: MpEvent[]
+  equipment?: MeasuringEquipment[]
+  sources?: ReportEmissionSource[]
+  canEditEquipment?: boolean
 }
 export interface MpListResponse {
   count: number
   plans: MpPlan[]
+}
+
+export interface MeasuringEquipmentInput {
+  name: string
+  appliedTo: string
+  technicalDescription: string
+}
+
+export interface MeasuringEquipment extends MeasuringEquipmentInput {
+  id: string
+}
+
+export interface MeasuringEquipmentUpdate {
+  items: MeasuringEquipment[]
+  added: number
+}
+
+export interface ReportEmissionSourceInput {
+  number: string
+  identification: string
+  sourceClass: string
+  fuelTypes: string
+  monitoringMethod: string
+  equipmentDescription: string
+  uncertainty: string
+  technicalDescription: string
+}
+
+export interface ReportEmissionSource extends ReportEmissionSourceInput {
+  id: string
+}
+
+export interface ReportEmissionSourceUpdate {
+  items: ReportEmissionSource[]
+  added: number
+}
+
+export interface MonitoringPlanDataImport extends MeasuringEquipmentUpdate {
+  sources: ReportEmissionSource[]
 }
 
 // M5 — Emisyon Raporu + S1–S14 durum makinesi (rapor Tablo 57)
@@ -166,6 +298,17 @@ export interface ErReport {
   availableTriggers?: string[]
   events?: ErEvent[]
   sourceVoyages?: number
+  company?: string | null
+  verifier?: string | null
+  shipType?: string | null
+  flag?: string | null
+  distanceNm?: number | null
+  seaHours?: number | null
+  fuelConsumption?: number | null
+  canDelete?: boolean
+  equipment?: MeasuringEquipment[]
+  sources?: ReportEmissionSource[]
+  canEditEquipment?: boolean
 }
 export interface ErListResponse {
   count: number
@@ -188,7 +331,7 @@ const jsonPost = (body: unknown): RequestInit => ({
 async function ok<T>(r: Response): Promise<T> {
   if (!r.ok) {
     const b = await r.json().catch(() => null)
-    throw new Error(b?.message ?? `HTTP ${r.status}`)
+    throw Object.assign(new Error(b?.message ?? `HTTP ${r.status}`), { status: r.status })
   }
   return (await r.json()) as T
 }
@@ -249,10 +392,41 @@ export const api = {
   async shipVoyages(imo: string): Promise<VoyagesResponse> {
     return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
   },
+
+  async shipAnnualEmissions(imo: string): Promise<AnnualEmissionsResponse> {
+    return ok<AnnualEmissionsResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/annual-emissions`, opts))
+  },
+
+  async previewAnnualEmissions(imo: string, period: AnnualEmissionPeriod): Promise<AnnualEmissionDetails> {
+    return ok<AnnualEmissionDetails>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/annual-emissions/preview`, jsonPost(period)),
+    )
+  },
+
+  async saveAnnualEmissions(imo: string, body: AnnualEmissionInput): Promise<AnnualEmissionDetails> {
+    return ok<AnnualEmissionDetails>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/annual-emissions`, jsonPost(body)),
+    )
+  },
+  async deleteAnnualEmissions(imo: string, id: string): Promise<void> {
+    const response = await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/annual-emissions/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' })
+    if (!response.ok) await ok(response)
+  },
   // Sefer emisyonlarını TOPLU yükle (THETIS "Upload file of voyage emissions") — ; ayrılmış CSV metni
-  async uploadVoyages(imo: string, csv: string, etsYear: number, iceClass: boolean): Promise<UploadResult> {
+  async uploadVoyages(imo: string, csv: string, etsYear: number, iceClass: boolean, portOnly?: boolean): Promise<UploadResult> {
     return ok<UploadResult>(
-      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages/upload`, jsonPost({ csv, etsYear, iceClass })),
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages/upload`, jsonPost({ csv, etsYear, iceClass, portOnly })),
+    )
+  },
+
+  async deletePortEmissions(imo: string, ids: string[]): Promise<{ deleted: number }> {
+    return ok<{ deleted: number }>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/port-emissions/delete`, jsonPost({ ids })),
+    )
+  },
+  async deleteVoyageEmissions(imo: string, ids: string[]): Promise<{ deleted: number }> {
+    return ok<{ deleted: number }>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyage-emissions/delete`, jsonPost({ ids })),
     )
   },
 
@@ -262,6 +436,12 @@ export const api = {
   },
   async monitoringPlan(id: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}`, opts))
+  },
+  async addPlanEquipment(id: string, equipment: MeasuringEquipmentInput): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/equipment`, jsonPost(equipment)))
+  },
+  async addPlanEmissionSource(id: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sources`, jsonPost(source)))
   },
   async createPlan(imo: string, regime: Regime, title?: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title })))
@@ -278,8 +458,37 @@ export const api = {
   async emissionReport(id: string): Promise<ErReport> {
     return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}`, opts))
   },
-  async createReport(imo: string, regime: Regime, period: number): Promise<ErReport> {
-    return ok<ErReport>(await fetch('/api/emission-reports', jsonPost({ imo, regime, period })))
+  async addReportEquipment(id: string, equipment: MeasuringEquipmentInput): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment`, jsonPost(equipment)))
+  },
+  async updateReportEquipment(id: string, equipmentId: string, equipment: MeasuringEquipmentInput): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment/${encodeURIComponent(equipmentId)}`,
+      { ...jsonPost(equipment), method: 'PUT' }))
+  },
+  async deleteReportEquipment(id: string, equipmentId: string): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment/${encodeURIComponent(equipmentId)}`,
+      { ...opts, method: 'DELETE' }))
+  },
+  async loadReportDataFromPlan(id: string): Promise<MonitoringPlanDataImport> {
+    return ok<MonitoringPlanDataImport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment/load-from-mp`, jsonPost({})))
+  },
+  async addReportEmissionSource(id: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/sources`, jsonPost(source)))
+  },
+  async updateReportEmissionSource(id: string, sourceId: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}`,
+      { ...jsonPost(source), method: 'PUT' }))
+  },
+  async deleteReportEmissionSource(id: string, sourceId: string): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}`,
+      { ...opts, method: 'DELETE' }))
+  },
+  async createReport(imo: string, regime: Regime, period: number, fromAnnual?: boolean): Promise<ErReport> {
+    return ok<ErReport>(await fetch('/api/emission-reports', jsonPost({ imo, regime, period, fromAnnual })))
+  },
+  async deleteReport(id: string): Promise<void> {
+    const response = await fetch(`/api/emission-reports/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' })
+    if (!response.ok) await ok(response)
   },
   // trigger: Gonder | DogrulamayaBasla | DuzeltmeIste | OlumsuzSonucla | Dogrula | YenidenDuzenle
   //          | IdareyeSun | EkBilgiIste | EkBilgiYanitla | KararOncesiDuzeltmeIste | IdariKararVer | KararSonrasiDuzelt

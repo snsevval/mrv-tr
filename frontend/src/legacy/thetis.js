@@ -310,22 +310,33 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800);
 }
 // Centred modal dialog: dark title bar with a close ⊗, a body, and a footer of buttons.
-function modal(title, bodyHtml, footerHtml) {
+const openModals = [];
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') openModals.at(-1)?.close();
+});
+function modal(title, bodyHtml, footerHtml, { stacked = false, className = '' } = {}) {
   closeMenu();
-  document.querySelectorAll('body > .overlay').forEach(o => o.remove());
+  if (!stacked) openModals[0]?.close();
   const o = document.createElement('div');
   o.className = 'overlay';
   o.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="modal-head"><span>${esc(title)}</span><button class="modal-x" aria-label="Close">⊗</button></div>
     <div class="modal-body">${bodyHtml}</div>
     <div class="modal-foot">${footerHtml}</div></div>`;
+  if (className) o.firstElementChild.classList.add(className);
   document.body.appendChild(o);
-  const close = () => { o.remove(); document.removeEventListener('keydown', onKey); };
-  function onKey(e) { if (e.key === 'Escape') close(); }
+  const dialog = { el: o, close };
+  openModals.push(dialog);
+  function close() {
+    const index = openModals.indexOf(dialog);
+    if (index >= 0) {
+      closeMenu();
+      openModals.splice(index).forEach(m => m.el.remove());
+    }
+  }
   o.addEventListener('click', e => { if (e.target === o) close(); });
   o.querySelector('.modal-x').onclick = close;
-  document.addEventListener('keydown', onKey);
-  return { el: o, close };
+  return dialog;
 }
 // "Upload data in bulk" dialog (My Fleet footer). Data types as in the reference photos.
 const BULK_TYPES = ['Ship particulars', 'MRV Monitoring Plans', 'FEU Monitoring Plans', 'GHG Emissions',
@@ -404,7 +415,7 @@ function placeMenu(m, anchor) {
 function popup(anchor, html, onPick) {
   closeMenu();
   const m = document.createElement('div');
-  m.className = 'menu';
+  m.className = anchor.closest('.overlay') ? 'menu menu-in-overlay' : 'menu';
   m.innerHTML = html;
   document.body.appendChild(m);
   placeMenu(m, anchor);
@@ -790,7 +801,7 @@ function openShipActions(btn, s) {
     <div class="item" data-go="mrv-release">Sorumluluğu bırak</div>
     <div class="sep"></div>` : '';
   popup(btn, `${real}
-    <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-view', 'View']])}</div>
+    <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
     <div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>
     <div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>
     <div class="item">FEU Monitoring Plan <span>›</span>${sub(crud('feu'))}</div>
@@ -807,11 +818,19 @@ function openShipActions(btn, s) {
       try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'Hata'); }
       return;
     }
-    // Ship > Edit/View → gemi detay sayfası (Sefer/Liman/Yıllık emisyonları)
-    if (go === 'ship-edit' || go === 'ship-view') {
+    // Ship › Edit → gemi sayfası, Ship sekmesi (THETIS)
+    if (go === 'ship-edit') {
       const id = s._imo || s.imo;
-      if (id) { location.hash = `#private/myfleet/ship/${encodeURIComponent(id)}/edit`; return; }
+      if (id) { location.hash = `#private/myfleet/ship/${encodeURIComponent(id)}/edit/ship`; return; }
     }
+    // Ship › Remove from MRV/ETS fleet → sorumluluk dönemini kapatır (gerçek backend)
+    if (go === 'ship-rm-mrv') {
+      if (!s._imo) { toast(`Remove from MRV/ETS fleet — ${s.name}`); return; }
+      if (!confirm(`Remove ${s.name} from the MRV/ETS fleet? Active verifier assignments will be closed.`)) return;
+      try { await api.releaseShip(s._imo); await reloadFleet(); toast('Ship removed from the MRV/ETS fleet'); } catch (e) { toast((e && e.message) || 'Hata'); }
+      return;
+    }
+    if (go === 'ship-rm-feu') { toast('Fuel EU fleet is not supported yet.'); return; }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
@@ -859,50 +878,75 @@ function renderShipEdit(imo, tab) {
   $('#dlBtn').onclick = () => toast('Download — ' + s.name);
   $('#histBtn').onclick = () => toast('Data history — ' + s.name);
   $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => { location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`; }); };
-  $('#erMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="er">MRV Emission Report</div>', () => { location.hash = '#private/ereports'; }); };
+  $('#erMenu').onclick = e => { e.stopPropagation(); openShipEmissionReportMenu(e.currentTarget, imo); };
   $('#view').querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/${b.dataset.stab}`; });
   renderShipTab(imo, tab);
+}
+
+/* Ship sekmesi (THETIS gemi künyesi + Owner). Alan düzeni MP_FIELDS.ship/owner ile aynı;
+   veri MP'den AYRI saklanır (MP'nin kendi kopyası etkilenmez). */
+const shipParticularsKey = imo => 'shipParticulars:' + imo;
+function shipParticulars(s) {
+  const p = {
+    ship: { imo: s.imo || '', name: s.name || '', flag: s.flag || '', type: s.type || '', gt: s.gt ?? '', registry: '', psc: '', dwt: '', home: '', ice: '', classSoc: '', eff: '', other: '' },
+    owner: { number: '', name: '', tax: '', contact: '', email: '', phone: '', address: '', city: '', country: '', ppb: '' },
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(shipParticularsKey(s.imo)) || 'null');
+    if (saved) { Object.assign(p.ship, saved.ship); Object.assign(p.owner, saved.owner); p.ship.imo = s.imo; }
+  } catch (e) { /* depolama yoksa varsayılanlar */ }
+  return p;
+}
+function renderShipParticulars(box, s, editing = false) {
+  const p = shipParticulars(s);
+  const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  box.innerHTML = `${infoGrid(MP_FIELDS.ship, p.ship, 'ship', editing)}
+    <div class="section-title">Owner</div>
+    ${infoGrid(MP_FIELDS.owner, p.owner, 'owner', editing)}
+    <div class="formbtns">${editing
+      ? '<button class="btn wide" data-sp="save">Save</button><button class="btn wide" data-sp="cancel">Cancel</button>'
+      : `<button class="btn wide" data-sp="edit"${canWrite ? '' : ' disabled'}>Edit</button>`}</div>`;
+  box.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
+    const k = b.dataset.sp;
+    if (k === 'edit') return renderShipParticulars(box, s, true);
+    if (k === 'cancel') return renderShipParticulars(box, s, false);
+    box.querySelectorAll('input[data-o][data-k]').forEach(i => { if (p[i.dataset.o]) p[i.dataset.o][i.dataset.k] = i.value.trim(); });
+    try { localStorage.setItem(shipParticularsKey(s.imo), JSON.stringify(p)); } catch (e) { /* yok say */ }
+    toast('Saved.');
+    renderShipParticulars(box, s, false);
+  });
 }
 
 async function renderShipTab(imo, tab) {
   const box = document.getElementById('shipTab'); if (!box) return;
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo) || {};
   // Bilgi sekmeleri
-  if (tab === 'ship') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('IMO', s.imo)}${field('Name', s.name)}${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}</div>`; return; }
+  if (tab === 'ship') { renderShipParticulars(box, s); return; }
   if (tab === 'company') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('Company', s.companyName || '')}</div>`; return; }
   if (tab === 'verifier') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('Verifier', s.verifier || '—')}</div>`; return; }
   if (tab === 'figures' || tab === 'publication' || tab === 'docs') { box.innerHTML = '<div class="placeholder">This section is not implemented yet.</div>'; return; }
+  if (tab === 'port') return renderPortEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
+  if (tab === 'annual') return renderAnnualEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
 
-  // Emisyon veri sekmeleri (gerçek backend) — rapor bu kayıtlardan toplulaştırılır
-  box.innerHTML = '<span class="l">loading…</span>';
-  let voyages;
-  try { voyages = (await api.shipVoyages(imo)).voyages || []; }
-  catch (e) { box.innerHTML = '<div class="placeholder">Could not load emissions: ' + esc((e && e.message) || e) + '</div>'; return; }
-
-  const isPort = v => (v.fuels || []).length > 0 && (v.fuels || []).every(f => f.category === 'Within port');
-  if (tab === 'annual') { box.innerHTML = annualEmissionsHtml(voyages); return; }
-  const portTab = tab === 'port';
-  const rows = voyages.filter(v => portTab ? isPort(v) : !isPort(v));
-  box.innerHTML = emissionsTabHtml(rows, portTab);
-  bindShipVoyageTab(imo, tab);
+  // Voyage emissions (THETIS listesi) — rapor bu kayıtlardan toplulaştırılır
+  return renderVoyageEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
 }
 
-function emissionsTabHtml(voyages, portTab) {
-  const kind = portTab ? 'Port' : 'Voyage';
-  const addLabel = portTab ? 'Add Port emission' : 'Add Voyage emission';
-  const upLabel = portTab ? 'Upload file of port emissions' : 'Upload file of voyage emissions';
-  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${y === '2026' ? ' selected' : ''}>${y}</option>`).join('');
-  const buttons = `
+const isPortEmission = v => v.fuels?.length > 0 && v.fuels.every(f => f.category === 'Within port');
+
+function voyageActionsHtml() {
+  return `
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
-      <button class="btn dark" data-sv="add">${addLabel}</button>
-      <button class="btn dark" data-sv="upload">${upLabel}</button>
-      <label class="l" style="margin-left:6px">ETS year <select id="svYear">${yrOpts}</select></label>
-      <button class="btn" data-sv="template">Sample CSV</button>
+      <button class="btn dark" data-sv="add">Add Voyage emission</button>
+      <button class="btn dark" data-sv="upload">Upload file of voyage emissions</button>
       <input type="file" id="svFile" accept=".csv,text/csv" style="display:none">
     </div>
     <div id="svMsg" class="l" style="margin-top:8px;min-height:16px"></div>`;
+}
+
+function emissionsTabHtml(voyages) {
   if (!voyages.length) {
-    return `<div style="background:#fcfbe8;border:1px solid #e6e2ac;color:#6b6a32;padding:10px 12px;border-radius:3px">No ${kind} emissions have been added</div>${buttons}`;
+    return `<div style="background:#fcfbe8;border:1px solid #e6e2ac;color:#6b6a32;padding:10px 12px;border-radius:3px">No Voyage emissions have been added</div>`;
   }
   const rec = (v, r) => { const x = (v.records || []).find(c => c.regime === r); return x ? num(x.total) : '—'; };
   const dt = (d, tm) => esc(fmtDMY(d) + (tm ? ' ' + tm : ''));
@@ -914,45 +958,474 @@ function emissionsTabHtml(voyages, portTab) {
       <td>${rec(v, 'Mrv')}</td><td class="l">${esc(company)}</td></tr>`).join('');
   return `<div class="tablewrap"><table class="calc" style="margin-top:10px">
       <thead><tr><th>Reporting period</th><th class="l">Departure</th><th class="l">ATD</th><th class="l">Arrival</th><th class="l">ATA</th><th>CO₂eq emissions [t]</th><th class="l">Company</th></tr></thead>
-      <tbody>${body}</tbody></table></div>${buttons}`;
+      <tbody>${body}</tbody></table></div>`;
 }
 // ISO tarihi (YYYY-MM-DD) → DD-MM-YYYY (THETIS gösterimi)
 function fmtDMY(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : (d || ''); }
 
-function bindShipVoyageTab(imo, tab) {
-  const year = () => +($('#svYear') ? $('#svYear').value : 2026);
-  const msg = () => document.getElementById('svMsg');
-  $('#view').querySelectorAll('[data-sv]').forEach(b => {
-    const k = b.dataset.sv;
-    if (k === 'add') b.onclick = () => openVoyageForm(imo, tab === 'port');
-    else if (k === 'upload') b.onclick = () => { const fi = document.getElementById('svFile'); if (fi) fi.click(); };
-    else if (k === 'template') b.onclick = () => {
-      const sample = 'departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category\n'
-        + 'BRSSZ;NLRTM;2026-03-01;2026-03-04;6000;HFO;520;non-EU→EU\n'
-        + 'NLRTM;BRSSZ;2026-04-01;2026-04-05;6000;MDO;200;EU–EU\n';
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv;charset=utf-8' }));
-      a.download = 'sefer-emisyonlari-ornek.csv'; a.click();
-    };
-  });
-  const fi = document.getElementById('svFile');
-  if (fi) fi.onchange = async () => {
+function bindShipVoyageTab(imo, tab, box, refresh = () => renderShipTab(imo, tab), knownPorts) {
+  const portMode = tab === 'port';
+  const msg = $('#svMsg', box);
+  const fi = $('#svFile', box);
+  $('[data-sv="add"]', box).onclick = () => openVoyageForm(imo, portMode, refresh, knownPorts);
+  const upload = $('[data-sv="upload"]', box);
+  upload.onclick = () => fi.click();
+  fi.onchange = async () => {
     const f = fi.files && fi.files[0]; if (!f) return;
-    msg().textContent = 'yükleniyor…';
+    upload.disabled = true;
+    msg.textContent = 'yükleniyor…';
     try {
       const text = await f.text();
-      const r = await api.uploadVoyages(imo, text, year(), false);
-      msg().innerHTML = `<span class="ok">✓ ${r.created} kayıt yüklendi</span>`
+      const r = await api.uploadVoyages(imo, text, 0, false, portMode || undefined);
+      msg.innerHTML = `<span class="ok">✓ ${r.created} kayıt yüklendi</span>`
         + (r.failed ? ` — ${r.failed} satır atlandı: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
       toast(r.created + ' emisyon kaydı yüklendi');
-      renderShipTab(imo, tab);
-    } catch (e) { msg().innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
-    finally { fi.value = ''; }
+      if (box.isConnected) await refresh();
+    } catch (e) { msg.innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
+    finally { fi.value = ''; upload.disabled = false; }
   };
+}
+
+/* ---- Voyage emissions listesi (THETIS): filtre + Departure/Arrival iki katlı başlık + sayfalama + silme ---- */
+const EEA_DEP_CATS = new Set(['EU–EU', 'EU→non-EU', 'Within port']);
+const EEA_ARR_CATS = new Set(['EU–EU', 'non-EU→EU', 'Within port']);
+const VOYAGE_EMISSION_COLUMNS = [
+  { key: 'period', label: 'Reporting period' }, { key: 'departurePort', label: 'Departure port' },
+  { key: 'depEea', label: 'Departure EEA Port', value: r => r.depEea ? 'Yes' : '' },
+  { key: 'atd', label: 'ATD', value: r => portDateText(r.departureDate, r.departureTime) },
+  { key: 'arrivalPort', label: 'Arrival port' }, { key: 'arrEea', label: 'Arrival EEA Port', value: r => r.arrEea ? 'Yes' : '' },
+  { key: 'ata', label: 'ATA', value: r => portDateText(r.arrivalDate, r.arrivalTime) },
+  { key: 'total', label: 'CO₂eq emissions [m tonnes]' }, { key: 'company', label: 'Company' },
+];
+
+function renderVoyageEmissions(imo, box, company) {
+  const selectField = (name, label) => `<div class="port-emissions-field">
+    <label for="voy-${name}">${label}</label><select id="voy-${name}" name="${name}">${options([])}</select></div>`;
+  const dateField = (name, label) => `<div class="port-emissions-field"><label for="voy-${name}From">${label} from</label>
+    <div class="port-emissions-range"><input type="date" id="voy-${name}From" name="${name}From">
+    <span>to</span><input type="date" name="${name}To" aria-label="${label} to"></div></div>`;
+  box.innerHTML = `<section class="port-emissions voyage-emissions">
+    <div class="port-emissions-empty" role="status"></div>
+    <form class="port-emissions-filters hidden"><div class="port-emissions-fields">
+      <div>${selectField('period', 'Reporting Period')}</div>
+      <div>${selectField('dep', 'Port of departure')}${dateField('atd', 'ATD')}</div>
+      <div>${selectField('arr', 'Port of arrival')}${dateField('ata', 'ATA')}</div>
+    </div><div class="port-emissions-search"><button class="btn">Search</button><button type="reset" class="btn">Reset</button></div></form>
+    <div class="port-emissions-results hidden">
+      <div class="port-emissions-table"><table class="port-emissions-grid voyage-emissions-grid">
+        <thead>
+          <tr><th scope="col" rowspan="2"><input id="voy-page-selection" type="checkbox" aria-label="Select page rows"></th>
+            <th scope="col" rowspan="2">Reporting<br>period</th><th scope="colgroup" colspan="3" class="grp">Departure</th>
+            <th scope="colgroup" colspan="3" class="grp">Arrival</th><th scope="col" rowspan="2">Through Ice</th>
+            <th scope="col" rowspan="2">CO<sub>2eq</sub> emissions <small>[m tonnes]</small></th><th scope="col" rowspan="2">Company</th></tr>
+          <tr><th scope="col">Port</th><th scope="col">EEA Port</th><th scope="col">ATD</th>
+            <th scope="col">Port</th><th scope="col">EEA Port</th>
+            <th scope="col" aria-sort="ascending"><button type="button" class="port-emissions-sort">ATA ↑</button></th></tr>
+        </thead><tbody></tbody>
+      </table></div>
+      <div class="port-emissions-footer"><div class="port-emissions-page"></div>
+        <div class="port-emissions-export"><button type="button" data-export="pdf">PDF</button>
+          <button type="button" data-export="xls">XLS</button><button type="button" data-export="csv">CSV</button></div>
+        <span class="port-emissions-count" aria-live="polite"></span></div>
+    </div>
+    <div class="port-emissions-actions"><button class="btn" data-sv="add">Add Voyage emission</button>
+      <button class="btn" data-sv="upload">Upload file of voyage emissions</button>
+      <button class="btn hidden" id="voy-delete-selected">Delete selected</button><button class="btn hidden" id="voy-delete-all">Delete All</button>
+      <input type="file" id="svFile" accept=".csv,text/csv" hidden></div><div id="svMsg" role="status"></div>
+  </section>`;
+
+  const root = $('.voyage-emissions', box);
+  const form = $('form', root);
+  const emptyNotice = $('.port-emissions-empty', root);
+  const results = $('.port-emissions-results', root);
+  const body = $('tbody', root);
+  const pager = $('.port-emissions-page', root);
+  const count = $('.port-emissions-count', root);
+  const sort = $('.port-emissions-sort', root);
+  const selectPage = $('#voy-page-selection', root);
+  const deleteSelected = $('#voy-delete-selected', root);
+  const deleteAll = $('#voy-delete-all', root);
+  const message = $('#svMsg', root);
+  const selected = new Set();
+  const pageSize = 25;
+  let rows = [], filtered = [], filters = {}, page = 1, pages = 1, direction = 1;
+  let loading = false, deleting = false, error = '', request = 0;
+
+  const busy = () => deleting || loading;
+  const inRange = (date, from, to) => (!from || (date && date >= from)) && (!to || (date && date <= to));
+  const sortKey = row => `${row.arrivalDate || ''}T${row.arrivalTime || ''}`;
+  const dateCell = (date, time) => `${esc(fmtDMY(date) || '—')}${time ? `<span class="port-emissions-time">${esc(time)}</span>` : ''}`;
+  const tick = on => on ? '<span class="port-emissions-eea" role="img" aria-label="EEA port">✓</span>' : '';
+
+  function rowsHtml(list) {
+    return list.map(row => `<tr>
+      <td><div class="port-emissions-row-actions"><input type="checkbox" data-voy-row="${esc(row.id)}" aria-label="Select voyage ${esc(row.departurePort || '')}"${busy() ? ' disabled' : ''}>
+        <button type="button" class="btn split" data-voy-menu="${esc(row.id)}"${busy() ? ' disabled' : ''}>Actions<i></i></button></div></td>
+      <td>${esc(row.period || '—')}</td>
+      <td>${esc(row.departurePort || '—')}</td><td>${tick(row.depEea)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
+      <td>${esc(row.arrivalPort || '—')}</td><td>${tick(row.arrEea)}</td><td>${dateCell(row.arrivalDate, row.arrivalTime)}</td>
+      <td></td><td>${row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
+    </tr>`).join('');
+  }
+
+  function syncSelection() {
+    const checks = [...body.querySelectorAll('[data-voy-row]')];
+    checks.forEach(check => {
+      check.checked = selected.has(check.dataset.voyRow);
+      check.closest('tr').classList.toggle('sel', check.checked);
+    });
+    selectPage.disabled = !checks.length || busy();
+    selectPage.checked = checks.length > 0 && checks.every(check => check.checked);
+    selectPage.indeterminate = !selectPage.checked && checks.some(check => check.checked);
+    deleteSelected.disabled = !selected.size || busy();
+    deleteAll.disabled = !rows.length || busy();
+  }
+
+  function draw(savedId) {
+    const hasRows = rows.length > 0;
+    emptyNotice.hidden = hasRows;
+    emptyNotice.textContent = loading ? 'Loading…' : error || 'No Voyages emissions have been added';
+    [form, results, deleteSelected, deleteAll].forEach(element => element.classList.toggle('hidden', !hasRows));
+    filtered = rows.filter(row =>
+      (!filters.period || String(row.period) === filters.period) && (!filters.dep || row.departurePort === filters.dep) &&
+      (!filters.arr || row.arrivalPort === filters.arr) && inRange(row.departureDate, filters.atdFrom, filters.atdTo) &&
+      inRange(row.arrivalDate, filters.ataFrom, filters.ataTo))
+      .sort((a, b) => direction * sortKey(a).localeCompare(sortKey(b)));
+    pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const savedIndex = savedId ? filtered.findIndex(row => row.id === savedId) : -1;
+    if (savedIndex >= 0) page = Math.floor(savedIndex / pageSize) + 1;
+    page = Math.max(1, Math.min(pages, page));
+    const start = (page - 1) * pageSize;
+    const visible = filtered.slice(start, start + pageSize);
+    const empty = loading ? 'Loading…' : error || (rows.length ? 'No matching voyage emissions.' : 'No Voyages emissions have been added');
+    body.innerHTML = visible.length ? rowsHtml(visible) : `<tr><td colspan="11">${esc(empty)}</td></tr>`;
+    pager.innerHTML = pagerHtml(page, pages, !filtered.length || busy());
+    $('#pgInput', pager)?.setAttribute('aria-label', 'Page');
+    count.textContent = visible.length ? `Displaying ${start + 1} - ${start + visible.length} of ${filtered.length}` : 'Displaying 0 of 0';
+    sort.textContent = `ATA ${direction === 1 ? '↑' : '↓'}`;
+    sort.closest('th').setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+    root.querySelectorAll('[data-export]').forEach(button => { button.disabled = !filtered.length || loading; });
+    syncSelection();
+  }
+
+  function resetFilters() {
+    form.querySelectorAll('select, input').forEach(input => { input.value = ''; });
+    filters = {};
+    page = 1;
+    selected.clear();
+  }
+
+  async function load(savedId) {
+    if (!root.isConnected) return;
+    if (savedId) resetFilters();
+    const id = ++request;
+    loading = true;
+    draw();
+    try {
+      const result = await api.shipVoyages(imo);
+      if (id !== request || !root.isConnected) return;
+      rows = (result.voyages || []).filter(v => !isPortEmission(v)).map(v => {
+        const mrv = v.records?.find(r => r.regime === 'Mrv');
+        const cat = (v.fuels || []).map(f => f.category).find(c => c !== 'Within port') || v.fuels?.[0]?.category || '';
+        return { ...v, company, period: mrv?.period || (v.departureDate || '').slice(0, 4),
+          depEea: EEA_DEP_CATS.has(cat), arrEea: EEA_ARR_CATS.has(cat), total: mrv?.total };
+      });
+      error = '';
+      const knownIds = new Set(rows.map(row => row.id));
+      for (const sid of selected) if (!knownIds.has(sid)) selected.delete(sid);
+      for (const [name, key] of [['period', 'period'], ['dep', 'departurePort'], ['arr', 'arrivalPort']]) {
+        const input = form.elements.namedItem(name);
+        input.innerHTML = options(uniq([...rows.map(row => String(row[key] ?? '')), input.value].filter(Boolean))
+          .sort((a, b) => name === 'period' ? +b - +a : a.localeCompare(b)), input.value);
+      }
+    } catch (e) {
+      if (id !== request || !root.isConnected) return;
+      rows = [];
+      selected.clear();
+      error = `Could not load voyage emissions: ${e.message || e}`;
+    } finally {
+      if (id === request && root.isConnected) { loading = false; draw(savedId); }
+    }
+  }
+
+  async function remove(ids) {
+    if (!ids.length || busy() || !confirm(`Delete ${ids.length} voyage emission record(s) for this ship?`)) return;
+    deleting = true;
+    message.textContent = '';
+    draw();
+    try {
+      const result = await api.deleteVoyageEmissions(imo, ids);
+      selected.clear();
+      await load();
+      if (root.isConnected) message.textContent = `${result.deleted} voyage emission record(s) deleted.`;
+    } catch (e) { message.textContent = e.message || String(e); }
+    finally { if (root.isConnected) { deleting = false; draw(); } }
+  }
+
+  form.onsubmit = e => { e.preventDefault(); filters = Object.fromEntries(new FormData(form)); page = 1; selected.clear(); draw(); };
+  form.onreset = e => { e.preventDefault(); resetFilters(); draw(); };
+  sort.onclick = () => { direction = -direction; page = 1; draw(); };
+  selectPage.onchange = () => {
+    body.querySelectorAll('[data-voy-row]').forEach(check => {
+      if (selectPage.checked) selected.add(check.dataset.voyRow); else selected.delete(check.dataset.voyRow);
+    });
+    syncSelection();
+  };
+  body.onchange = e => {
+    const row = e.target.dataset.voyRow;
+    if (!row) return;
+    if (e.target.checked) selected.add(row); else selected.delete(row);
+    syncSelection();
+  };
+  body.onclick = e => {
+    const button = e.target.closest('[data-voy-menu]');
+    if (!button) return;
+    e.stopPropagation();
+    popup(button, '<div class="item" data-go="delete">Delete</div>', () => remove([button.dataset.voyMenu]));
+  };
+  pager.onclick = e => {
+    const action = e.target.dataset.pg;
+    if (action === 'refresh') load();
+    else if (action) { page = { first: 1, prev: page - 1, next: page + 1, last: pages }[action]; draw(); }
+  };
+  pager.onchange = e => { page = Math.trunc(Number(e.target.value) || 1); draw(); };
+  $('.port-emissions-export', root).onclick = e => {
+    const type = e.target.dataset.export;
+    if (type === 'csv') exportCsv(VOYAGE_EMISSION_COLUMNS, filtered, `${imo}-voyage-emissions.csv`);
+    if (type === 'xls') exportXls(VOYAGE_EMISSION_COLUMNS, filtered, `${imo}-voyage-emissions.xls`);
+    if (type === 'pdf') { body.innerHTML = rowsHtml(filtered); try { window.print(); } finally { draw(); } }
+  };
+  deleteSelected.onclick = () => remove([...selected]);
+  deleteAll.onclick = () => remove(rows.map(row => row.id));
+  bindShipVoyageTab(imo, 'voyage', root, load);
+  return load();
+}
+
+const PORT_ACTIVITIES = ['At berth', 'Movement', 'At anchorage'];
+const portDateText = (date, time) => [fmtDMY(date), time].filter(Boolean).join(' ');
+const PORT_EMISSION_COLUMNS = [
+  { key: 'period', label: 'Reporting period' }, { key: 'port', label: 'Port' }, { key: 'activity', label: 'Activity' },
+  { key: 'eea', label: 'EEA Port' }, { key: 'ata', label: 'ATA', value: r => portDateText(r.arrivalDate, r.arrivalTime) },
+  { key: 'atd', label: 'ATD', value: r => portDateText(r.departureDate, r.departureTime) },
+  { key: 'total', label: 'CO₂eq emissions [m tonnes]' }, { key: 'company', label: 'Company' },
+];
+
+function renderPortEmissions(imo, box, company) {
+  const selectField = (name, label, values = []) => `<div class="port-emissions-field">
+    <label for="port-${name}">${label}</label><select id="port-${name}" name="${name}">${options(values)}</select></div>`;
+  const dateField = (name, label) => `<div class="port-emissions-field"><label for="port-${name}From">${label} from</label>
+    <div class="port-emissions-range"><input type="date" id="port-${name}From" name="${name}From">
+    <span>to</span><input type="date" name="${name}To" aria-label="${label} to"></div></div>`;
+  box.innerHTML = `<section class="port-emissions">
+    <div class="port-emissions-empty" role="status"></div>
+    <form class="port-emissions-filters hidden"><div class="port-emissions-fields">
+      <div>${selectField('period', 'Reporting Period')}</div>
+      <div>${selectField('port', 'Port')}${selectField('activity', 'Activity', PORT_ACTIVITIES)}</div>
+      <div class="port-emissions-dates">${dateField('ata', 'ATA')}${dateField('atd', 'ATD')}</div>
+    </div><div class="port-emissions-search"><button class="btn">Search</button><button type="reset" class="btn">Reset</button></div></form>
+    <div class="port-emissions-results hidden">
+      <div class="port-emissions-table"><table class="port-emissions-grid">
+        <thead><tr><th scope="col"><input id="port-page-selection" type="checkbox" aria-label="Select page rows"></th>
+        ${PORT_EMISSION_COLUMNS.map(c => c.key === 'ata'
+          ? '<th scope="col" aria-sort="ascending"><button type="button" class="port-emissions-sort">ATA ↑</button></th>'
+          : c.key === 'total' ? '<th scope="col">CO₂eq emissions <small>[m tonnes]</small></th>'
+          : `<th scope="col">${c.label}</th>`).join('')}</tr></thead><tbody></tbody>
+      </table></div>
+      <div class="port-emissions-footer"><div class="port-emissions-page"></div>
+        <div class="port-emissions-export"><button type="button" data-export="pdf">PDF</button>
+          <button type="button" data-export="xls">XLS</button><button type="button" data-export="csv">CSV</button></div>
+        <span class="port-emissions-count" aria-live="polite"></span></div>
+    </div>
+    <div class="port-emissions-actions"><button class="btn" data-sv="add">Add Port emission</button>
+      <button class="btn" data-sv="upload">Upload file of port emissions</button>
+      <button class="btn hidden" id="port-delete-selected">Delete selected</button><button class="btn hidden" id="port-delete-all">Delete All</button>
+      <input type="file" id="svFile" accept=".csv,text/csv" hidden></div><div id="svMsg" role="status"></div>
+  </section>`;
+
+  const root = $('.port-emissions', box);
+  const form = $('form', root);
+  const emptyNotice = $('.port-emissions-empty', root);
+  const results = $('.port-emissions-results', root);
+  const body = $('tbody', root);
+  const pager = $('.port-emissions-page', root);
+  const count = $('.port-emissions-count', root);
+  const sort = $('.port-emissions-sort', root);
+  const selectPage = $('#port-page-selection', root);
+  const deleteSelected = $('#port-delete-selected', root);
+  const deleteAll = $('#port-delete-all', root);
+  const message = $('#svMsg', root);
+  const selected = new Set();
+  const pageSize = 25;
+  let rows = [], filtered = [], filters = {}, page = 1, pages = 1, direction = 1;
+  let loading = false, deleting = false, error = '', request = 0;
+
+  const inRange = (date, from, to) => (!from || (date && date >= from)) && (!to || (date && date <= to));
+  const sortKey = row => `${row.arrivalDate || ''}T${row.arrivalTime || ''}`;
+  const dateCell = (date, time) => `${esc(fmtDMY(date) || '—')}${time ? `<span class="port-emissions-time">${esc(time)}</span>` : ''}`;
+
+  function rowsHtml(voyages) {
+    return voyages.map(row => `<tr>
+      <td><div class="port-emissions-row-actions"><input type="checkbox" data-port-row="${esc(row.id)}" aria-label="Select ${esc(row.port || 'port emission')}"${deleting || loading ? ' disabled' : ''}>
+        <button type="button" class="btn split" data-port-menu="${esc(row.id)}"${deleting || loading ? ' disabled' : ''}>Actions<i></i></button></div></td>
+      <td>${esc(row.period || '—')}</td><td>${esc(row.port || '—')}</td><td>${esc(row.activity || '—')}</td>
+      <td>${row.eea === 'Yes' ? '<span class="port-emissions-eea" role="img" aria-label="EEA port">✓</span>' : esc(row.eea)}</td>
+      <td>${dateCell(row.arrivalDate, row.arrivalTime)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
+      <td>${row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
+    </tr>`).join('');
+  }
+
+  function syncSelection() {
+    const checks = [...body.querySelectorAll('[data-port-row]')];
+    checks.forEach(check => {
+      check.checked = selected.has(check.dataset.portRow);
+      check.closest('tr').classList.toggle('sel', check.checked);
+    });
+    selectPage.disabled = !checks.length || deleting || loading;
+    selectPage.checked = checks.length > 0 && checks.every(check => check.checked);
+    selectPage.indeterminate = !selectPage.checked && checks.some(check => check.checked);
+    deleteSelected.disabled = !selected.size || deleting || loading;
+    deleteAll.disabled = !rows.length || deleting || loading;
+  }
+
+  function draw(savedId) {
+    const hasRows = rows.length > 0;
+    emptyNotice.hidden = hasRows;
+    emptyNotice.textContent = loading ? 'Loading…' : error || 'No Port emissions have been added';
+    [form, results, deleteSelected, deleteAll].forEach(element => element.classList.toggle('hidden', !hasRows));
+    filtered = rows.filter(row =>
+      (!filters.period || String(row.period) === filters.period) && (!filters.port || row.port === filters.port) &&
+      (!filters.activity || row.activities.includes(filters.activity)) && inRange(row.arrivalDate, filters.ataFrom, filters.ataTo) &&
+      inRange(row.departureDate, filters.atdFrom, filters.atdTo))
+      .sort((a, b) => direction * sortKey(a).localeCompare(sortKey(b)));
+    pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const savedIndex = savedId ? filtered.findIndex(row => row.id === savedId) : -1;
+    if (savedIndex >= 0) page = Math.floor(savedIndex / pageSize) + 1;
+    page = Math.max(1, Math.min(pages, page));
+    const start = (page - 1) * pageSize;
+    const visible = filtered.slice(start, start + pageSize);
+    const empty = loading ? 'Loading…' : error || (rows.length ? 'No matching port emissions.' : 'No port emissions have been added.');
+    body.innerHTML = visible.length ? rowsHtml(visible) : `<tr><td colspan="9">${esc(empty)}</td></tr>`;
+    pager.innerHTML = pagerHtml(page, pages, !filtered.length || deleting || loading);
+    $('#pgInput', pager).setAttribute('aria-label', 'Page');
+    count.textContent = visible.length ? `Displaying ${start + 1} - ${start + visible.length} of ${filtered.length}` : 'Displaying 0 of 0';
+    sort.textContent = `ATA ${direction === 1 ? '↑' : '↓'}`;
+    sort.closest('th').setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+    root.querySelectorAll('[data-export]').forEach(button => { button.disabled = !filtered.length || loading; });
+    syncSelection();
+    if (savedIndex >= 0) body.rows[savedIndex - start]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function resetFilters() {
+    form.querySelectorAll('select, input').forEach(input => { input.value = ''; });
+    filters = {};
+    page = 1;
+    selected.clear();
+  }
+
+  async function load(savedId) {
+    if (!root.isConnected) return;
+    if (savedId) resetFilters();
+    const id = ++request;
+    loading = true;
+    draw();
+    try {
+      const result = await api.shipVoyages(imo);
+      if (id !== request || !root.isConnected) return;
+      rows = (result.voyages || []).filter(isPortEmission).map(v => {
+        const mrv = v.records?.find(r => r.regime === 'Mrv');
+        const port = v.arrivalPort || v.departurePort || '';
+        const country = v.portCountry || (/^[A-Z]{2}[A-Z0-9]{3}$/.test(port) ? port.slice(0, 2) : '');
+        const activities = uniq([v.portActivity, ...v.fuels.map(fuel => fuel.portActivity)]);
+        return { ...v, company, country, port, period: mrv?.period || (v.arrivalDate || '').slice(0, 4),
+          activities, activity: activities.join(', '), eea: country ? (QC_EU.has(country) ? 'Yes' : 'No') : '—', total: mrv?.total };
+      });
+      error = '';
+      const knownIds = new Set(rows.map(row => row.id));
+      for (const id of selected) if (!knownIds.has(id)) selected.delete(id);
+      for (const name of ['period', 'port', 'activity']) {
+        const input = form.elements.namedItem(name);
+        const values = name === 'activity' ? PORT_ACTIVITIES : rows.map(row => row[name]);
+        input.innerHTML = options(uniq([...values, input.value]).sort((a, b) => name === 'period' ? +b - +a : a.localeCompare(b)), input.value);
+      }
+    } catch (e) {
+      if (id !== request || !root.isConnected) return;
+      rows = [];
+      selected.clear();
+      error = `Could not load port emissions: ${e.message || e}`;
+    } finally {
+      if (id === request && root.isConnected) { loading = false; draw(savedId); }
+    }
+  }
+
+  async function remove(ids) {
+    if (!ids.length || deleting || loading || !confirm(`Delete ${ids.length} port emission record(s) for this ship?`)) return;
+    deleting = true;
+    message.textContent = '';
+    draw();
+    try {
+      const result = await api.deletePortEmissions(imo, ids);
+      selected.clear();
+      await load();
+      if (root.isConnected) message.textContent = `${result.deleted} port emission record(s) deleted.`;
+    } catch (e) { message.textContent = e.message || String(e); }
+    finally { if (root.isConnected) { deleting = false; draw(); } }
+  }
+
+  form.onsubmit = e => {
+    e.preventDefault();
+    filters = Object.fromEntries(new FormData(form));
+    page = 1; selected.clear(); draw();
+  };
+  form.onreset = e => {
+    e.preventDefault();
+    resetFilters();
+    draw();
+  };
+  sort.onclick = () => { direction = -direction; page = 1; draw(); };
+  selectPage.onchange = () => {
+    body.querySelectorAll('[data-port-row]').forEach(check => {
+      if (selectPage.checked) selected.add(check.dataset.portRow);
+      else selected.delete(check.dataset.portRow);
+    });
+    syncSelection();
+  };
+  body.onchange = e => {
+    const row = e.target.dataset.portRow;
+    if (!row) return;
+    if (e.target.checked) selected.add(row); else selected.delete(row);
+    syncSelection();
+  };
+  body.onclick = e => {
+    const button = e.target.closest('[data-port-menu]');
+    if (!button) return;
+    e.stopPropagation();
+    popup(button, '<div class="item" data-go="delete">Delete</div>', () => remove([button.dataset.portMenu]));
+  };
+  pager.onclick = e => {
+    const action = e.target.dataset.pg;
+    if (action === 'refresh') load();
+    else if (action) { page = { first: 1, prev: page - 1, next: page + 1, last: pages }[action]; draw(); }
+  };
+  pager.onchange = e => { page = Math.trunc(Number(e.target.value) || 1); draw(); };
+  $('.port-emissions-export', root).onclick = e => {
+    const type = e.target.dataset.export;
+    if (type === 'csv') exportCsv(PORT_EMISSION_COLUMNS, filtered, `${imo}-port-emissions.csv`);
+    if (type === 'xls') exportXls(PORT_EMISSION_COLUMNS, filtered, `${imo}-port-emissions.xls`);
+    if (type === 'pdf') {
+      body.innerHTML = rowsHtml(filtered);
+      try { window.print(); } finally { draw(); }
+    }
+  };
+  deleteSelected.onclick = () => remove([...selected]);
+  deleteAll.onclick = () => remove(rows.map(row => row.id));
+  const knownPorts = country => country ? uniq(rows.filter(row => row.country === country).map(row => row.port)) : [];
+  bindShipVoyageTab(imo, 'port', root, load, knownPorts);
+  return load();
 }
 
 /* ---- THETIS "Voyage emissions" akışı: çok sekmeli sefer formu + içte Add voyage emissions + iki Save ---- */
 const VF_TABS = [['voyage', 'Voyage'], ['sea', 'Time at sea'], ['dist', 'Distance travelled'], ['cargo', 'Cargo and transport work'], ['co2', 'CO₂eq Emissions'], ['ccs', 'CCS and CCU']];
+const PORT_CALL_TABS = [['voyage', 'Port call'], ['co2', 'CO₂eq Emissions'], ['ccs', 'CCS and CCU']];
 const VF_COUNTRIES = [
   { c: 'BR', n: 'Brazil', eea: false }, { c: 'TR', n: 'Türkiye', eea: false }, { c: 'US', n: 'United States', eea: false },
   { c: 'EG', n: 'Egypt', eea: false }, { c: 'CN', n: 'China', eea: false }, { c: 'SG', n: 'Singapore', eea: false },
@@ -967,172 +1440,1197 @@ function vfCategory(VF) {
   return d.eea && a.eea ? 'EU–EU' : d.eea && !a.eea ? 'EU→non-EU' : !d.eea && a.eea ? 'non-EU→EU' : 'Out of scope';
 }
 const vfFld = (label, html) => `<div style="display:flex;flex-direction:column;gap:3px"><span class="l">${label}</span>${html}</div>`;
+const emissionDraftTotals = totals => `MRV: ${num(totals.mrv) || '—'} m tonnes · ETS: ${num(totals.ets) || '—'} m tonnes · DCS: ${num(totals.dcs)} m tonnes`;
 
-function openVoyageForm(imo, portMode) {
+function annualEmissionSummary(totals) {
+  const amount = value => value == null ? '—' : `${num(value)} m tonnes`;
+  return `MRV: ${amount(totals.mrv)} · ETS: ${amount(totals.ets)} · Fuel EU: —`;
+}
+
+function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
   const VF = {
     tab: 'voyage', unlocked: false, dep: { country: '', port: '' }, arr: { country: '', port: '' },
-    atdDate: '', atdTime: '', ataDate: '', ataTime: '', notes: '',
+    atdDate: '', atdTime: '', ataDate: '', ataTime: '', notes: '', portCountryQuery: '',
     sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '' }, emissions: [],
   };
-  const m = modal('Voyage emissions', '<div id="vfBody"></div>',
-    '<button class="btn dark" id="vfSave">Save</button><button class="btn" id="vfReset">Reset</button><button class="btn" id="vfClose">Close</button>');
-  const year = () => +((VF.atdDate || '').slice(0, 4)) || new Date().getFullYear();
+  const kind = portMode ? 'Port' : 'Voyage';
+  const saveErrorMarkup = portMode ? '<p id="vfSaveError" class="port-call-error" role="alert" hidden></p>' : '';
+  const m = modal(`${kind} emissions`, `<div id="vfBody"></div>${saveErrorMarkup}`,
+    '<button class="btn" id="vfSave">Save</button><button class="btn" id="vfReset">Reset</button><button class="btn" id="vfClose">Close</button>',
+    { className: 'voyage-dialog' });
+  const year = () => +(portMode ? VF.ataDate : VF.atdDate).slice(0, 4) || new Date().getFullYear();
   const totals = () => { const s = k => VF.emissions.reduce((a, e) => a + (+e[k] || 0), 0); return { mrv: s('mrv'), ets: s('ets'), dcs: s('dcs'), cons: s('amount') }; };
+  const locationReady = () => VF.arr.country && (portMode ? VF.arr.port.trim() && VF.ataDate && VF.atdDate : VF.dep.country && VF.atdDate);
+  const formTabs = portMode ? PORT_CALL_TABS : VF_TABS;
+  const tabsHtml = () => (VF.unlocked ? formTabs : formTabs.slice(0, 1)).map(([k, l]) =>
+    `<button data-vt="${k}"${k === VF.tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('');
+  const saveError = $('#vfSaveError', m.el);
+  function showSaveError(message = '') {
+    if (!saveError) { if (message) toast(message); return; }
+    saveError.textContent = message;
+    saveError.hidden = !message;
+    if (message) saveError.scrollIntoView({ block: 'nearest' });
+  }
 
   function render() {
-    if (!VF.unlocked && VF.dep.country && VF.arr.country && VF.atdDate) VF.unlocked = true;
+    if (!VF.unlocked && locationReady()) VF.unlocked = true;
+    showSaveError();
     const t = totals();
-    const tabs = VF.unlocked ? VF_TABS : VF_TABS.slice(0, 1);
+    const summary = VF.tab === 'voyage'
+      ? `${num(t.mrv)} <span>m tonnes</span>`
+      : VF.tab === 'co2' ? emissionDraftTotals(t)
+      : `MRV: ${num(t.mrv)} m tonnes - ETS: ${num(t.ets)} m tonnes - DCS: ${num(t.dcs)} m tonnes`;
+    const help = portMode && VF.tab === 'voyage'
+      ? ' <span class="port-call-total-help" role="img" title="Total MRV CO₂ equivalent for this port call." aria-label="Total MRV CO₂ equivalent for this port call.">?</span>' : '';
     $('#vfBody').innerHTML = `
-      <div class="l" style="margin-bottom:10px">Total Voyage CO₂eq Emissions — <b>MRV:</b> ${num(t.mrv)} t · <b>ETS:</b> ${num(t.ets)} t · <b>DCS:</b> ${num(t.dcs)} t</div>
-      <div class="tabs mp-tabs">${tabs.map(([k, l]) => `<button data-vt="${k}"${k === VF.tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
-      <div id="vfTab" style="padding-top:12px;min-width:620px">${vfTabHtml(VF, t)}</div>`;
+      <div class="voyage-total"><span>Total ${kind} CO<sub>2eq</sub> Emissions${help}</span><span class="voyage-total-value">${summary}</span></div>
+      <div class="tabs mp-tabs" id="vfTabs">${tabsHtml()}</div>
+      <div id="vfTab" class="voyage-tab-panel">${vfTabHtml(VF, t, portMode, knownPorts)}</div>`;
     bind();
   }
   function bind() {
-    $('#vfBody').querySelectorAll('[data-vt]').forEach(b => b.onclick = () => { VF.tab = b.dataset.vt; render(); });
+    const tabs = $('#vfTabs');
+    tabs.onclick = event => {
+      const button = event.target.closest('[data-vt]');
+      if (!button || (portMode && VF.tab === button.dataset.vt)) return;
+      VF.tab = button.dataset.vt;
+      render();
+    };
     const on = (id, fn, ev) => { const el = document.getElementById(id); if (el) el[ev || (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'time' ? 'onchange' : 'oninput')] = () => fn(el.value); };
-    const unlock = () => { if (!VF.unlocked && VF.dep.country && VF.arr.country && VF.atdDate) render(); };
+    const unlock = () => { if (!VF.unlocked && locationReady()) render(); };
     on('vfDepC', v => { VF.dep.country = v; unlock(); }); on('vfDepP', v => { VF.dep.port = v; });
-    on('vfArrC', v => { VF.arr.country = v; unlock(); }); on('vfArrP', v => { VF.arr.port = v; });
-    on('vfAtdD', v => { VF.atdDate = v; unlock(); }); on('vfAtdT', v => { VF.atdTime = v; });
-    on('vfAtaD', v => { VF.ataDate = v; }); on('vfAtaT', v => { VF.ataTime = v; });
+    if (portMode && VF.tab === 'voyage') {
+      const syncPortTabs = () => {
+        const ready = Boolean(locationReady());
+        if (VF.unlocked === ready) return;
+        VF.unlocked = ready;
+        tabs.innerHTML = tabsHtml();
+      };
+      const syncCountry = value => {
+        VF.portCountryQuery = value;
+        const query = value.trim().toLowerCase();
+        const country = VF_COUNTRIES.find(item => [item.c, item.n, item.n.replace(' (EEA State)', '')].some(name => name.toLowerCase() === query));
+        const code = country?.c || '';
+        if (VF.arr.country !== code) {
+          VF.arr.country = code;
+          $('#vfKnownPorts').innerHTML = options(knownPorts(code), null, true);
+        }
+        syncPortTabs();
+      };
+      const syncPort = value => { VF.arr.port = value; syncPortTabs(); };
+      on('vfArrC', syncCountry, 'oninput'); on('vfArrC', syncCountry, 'onchange');
+      on('vfArrP', syncPort, 'oninput'); on('vfArrP', syncPort, 'onchange');
+      for (const [id, key] of [['vfAtaD', 'ataDate'], ['vfAtdD', 'atdDate']]) {
+        const input = document.getElementById(id);
+        const error = document.getElementById(`${id}Error`);
+        input.oninput = input.onchange = () => {
+          const { valid, badInput, valueMissing } = input.validity;
+          VF[key] = valid ? input.value : '';
+          const invalid = badInput || (!valid && !valueMissing);
+          error.hidden = !invalid;
+          if (invalid) input.setAttribute('aria-invalid', 'true');
+          else input.removeAttribute('aria-invalid');
+          syncPortTabs();
+        };
+      }
+    } else if (!portMode) {
+      on('vfArrC', v => { VF.arr.country = v; unlock(); }); on('vfArrP', v => { VF.arr.port = v; });
+      on('vfAtdD', v => { VF.atdDate = v; unlock(); }); on('vfAtaD', v => { VF.ataDate = v; unlock(); });
+    }
+    on('vfAtdT', v => { VF.atdTime = v; }); on('vfAtaT', v => { VF.ataTime = v; });
     on('vfNotes', v => { VF.notes = v; });
     on('vfSeaR', v => { VF.sea.regular = v; }); on('vfSeaI', v => { VF.sea.ice = v; }); on('vfSeaA', v => { VF.sea.anchorage = v; });
     on('vfDistR', v => { VF.dist.regular = v; }); on('vfDistI', v => { VF.dist.ice = v; }); on('vfDistL', v => { VF.dist.laden = v; });
-    on('vfCargo', v => { VF.cargo.mass = v; const tw = document.getElementById('vfTw'); if (tw) tw.textContent = num((+v || 0) * (+VF.dist.regular || 0)); });
-    const add = document.getElementById('vfAddEm'); if (add) add.onclick = () => openAddEmission(VF, year(), render);
-    $('#vfTab').querySelectorAll('[data-em-del]').forEach(b => b.onclick = () => { VF.emissions.splice(+b.dataset.emDel, 1); render(); });
+    on('vfCargo', v => { VF.cargo.mass = v; const tw = document.getElementById('vfTw'); if (tw) tw.textContent = String(Math.round((+v || 0) * (+VF.dist.regular || 0))); });
+    const add = document.getElementById('vfAddEm');
+    if (add) add.onclick = () => openAddEmission(VF, year(), () => { VF.tab = 'co2'; render(); }, portMode);
+    $('#vfTab').querySelectorAll('[data-em-actions]').forEach(button => {
+      button.onclick = event => {
+        event.stopPropagation();
+        popup(button, '<div class="item" data-go="delete">Delete</div>', () => {
+          VF.emissions.splice(+button.dataset.emActions, 1);
+          render();
+        });
+      };
+    });
   }
   $('#vfClose').onclick = m.close;
-  $('#vfReset').onclick = () => { openVoyageForm(imo, portMode); m.close(); };
+  $('#vfReset').onclick = () => openVoyageForm(imo, portMode, refresh, knownPorts);
   $('#vfSave').onclick = async () => {
-    if (!VF.dep.country || !VF.arr.country) { toast('Kalkış ve varış ülkesi gerekli'); return; }
-    if (!VF.atdDate || !VF.ataDate) { toast('ATD ve ATA tarihi gerekli'); return; }
-    if (!VF.emissions.length) { toast('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
+    if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Liman ve ülke gerekli'); return; }
+    if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Kalkış ve varış ülkesi gerekli'); return; }
+    if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD ve ATA tarihi gerekli'); return; }
+    if (!VF.emissions.length) { showSaveError('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
+    showSaveError();
     const cat = portMode ? 'Within port' : vfCategory(VF);
-    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', category: cat, redII: false }));
+    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', category: cat, redII: false,
+      portActivity: portMode ? e.portActivity : undefined }));
+    const activities = uniq(fuels.map(fuel => fuel.portActivity));
     const depName = VF.dep.port || (VF_COUNTRIES.find(x => x.c === VF.dep.country) || {}).n || VF.dep.country;
     const arrName = VF.arr.port || (VF_COUNTRIES.find(x => x.c === VF.arr.country) || {}).n || VF.arr.country;
     const btn = $('#vfSave'); btn.disabled = true;
+    let created;
     try {
-      await api.recordVoyage(imo, {
-        departurePort: depName, arrivalPort: arrName,
+      created = await api.recordVoyage(imo, {
+        departurePort: portMode ? VF.arr.port.trim() : depName, arrivalPort: portMode ? VF.arr.port.trim() : arrName,
         departureDate: VF.atdDate, arrivalDate: VF.ataDate,
         departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
+        portActivity: activities.length === 1 ? activities[0] : undefined, portCountry: portMode ? VF.arr.country : undefined,
         distanceNm: ((+VF.dist.regular || 0) + (+VF.dist.ice || 0)) || undefined,
         seaHours: ((+VF.sea.regular || 0) + (+VF.sea.ice || 0) + (+VF.sea.anchorage || 0)) || undefined,
         etsYear: year(), iceClass: false, fuels,
       });
-      m.close(); toast('Sefer kaydedildi'); renderShipTab(imo, portMode ? 'port' : 'voyage');
-    } catch (e) { toast((e && e.message) || 'Kaydedilemedi'); btn.disabled = false; }
+    } catch (e) {
+      showSaveError(e?.message || 'Kaydedilemedi');
+      btn.disabled = false;
+      return;
+    }
+    m.close();
+    if (portMode) await refresh(created.id);
+    else refresh();
+    toast(portMode ? 'Liman emisyonu kaydedildi' : 'Sefer kaydedildi');
   };
   render();
 }
 
-function vfTabHtml(VF, t) {
-  const cOpts = sel => `<option value="">Select country…</option>` + VF_COUNTRIES.map(x => `<option value="${x.c}"${x.c === sel ? ' selected' : ''}>${esc(x.n)}</option>`).join('');
+function vfVoyageHtml(VF, portMode, knownPorts) {
+  const countries = (selected, prompt) => `<option value="">Select ${prompt.toLowerCase()}</option>`
+    + VF_COUNTRIES.map(x => `<option value="${x.c}"${x.c === selected ? ' selected' : ''}>${esc(x.n)}</option>`).join('');
+  const portField = (id, direction, place) => {
+    const portLabel = direction ? `Port of ${direction}` : 'Port';
+    const countryLabel = direction ? `Country of ${direction}` : 'Port country';
+    return `<div class="voyage-form-field">
+    <label for="vf${id}P">${portLabel} *</label>
+    <div class="voyage-port-fields">
+      <select id="vf${id}C" aria-label="${countryLabel}" required>${countries(place.country, countryLabel)}</select>
+      <input id="vf${id}P" type="text" value="${esc(place.port)}" placeholder="Enter ${portLabel.toLowerCase()}">
+    </div>
+  </div>`;
+  };
+  const dateField = (id, label, date, time) => `<div class="voyage-form-field">
+    <label for="vf${id}D">${label} *</label>
+    <div class="voyage-date-fields">
+      <input id="vf${id}D" type="date" value="${esc(date)}"${portMode ? ` aria-describedby="vf${id}DError"` : ''} required>
+      <input id="vf${id}T" type="time" value="${esc(time)}" aria-label="${label} time">
+      ${portMode ? `<small class="port-call-error" id="vf${id}DError" aria-live="polite" hidden>Enter a valid ${label} date.</small>` : ''}
+    </div>
+  </div>`;
+  const reporter = CURRENT_ME?.fullName || CURRENT_ME?.userName || '—';
+  const company = CURRENT_ME?.organizationName || '—';
+  const departure = dateField('Atd', 'ATD', VF.atdDate, VF.atdTime);
+  const arrival = dateField('Ata', 'ATA', VF.ataDate, VF.ataTime);
+  const placeFields = portMode ? `<div class="voyage-form-field">
+    <label for="vfArrP">Port *</label><div class="voyage-port-fields">
+      <input id="vfArrC" list="vfPortCountries" aria-label="Port country" value="${esc(VF.portCountryQuery)}" placeholder="Smart search on Country" autocomplete="off" required>
+      <datalist id="vfPortCountries">${options(VF_COUNTRIES.map(item => item.n), null, true)}</datalist>
+      <input id="vfArrP" list="vfKnownPorts" value="${esc(VF.arr.port)}" placeholder="Smart search on port" autocomplete="off" required>
+      <datalist id="vfKnownPorts">${options(knownPorts(VF.arr.country), null, true)}</datalist>
+    </div></div>`
+    : portField('Dep', 'departure', VF.dep) + portField('Arr', 'arrival', VF.arr);
+  return `<div class="${portMode ? 'port-call-fields' : 'voyage-form-grid'}">
+    ${placeFields}
+    ${portMode ? arrival + departure : departure + arrival}
+  </div>
+  <div class="voyage-form-notes">
+    <label for="vfNotes">Additional notes</label>
+    <textarea id="vfNotes" rows="2">${esc(VF.notes)}</textarea>
+  </div>
+  <dl class="voyage-form-meta">
+    <div><dt>Date of record</dt><dd>(Manual entry)</dd></div>
+    <div><dt>Reporter</dt><dd>${esc(reporter)}</dd></div>
+    <div><dt>Company</dt><dd>${esc(company)}</dd></div>
+  </dl>`;
+}
+
+function emissionsDraftHtml(emissions, totals, mode = 'voyage') {
+  const activityColumn = mode === 'port' ? 'Port activity' : mode === 'annual' ? 'Activity' : '';
+  const rows = emissions.map((row, index) => {
+    const sourceClass = row.sourceClassLabel || row.sourceClass;
+    const source = [row.sourceType, sourceClass && `(${sourceClass})`, row.sourceName].filter(Boolean).join(' ') || '—';
+    const activity = mode === 'annual' ? annualActivityLabel(row) : row.portActivity || row.activity;
+    const action = mode === 'annual' && !row.manual && !row.sourceKey ? ''
+      : `<button type="button" class="btn split" data-em-actions="${index}">Actions<i></i></button>`;
+    return `<tr>
+      <td>${action}</td>
+      <td><span class="voyage-draft-report" title="${esc(row.report)}">${esc(row.report)}</span></td>
+      <td>${esc(row.fuelLabel || EF_TABLE[row.fuelKey]?.label || row.fuelKey)}</td>
+      <td><span class="voyage-draft-source" title="${esc(source)}">${esc(source)}</span></td>
+      <td class="voyage-draft-number">${num(row.amount)}</td>${activityColumn ? `<td>${esc(activity)}</td>` : ''}
+      <td>${esc(row.diff)}</td><td>${esc(row.ef)}</td>
+      <td class="voyage-draft-number">${num(row.mrv)}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="voyage-draft-emissions${activityColumn ? ` ${mode}-draft-emissions` : ''}">
+    <div class="voyage-draft-table"><table class="voyage-draft-grid">
+      <thead><tr><th scope="col" aria-label="Actions"></th><th scope="col">Report</th><th scope="col">Fuel Type</th>
+        <th scope="col">Emissions source</th><th scope="col" class="voyage-draft-number">Amount <span>[m tonnes]</span></th>
+        ${activityColumn ? `<th scope="col">${activityColumn}</th>` : ''}
+        <th scope="col">Differentiating criteria</th><th scope="col">Emission factors</th>
+        <th scope="col" class="voyage-draft-number">CO₂eq emissions <span>[m tonnes]</span></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="${activityColumn ? 9 : 8}">No records found!</td></tr>`}</tbody>
+    </table></div>
+    <div class="voyage-draft-summary">
+      <button type="button" class="btn" id="vfAddEm">Add emissions</button>
+      <dl class="voyage-draft-totals">
+        <div><dt>Total consumption</dt><dd>${num(totals.cons)} m tonnes</dd></div>
+        <div><dt>Total CO₂eq Emissions</dt><dd>${mode === 'annual' ? annualEmissionSummary(totals) : emissionDraftTotals(totals)}</dd></div>
+      </dl>
+    </div>
+  </div>`;
+}
+
+function vfTabHtml(VF, t, portMode, knownPorts) {
   const nIn = (id, val) => `<input id="${id}" type="number" min="0" step="any" value="${esc(val)}" style="max-width:160px">`;
   const grid = inner => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px">${inner}</div>`;
   switch (VF.tab) {
     case 'voyage':
-      return grid(
-        vfFld('Port of departure *', `<select id="vfDepC">${cOpts(VF.dep.country)}</select><input id="vfDepP" value="${esc(VF.dep.port)}" placeholder="Port of departure" style="margin-top:4px">`) +
-        vfFld('Port of arrival *', `<select id="vfArrC">${cOpts(VF.arr.country)}</select><input id="vfArrP" value="${esc(VF.arr.port)}" placeholder="Port of arrival" style="margin-top:4px">`) +
-        vfFld('ATD *', `<span style="display:flex;gap:6px"><input id="vfAtdD" type="date" value="${esc(VF.atdDate)}"><input id="vfAtdT" type="time" value="${esc(VF.atdTime)}"></span>`) +
-        vfFld('ATA *', `<span style="display:flex;gap:6px"><input id="vfAtaD" type="date" value="${esc(VF.ataDate)}"><input id="vfAtaT" type="time" value="${esc(VF.ataTime)}"></span>`) +
-        `<div style="grid-column:1/-1">${vfFld('Additional notes', `<textarea id="vfNotes" rows="2" style="width:100%">${esc(VF.notes)}</textarea>`)}</div>`);
-    case 'sea':
-      return grid(vfFld('Regular navigation (hours)', nIn('vfSeaR', VF.sea.regular)) + vfFld('Through Ice (hours)', nIn('vfSeaI', VF.sea.ice)) + vfFld('At anchorage (hours)', nIn('vfSeaA', VF.sea.anchorage)));
-    case 'dist':
-      return grid(vfFld('Regular navigation (n mile)', nIn('vfDistR', VF.dist.regular)) + vfFld('Through Ice (n mile)', nIn('vfDistI', VF.dist.ice)) + vfFld('On laden voyage (n mile)', nIn('vfDistL', VF.dist.laden)));
-    case 'cargo':
-      return grid(vfFld('Cargo (mass) * (m tonnes)', nIn('vfCargo', VF.cargo.mass)) + vfFld('Transport work (m tonnes · n miles)', `<b id="vfTw">${num((+VF.cargo.mass || 0) * (+VF.dist.regular || 0))}</b>`));
-    case 'co2': {
-      const rows = VF.emissions.map((e, i) => `<tr>
-        <td class="l"><button class="btn" data-em-del="${i}" title="Delete" style="padding:2px 8px">×</button></td>
-        <td class="l">${esc(e.report)}</td><td class="l">${esc(EF_TABLE[e.fuelKey] ? EF_TABLE[e.fuelKey].label : e.fuelKey)}</td>
-        <td class="l">${esc(e.sourceType)} (${esc(e.sourceClass)})</td><td>${num(e.amount)}</td>
-        <td class="l">${esc(e.diff || '')}</td><td class="l">${esc(e.ef)}</td><td>${num(e.mrv)}</td></tr>`).join('');
-      return `<div class="tablewrap"><table class="calc">
-        <thead><tr><th></th><th class="l">Report</th><th class="l">Fuel Type</th><th class="l">Emissions source</th><th>Amount [t]</th><th class="l">Differentiating criteria</th><th class="l">Emission factors</th><th>CO₂eq [t]</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="8" class="l">No records found!</td></tr>'}</tbody></table></div>
-        <div style="margin-top:12px;display:flex;gap:18px;align-items:center;flex-wrap:wrap">
-          <button class="btn dark" id="vfAddEm">Add emissions</button>
-          <span class="l">Total consumption <b>${num(t.cons)}</b> m tonnes</span>
-          <span class="l">Total CO₂eq — MRV: <b>${num(t.mrv)}</b> · ETS: <b>${num(t.ets)}</b> · DCS: <b>${num(t.dcs)}</b> t</span>
-        </div>`;
+      return vfVoyageHtml(VF, portMode, knownPorts);
+    case 'sea': {
+      const fields = [
+        ['vfSeaR', 'Regular navigation', VF.sea.regular],
+        ['vfSeaI', 'Through Ice', VF.sea.ice],
+        ['vfSeaA', 'At anchorage', VF.sea.anchorage],
+      ];
+      return `<div class="voyage-sea-fields">${fields.map(([id, label, value]) => `
+        <label for="${id}">${label}</label>
+        <input id="${id}" type="number" min="0" step="any" value="${esc(value)}" aria-describedby="${id}Unit">
+        <span id="${id}Unit">hours</span>`).join('')}</div>`;
     }
+    case 'dist':
+      return `<div class="voyage-sea-fields">
+        <label for="vfDistR">Regular navigation</label>
+        <input id="vfDistR" type="number" min="0" step="any" value="${esc(VF.dist.regular)}" aria-describedby="vfDistRUnit"><span id="vfDistRUnit">n mile</span>
+        <label for="vfDistI">Through Ice</label>
+        <input id="vfDistI" type="number" min="0" step="any" value="${esc(VF.dist.ice)}" aria-describedby="vfDistIUnit"><span id="vfDistIUnit">n mile</span>
+        <span class="voyage-sea-label">On laden voyage</span>
+        <span class="voyage-help" role="img" aria-label="Help" title="Distance travelled while the ship carries cargo.">?</span><span></span>
+      </div>`;
+    case 'cargo':
+      return `<div class="voyage-sea-fields voyage-cargo-fields">
+        <label for="vfCargo">Cargo (mass)*</label>
+        <input id="vfCargo" type="number" min="0" step="any" value="${esc(VF.cargo.mass)}" aria-describedby="vfCargoUnit"><span id="vfCargoUnit">m tonnes</span>
+        <span class="voyage-sea-label">Transport work (mass)</span>
+        <output id="vfTw">${Math.round((+VF.cargo.mass || 0) * (+VF.dist.regular || 0))}</output><span>m tonnes · n miles</span>
+      </div>`;
+    case 'co2': return emissionsDraftHtml(VF.emissions, t, portMode ? 'port' : 'voyage');
     case 'ccs': return '<div class="placeholder">CCS and CCU — not implemented yet.</div>';
     default: return '';
   }
 }
 
-// İçteki ikinci popup: bir sefere emisyon satırı ekle (canlı MRV/ETS/DCS hesabı). Save → VF.emissions'a ekler.
-function openAddEmission(VF, year, onAdd) {
-  const fuelOpts = Object.entries(EF_TABLE).map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('');
-  const machOpts = Object.keys(CALC_MACHINES).map(mc => `<option>${esc(mc)}</option>`).join('');
+const VOYAGE_EMISSION_FUELS = [
+  ['BioLNG', 'BIO LNG (BIO_LNG)'], ['Biodiesel', 'BIO_DIESEL (BIO_DIESEL)'], ['BIO_H2', 'BIO_H2 (BIO_H2)', null],
+  ['BIO_METHANOL', 'Bio_methanol (BIO_METHANOL)', null], ['MDO', 'Diesel oil (MDO)'], ['eLNG', 'E LNG (E_LNG)'],
+  ['E-DME', 'E-DME (E-DME)', null], ['E_H2', 'E_H2 (E_H2)', null], ['E_LPG', 'E_LPG (E_LPG)', null],
+  ['E_NH3', 'E_NH3 (E_NH3)', null], ['ETHANOL', 'Ethanol (ETHANOL)', null], ['MGO', 'Gas oil (MGO)', 'MDO'],
+  ['H2', 'H2 (H2)', null],
+];
+const VOYAGE_EMISSION_CLASSES = [
+  ['Boilers', 'Not applicable'], ['LNG Diesel (dual fuel slow speed)', 'LNG Diesel (dual-fuel, slow-speed)'],
+  ['LNG LBSI', 'LBSI'], ['LNG Otto (dual fuel medium speed)', 'LNG Otto (dual-fuel, medium-speed)'],
+  ['LNG Otto (dual fuel slow speed)', 'LNG Otto (dual-fuel, slow-speed)'], ['Lean-Burn Spark-Ignited', 'LBSI'],
+  ['Not applicable', 'Not applicable'],
+];
+const PORT_EMISSION_CRITERIA = ['Cargo heating', 'On ballast', 'On laden', 'Outer most region', 'Sailing in Ice'];
+
+// Save adds a draft row. The voyage is persisted from the enclosing form.
+function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing = null) {
+  const defaults = Object.entries(EF_TABLE).map(([key, factor]) => [key, { label: factor.label, fuelKey: key }]);
+  const preferred = new Map(VOYAGE_EMISSION_FUELS.map(([key, label, fuelKey = key]) => [key, { label, fuelKey }]));
+  const fuels = new Map([...preferred, ...defaults.filter(([key]) => !preferred.has(key))]);
+  const fuelOpts = [...fuels].map(([key, choice]) => `<option value="${esc(key)}"${choice.fuelKey ? '' : ' disabled'}>${esc(choice.label)}</option>`).join('');
   const srcTypes = ['Main engine', 'Auxiliary engine', 'Boiler', 'Gas turbine', 'Inert gas generator', 'Other'];
-  const body = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 24px">
-      ${vfFld('Report', `<span><label class="l" style="margin-right:12px"><input type="radio" name="emRep" value="Fuel Consumption" checked> Fuel Consumption</label><label class="l"><input type="radio" name="emRep" value="Direct Emissions"> Direct Emissions</label></span>`)}
-      ${vfFld('Fuel type *', `<select id="emFuel">${fuelOpts}</select>`)}
-      ${vfFld('Emission Source Type', `<select id="emType">${srcTypes.map(x => `<option>${x}</option>`).join('')}</select>`)}
-      ${vfFld('Emission Source Class', `<select id="emClass">${machOpts}</select>`)}
-      ${vfFld('Emission Source Name', `<input id="emName" placeholder="ES1">`)}
-      ${vfFld('Amount * (m tonnes)', `<input id="emAmt" type="number" min="0" step="any" value="100">`)}
-      ${vfFld('LCV (MJ/g)', `<input id="emLcv" type="number" step="any" placeholder="(ops.)">`)}
-      ${vfFld('Differentiating criteria', `<input id="emDiff">`)}
-      ${vfFld('Emission Factors', `<b>Default</b>`)}
-    </div>
-    <div id="emCalc" style="margin-top:12px"></div>`;
-  const m2 = modal('Add voyage emissions', body, '<button class="btn dark" id="emSave">Save</button><button class="btn" id="emClose">Close</button>');
-  const read = () => ({ fuel: $('#emFuel').value, mass: +$('#emAmt').value || 0, mach: $('#emClass').value });
-  function recompute() {
-    const { fuel, mass, mach } = read();
-    const em = calcEmissions(fuel, mass, mach);
-    const ets = calcEts(em, { fuel, machine: mach, mass, category: vfCategory(VF), redII: false }, year, false);
-    $('#emCalc').innerHTML = `<div class="tablewrap"><table class="calc">
-      <thead><tr><th class="l">GHG</th><th>MRV [t]</th><th>ETS [t]</th><th>DCS [t]</th></tr></thead>
-      <tbody>
-        <tr><td class="l">CH₄</td><td>${num(em.ch4, 3)}</td><td>${num(em.ch4, 3)}</td><td>—</td></tr>
-        <tr><td class="l">CO₂</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td></tr>
-        <tr><td class="l">N₂O</td><td>${num(em.n2o, 3)}</td><td>${num(em.n2o, 3)}</td><td>—</td></tr>
-        <tr><td class="l"><b>Total CO₂eq (GWP100)</b></td><td><b>${num(em.co2e)}</b></td><td><b>${num(ets)}</b></td><td><b>${num(em.co2)}</b></td></tr>
-      </tbody></table></div>`;
+  const amountUnit = 'm tonnes';
+  const sourceType = `<div><input id="emType" list="emSourceTypes" autocomplete="off"><datalist id="emSourceTypes">${options(srcTypes, null, true)}</datalist></div>`;
+  const sourceClass = '<div><input id="emClass" list="emSourceClasses" autocomplete="off"><datalist id="emSourceClasses"></datalist></div>';
+  const report = `<span class="voyage-emission-report" role="group" aria-label="Report">
+    <label><input type="radio" name="emRep" value="Fuel Consumption" checked> Fuel Consumption</label>
+    <label><input type="radio" name="emRep" value="Direct Emissions"${annualMode ? ' disabled' : ''}> Direct Emissions</label></span>`;
+  const activity = `<span class="port-activity-options" role="group" aria-label="Port activity">
+    <label><input type="radio" name="emPortActivity" value="At berth"> At Berth</label>
+    <label><input type="radio" name="emPortActivity" value="Movement"> Movement</label></span>`;
+  const criteria = portMode ? `<details id="emCriteria" class="emission-criteria">
+    <summary aria-label="Differentiating criteria"><span id="emCriteriaText"></span></summary>
+    <div class="emission-criteria-options">${PORT_EMISSION_CRITERIA.map(label => `<label><input type="checkbox" value="${esc(label)}"> ${esc(label)}</label>`).join('')}</div>
+  </details>` : '<input id="emDiff">';
+  const fields = [
+    ['', 'Report *', report],
+    ['emFuel', 'Fuel type *', `<select id="emFuel"><option value=""></option>${fuelOpts}</select>`],
+    ['emType', 'Emission Source Type', sourceType, '',
+      '<button type="button" class="btn voyage-emission-action" disabled>Select Emission Source From MP</button>'],
+    ['emClass', 'Emission Source Class', sourceClass],
+    ['emName', 'Emission Source Name', '<input id="emName">'],
+    ['emAmt', 'Amount *', '<input id="emAmt" type="number" min="0" step="any" aria-describedby="emAmtUnit">', amountUnit,
+      `<select id="emAmtUnit" class="voyage-emission-unit-select" aria-label="Amount unit" disabled><option>${amountUnit}</option></select>`],
+    ...(portMode ? [['', 'Port activity *', activity]] : []),
+    ...(annualMode ? [['emAnnualActivity', 'Activity *', `<select id="emAnnualActivity">${options(Object.keys(CAT_FACTOR))}</select>`],
+      ['emAnnualPortActivity', 'Port activity', '<select id="emAnnualPortActivity"><option value=""></option><option>At berth</option><option>Movement</option></select>']] : []),
+    ['emLcv', 'LCV', '<input id="emLcv" type="number" step="any" aria-describedby="emLcvUnit">', 'MJ/g'],
+    [portMode ? '' : 'emDiff', 'Differentiating criteria', criteria],
+    ['', 'Emission Factors', '<span>Default</span>', '',
+      '<button type="button" class="btn voyage-emission-action" disabled>Edit EFs</button>'],
+  ];
+  const form = `<div class="voyage-emission-fields">${fields.map(([id, label, control, unit, side]) => `<div class="voyage-emission-field"${id === 'emAnnualPortActivity' ? ' hidden' : ''}>
+        ${id ? `<label for="${id}">${label}</label>` : `<span class="voyage-emission-label">${label}</span>`}${control}
+        ${side || (unit ? `<span class="voyage-emission-unit" id="${id}Unit">${unit}</span>` : '')}</div>`).join('')}</div>`;
+  const body = `${form}<div id="emCalc" class="voyage-emission-result"></div>`;
+  const m2 = modal(annualMode ? `${editing ? 'Edit' : 'Add'} annual emissions` : portMode ? 'Add port emissions' : 'Add voyage emissions', body,
+    '<button class="btn" id="emSave">Save</button><button class="btn" id="emClose">Close</button>',
+    { stacked: true, className: 'voyage-emissions-dialog' });
+  const control = id => $(`#${id}`, m2.el);
+  const annualActivity = control('emAnnualActivity');
+  const annualPortActivity = control('emAnnualPortActivity');
+  const save = control('emSave');
+  const fuelInput = control('emFuel');
+  const classInput = control('emClass');
+  const classList = control('emSourceClasses');
+  const criteriaMenu = control('emCriteria');
+  const criteriaChecks = criteriaMenu ? [...criteriaMenu.querySelectorAll('input')] : [];
+  const activities = [...m2.el.querySelectorAll('input[name="emPortActivity"]')];
+  const fuelFields = ['emType', 'emClass', 'emName', 'emAmt', 'emLcv'].map(control).concat(activities, criteriaChecks);
+  if (!portMode) fuelFields.push(control('emDiff'));
+  if (annualActivity) fuelFields.push(annualActivity);
+  const activityValue = () => activities.find(input => input.checked)?.value;
+  const criteriaValue = () => criteriaChecks.filter(input => input.checked).map(input => input.value).join(', ');
+  const selectedFuel = () => fuels.get(fuelInput.value);
+  const allowedClasses = () => EF_TABLE[selectedFuel()?.fuelKey]?.methane
+    ? VOYAGE_EMISSION_CLASSES.filter(([label]) => label !== 'Boilers') : VOYAGE_EMISSION_CLASSES;
+  function calculate() {
+    const category = annualMode ? annualActivity.value : portMode ? 'Within port' : vfCategory(VF);
+    const choice = selectedFuel();
+    const fuel = choice?.fuelKey;
+    const mass = +control('emAmt').value || 0;
+    const enteredClass = classInput.value.trim();
+    const normalizedClass = enteredClass.toLowerCase();
+    const classes = allowedClasses();
+    const match = classes.find(([label]) => label.toLowerCase() === normalizedClass)
+      || classes.find(([, key]) => key.toLowerCase() === normalizedClass);
+    const invalidClass = enteredClass && !match;
+    const mach = match?.[1] || 'Not applicable';
+    const em = fuel && !invalidClass ? calcEmissions(fuel, mass, mach) : { co2: 0, ch4: 0, n2o: 0, co2e: 0 };
+    const ets = category ? calcEts(em, { fuel, machine: mach, mass, category, redII: false }, year, false) : 0;
+    return { fuel, mass, mach, em, ets, category, invalidClass, fuelLabel: choice?.label, sourceClassLabel: match?.[0] };
   }
-  ['emFuel', 'emAmt', 'emClass'].forEach(id => { const el = document.getElementById(id); if (el) { el.oninput = recompute; el.onchange = recompute; } });
-  recompute();
-  $('#emClose').onclick = m2.close;
-  $('#emSave').onclick = () => {
-    const { fuel, mass, mach } = read();
+  function recompute() {
+    const { fuel, mass, em, ets, category, invalidClass } = calculate();
+    fuelFields.forEach(field => { field.disabled = !fuel; });
+    if (annualPortActivity) annualPortActivity.parentElement.hidden = category !== 'Within port';
+    if (criteriaMenu) {
+      criteriaMenu.setAttribute('aria-disabled', String(!fuel));
+      if (!fuel) criteriaMenu.open = false;
+    }
+    classInput.setCustomValidity(invalidClass ? 'Select an emission source class available for this fuel.' : '');
+    save.disabled = !fuel || !(mass > 0) || !category || (portMode && !activityValue());
+    control('emCalc').innerHTML = `<table class="voyage-emission-grid">
+        <thead><tr><th scope="col">GHG</th><th scope="col">MRV<span>[m tonnes]</span></th><th scope="col">ETS<span>[m tonnes]</span></th><th scope="col">DCS<span>[m tonnes]</span></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">CH₄</th><td>${num(em.ch4, em.ch4 ? 3 : 2)}</td><td>${num(em.ch4, em.ch4 ? 3 : 2)}</td><td>—</td></tr>
+          <tr><th scope="row">CO₂</th><td>${num(em.co2)}</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td></tr>
+          <tr><th scope="row">N₂O</th><td>${num(em.n2o, em.n2o ? 3 : 2)}</td><td>${num(em.n2o, em.n2o ? 3 : 2)}</td><td>—</td></tr>
+        </tbody><tfoot><tr><th scope="row">Total CO₂eq<br>(GWP100)</th><td>${num(em.co2e)}</td><td>${num(ets)}</td><td>${num(em.co2)}</td></tr></tfoot>
+    </table>`;
+  }
+  fuelInput.onchange = () => {
+    classList.innerHTML = options(allowedClasses().map(([label]) => label), null, true);
+    recompute();
+  };
+  classInput.oninput = recompute;
+  classInput.onchange = recompute;
+  control('emAmt').oninput = recompute;
+  activities.forEach(input => { input.onchange = recompute; });
+  if (annualActivity) annualActivity.onchange = recompute;
+  if (criteriaMenu) {
+    const summary = $('summary', criteriaMenu);
+    summary.onclick = event => { if (!selectedFuel()?.fuelKey) event.preventDefault(); };
+    criteriaMenu.onchange = () => { control('emCriteriaText').textContent = criteriaValue(); };
+    criteriaMenu.onkeydown = event => {
+      if (event.key !== 'Escape' || !criteriaMenu.open) return;
+      event.stopPropagation();
+      criteriaMenu.open = false;
+      summary.focus();
+    };
+    m2.el.addEventListener('click', event => { if (!criteriaMenu.contains(event.target)) criteriaMenu.open = false; });
+  }
+  if (editing) {
+    const entries = [...fuels];
+    const sameFuel = ([, fuel]) => fuel.fuelKey === editing.fuelKey;
+    fuelInput.value = (entries.find(entry => sameFuel(entry) && entry[1].label === editing.fuelLabel)
+      || (fuels.has(editing.fuelKey) ? [editing.fuelKey] : entries.find(sameFuel)))?.[0] || '';
+    annualActivity.value = editing.category;
+    annualPortActivity.value = /^(at berth|movement)$/i.test(editing.activity)
+      ? (editing.activity.toLowerCase() === 'at berth' ? 'At berth' : 'Movement') : '';
+    control('emType').value = editing.sourceType || '';
+    classInput.value = editing.sourceClass === 'Not applicable' ? '' : editing.sourceClass;
+    control('emName').value = editing.sourceName || '';
+    control('emAmt').value = editing.amount;
+    control('emLcv').value = editing.lcv || '';
+    control('emDiff').value = editing.diff || '';
+  }
+  fuelInput.onchange();
+  fuelInput.focus();
+  control('emClose').onclick = m2.close;
+  save.onclick = () => {
+    const { fuel, mass, mach, em, ets, category, fuelLabel, sourceClassLabel } = calculate();
+    const portActivity = activityValue();
+    if (!fuel || !category || (portMode && !portActivity)) return;
+    if (!classInput.reportValidity()) return;
     if (!(mass > 0)) { toast('Amount > 0 olmalı'); return; }
-    const em = calcEmissions(fuel, mass, mach);
-    const ets = calcEts(em, { fuel, machine: mach, mass, category: vfCategory(VF), redII: false }, year, false);
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
-    VF.emissions.push({ report: rep, fuelKey: fuel, sourceType: $('#emType').value, sourceClass: mach, sourceName: $('#emName').value, amount: mass, unit: 'm tonnes', lcv: $('#emLcv').value, diff: $('#emDiff').value, ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 });
-    m2.close(); onAdd();
+    const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
+    const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: control('emType').value.trim() || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit, category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: portMode ? criteriaValue() : control('emDiff').value, ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 };
+    if (annualMode) {
+      const line = { fuel, machine: mach, mass, category, redII: false };
+      row.mrvGas = { co2: em.co2, ch4: em.ch4, n2o: em.n2o };
+      row.etsGas = {
+        co2: calcEts({ co2: em.co2, ch4: 0, n2o: 0 }, line, year, false),
+        ch4: calcEts({ co2: 0, ch4: em.ch4, n2o: 0 }, line, year, false) / GWP.ch4,
+        n2o: calcEts({ co2: 0, ch4: 0, n2o: em.n2o }, line, year, false) / GWP.n2o,
+      };
+    }
+    if (!annualMode) VF.emissions.push(row);
+    m2.close(); onAdd(row);
   };
 }
 
-// Yıllık emisyon özeti — seferlerin rejim başına toplamı (THETIS "Annual emissions")
-function annualEmissionsHtml(voyages) {
-  const byPeriod = {};
-  voyages.forEach(v => { (v.records || []).forEach(c => {
-    const key = c.period || (v.departureDate || '').slice(0, 4);
-    byPeriod[key] = byPeriod[key] || { Mrv: 0, Ets: 0, Dcs: 0, n: 0 };
-    byPeriod[key][c.regime] = (byPeriod[key][c.regime] || 0) + c.total;
-  }); });
-  // sefer sayısı dönem başına
-  voyages.forEach(v => { const key = (v.records && v.records[0] && v.records[0].period) || (v.departureDate || '').slice(0, 4); if (byPeriod[key]) byPeriod[key].n++; });
-  const rows = Object.keys(byPeriod).sort().map(p => {
-    const t = byPeriod[p];
-    return `<tr><td>${esc(p)}</td><td>${t.n}</td><td>${num(t.Mrv)}</td><td>${num(t.Ets)}</td><td>${num(t.Dcs)}</td></tr>`;
-  }).join('');
-  return `<p class="wsec-sub" style="margin:10px 0 6px">Dönem başına toplulaştırılmış emisyon (sefer + liman kayıtlarından). Emisyon Raporu bu toplamı taşır.</p>
-    <div class="tablewrap"><table class="calc">
-      <thead><tr><th>Dönem</th><th>Sefer sayısı</th><th>MRV CO₂e [t]</th><th>ETS CO₂e [t]</th><th>DCS CO₂ [t]</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="l">Kayıt yok.</td></tr>'}</tbody></table></div>`;
+const ANNUAL_FORM_TABS = [
+  ['period', 'Reporting period'], ['co2', 'CO₂eq Emissions'], ['totals', 'Totals'],
+  ['distance', 'Distance, time and transport work'], ['efficiency', 'Energy efficiency'],
+];
+
+const ANNUAL_SCOPES = [
+  ['EU–EU', 'From voyages between ports under a MS jurisdiction'],
+  ['EU→non-EU', 'From voyages which departed from ports under a MS jurisdiction'],
+  ['non-EU→EU', 'From voyages to ports under a MS jurisdiction'],
+  ['Within port', 'Occurred within ports under a MS jurisdiction'],
+];
+const ANNUAL_GASES = [['ch4', 'CH₄'], ['co2', 'CO₂'], ['n2o', 'N₂O']];
+const annualNumber = value => value == null ? '—' : num(value);
+const annualInputNumber = value => value == null ? '' : Number(value.toFixed(9));
+
+function annualActivityLabel(row) {
+  if (row.category !== 'Within port') return 'Voyage';
+  const labels = { 'at berth': 'At Berth', movement: 'Movement', 'at anchorage': 'At Anchorage' };
+  const activity = labels[row.activity?.toLowerCase()];
+  return activity ? `In Port - ${activity}` : 'In Port';
+}
+
+function annualRegimeTotals(rows, regime, overrides = {}) {
+  const scopes = [...ANNUAL_SCOPES];
+  if (regime === 'mrv') {
+    scopes.splice(3, 0, ['At berth', 'Occurred within ports under a MS jurisdiction at berth']);
+    if (rows.some(row => row.category === 'Out of scope') || overrides['Out of scope']) {
+      scopes.push(['Out of scope', 'From voyages outside the above categories']);
+    }
+  }
+  const groups = scopes.map(([key, label]) => {
+    const covered = key === 'At berth'
+      ? rows.filter(row => row.category === 'Within port' && row.activity.toLowerCase() === 'at berth')
+      : rows.filter(row => row.category === key);
+    const changed = overrides[key] || {};
+    const gas = Object.fromEntries(ANNUAL_GASES.map(([name]) => {
+      const values = covered.map(row => row[`${regime}Gas`]?.[name]);
+      return [name, changed[name] ?? (values.some(value => value == null) ? null : values.reduce((sum, value) => sum + value, 0))];
+    }));
+    const co2e = ANNUAL_GASES.some(([name]) => changed[name] != null)
+      ? (Object.values(gas).every(value => value != null) ? gas.co2 + gas.ch4 * GWP.ch4 + gas.n2o * GWP.n2o : null)
+      : covered.reduce((sum, row) => sum + row[regime], 0);
+    return { key, label, ...gas, co2e };
+  });
+  const fullGroups = groups.filter(group => group.key !== 'At berth');
+  const total = Object.fromEntries(['ch4', 'co2', 'n2o', 'co2e'].map(key => [key,
+    fullGroups.some(group => group[key] == null) ? null : fullGroups.reduce((sum, group) => sum + group[key], 0),
+  ]));
+  return { total, groups };
+}
+
+function annualTotals(rows, overrides = {}) {
+  const sum = key => rows.reduce((total, row) => total + row[key], 0);
+  const mrv = overrides.mrv ? annualRegimeTotals(rows, 'mrv', overrides.mrv).total.co2e : sum('mrv');
+  const ets = overrides.ets ? annualRegimeTotals(rows, 'ets', overrides.ets).total.co2e : sum('ets');
+  return { cons: sum('amount'), mrv, ets, dcs: sum('dcs') };
+}
+
+function annualTotalsHtml(rows, regime, overrides, consumption) {
+  const { total, groups } = annualRegimeTotals(rows, regime, overrides[regime]);
+  const wrap = (label, html) => `<div class="annual-totals-table-wrap" role="region" aria-label="${label}" tabindex="0">${html}</div>`;
+  const numeric = (key, field, label, value) => `<input type="number" min="0" step="any" aria-label="${esc(label)}"
+    data-af-override="${esc(key)}" data-af-value="${field}" value="${annualInputNumber(value)}">`;
+  const output = (key, field, value) => `<output data-af-output="${esc(key)}" data-af-value="${field}">${annualNumber(value)}</output>`;
+  const gasHeaders = ANNUAL_GASES.map(([, label]) => `<th scope="col">${label}<span>[m tonnes]</span></th>`).join('');
+  const fuel = wrap('Fuel consumption', `<table class="annual-totals-grid">
+    <thead><tr><th scope="col">Fuel Consumption</th><th scope="col">m tonnes</th></tr></thead>
+    <tbody><tr><th scope="row">Total</th><td>${num(consumption)}</td></tr></tbody></table>`);
+  const exceptions = regime === 'ets' ? [
+    'Assigned to small islands - ETS Article 12(3-d)',
+    'Assigned to outermost regions - ETS Article 12(3-b)',
+    'Assigned to transnational PSC / PSO - ETS Article 12(3-c)',
+  ].map(label => `<tr><th scope="row">${label}</th><td>—</td><td>—</td><td>—</td><td>—</td></tr>`).join('') : '';
+  const emissions = wrap('Emissions by activity', `<table class="annual-totals-grid">
+    <thead><tr><th scope="col">Emissions</th>${gasHeaders}<th scope="col">CO₂eq<span>[m tonnes]</span></th></tr></thead>
+    <tbody><tr><th scope="row">Total</th>${[...ANNUAL_GASES.map(([key]) => key), 'co2e'].map(key =>
+      `<td>${output('total', key, total[key])}</td>`).join('')}</tr>
+    ${groups.map(group => `<tr><th scope="row">${group.label}</th>${ANNUAL_GASES.map(([key, label]) =>
+      `<td>${numeric(group.key, key, `${group.label} ${label}`, group[key])}</td>`).join('')}
+      <td>${output(group.key, 'co2e', group.co2e)}</td></tr>`).join('')}${exceptions}</tbody></table>`);
+  const ccs = regime === 'ets' ? wrap('CCS and CCU', `<table class="annual-totals-grid annual-ccs-grid">
+    <thead><tr><th scope="col">CCS and CCU</th>
+      <th scope="col">CO₂ emissions verified as captured and transported for permanent storage (Article 12.3a.)<span>[m tonnes]</span></th>
+      <th scope="col">CO₂ emissions which are considered to have been captured and utilised (Article 12.3b.)<span>[m tonnes]</span></th>
+      <th scope="col">CO₂eq<span>[m tonnes]</span></th></tr></thead>
+    <tbody>${ANNUAL_SCOPES.map(([key, label]) => {
+      const { storage = 0, utilisation = 0 } = overrides.ccs?.[key] || {};
+      return `<tr><th scope="row">${label}</th>
+        <td>${numeric(key, 'storage', `${label} CO₂ stored`, storage)}</td>
+        <td>${numeric(key, 'utilisation', `${label} CO₂ utilised`, utilisation)}</td>
+        <td>${output(key, 'ccs', storage + utilisation)}</td></tr>`;
+    }).join('')}</tbody></table>`) : '';
+  return `<div class="annual-totals"><div class="tabs annual-totals-tabs">${['mrv', 'ets'].map(key =>
+    `<button type="button" data-af-regime="${key}"${key === regime ? ' class="active" aria-current="true"' : ''}>${key.toUpperCase()}</button>`).join('')}</div>
+    ${fuel}${emissions}${ccs}</div>`;
+}
+
+function annualMeasurements(measured, source, ice) {
+  const total = (regular, throughIce, fallback) => regular == null
+    ? fallback ?? (ice ? throughIce : undefined)
+    : regular + (ice ? throughIce ?? 0 : 0);
+  return {
+    distance: total(measured.regularDistanceNm, measured.iceDistanceNm, source?.distanceNm),
+    hours: total(measured.regularSeaHours, measured.iceSeaHours, source?.seaHours),
+  };
+}
+
+function annualDistanceHtml(measured, totals, ice) {
+  const row = (key, label, unit, { indented = false, throughIce = false } = {}) => {
+    const id = `af-${key}`;
+    const help = key === 'regularSeaHours'
+      ? '<span class="port-call-total-help" role="img" aria-label="Hours of regular navigation at sea" title="Hours of regular navigation at sea">?</span>' : '';
+    return `<div class="annual-distance-row${indented ? ' annual-distance-subrow' : ''}">
+      <div class="annual-distance-label"><label for="${id}">${label}</label>${help}</div><input type="number" min="0" step="any" id="${id}" data-af-measure="${key}"
+        value="${throughIce && !ice ? 0 : annualInputNumber(measured[key])}"${throughIce && !ice ? ' disabled' : ''}>
+      <span>${unit}</span></div>`;
+  };
+  const sum = (key, label, unit) => `<div class="annual-distance-row annual-distance-total">
+    <span>${label}</span><output data-af-measure-total="${key}">${annualNumber(totals[key])}</output><span>${unit}</span></div>`;
+  return `<div class="annual-distance-fields">
+    ${sum('distance', 'Total distance travelled', 'n miles')}
+    ${row('regularDistanceNm', 'Regular navigation', 'n miles', { indented: true })}
+    ${row('iceDistanceNm', 'Through ice', 'n miles', { indented: true, throughIce: true })}
+    ${sum('hours', 'Time spent at sea', 'hours')}
+    ${row('regularSeaHours', 'Regular navigation', 'hours', { indented: true })}
+    ${row('iceSeaHours', 'Through ice', 'hours', { indented: true, throughIce: true })}
+    ${row('anchorageHours', 'Time at anchorage', 'hours')}
+    ${row('transportWorkMass', 'Total transport work (mass)', 'm tonnes · n miles')}
+  </div>`;
+}
+
+const ANNUAL_LIST_COLUMNS = [
+  { key: 'period', label: 'Reporting period', value: row => `${row.period} ${row.dateRange}` },
+  { key: 'filling', label: 'Data filling' },
+  { key: 'distance', label: 'Distance travelled', unit: 'n miles' },
+  { key: 'hours', label: 'Time at sea', unit: 'hours' },
+  { key: 'co2e', label: 'CO₂eq emissions', unit: 'm tonnes' },
+  { key: 'status', label: 'Emission report status', value: row => ER_STATUS_TR[row.status] || row.status },
+  { key: 'company', label: 'Company' },
+];
+
+async function renderAnnualEmissions(imo, box, company) {
+  const statusHelp = 'Status of the MRV emission report for this ship and reporting period.';
+  box.innerHTML = `<section class="annual-emissions">
+    <div class="annual-emissions-empty" role="status" data-annual-notice></div>
+    <form class="annual-emissions-filter hidden">
+      <div class="annual-emissions-filter-fields">
+        <div class="annual-emissions-field"><label for="annualFilterPeriod">Reporting Period</label><select id="annualFilterPeriod" name="period"></select></div>
+        <div class="annual-emissions-field"><label for="annualFilterStatus">Emission report status</label><select id="annualFilterStatus" name="status">
+          <option value=""></option>${Object.entries(ER_STATUS_TR).map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="annual-emissions-filter-actions"><button class="btn">Search</button><button type="reset" class="btn">Reset</button></div>
+    </form>
+    <div class="annual-emissions-results hidden">
+      <div class="annual-emissions-table" tabindex="0" role="region" aria-label="Annual emissions records"><table class="annual-emissions-grid">
+        <thead><tr><th scope="col" aria-label="Actions"></th>${ANNUAL_LIST_COLUMNS.map(column => {
+          if (column.key === 'period') return '<th scope="col" aria-sort="ascending"><button type="button" class="annual-emissions-sort">Reporting period ↑</button></th>';
+          const help = column.key === 'status' ? ` <span class="annual-emissions-report-help" role="img" aria-label="${statusHelp}" title="${statusHelp}">?</span>` : '';
+          return `<th scope="col">${column.label}${help}${column.unit ? `<small>[${column.unit}]</small>` : ''}</th>`;
+        }).join('')}</tr></thead><tbody></tbody>
+      </table></div>
+      <div class="annual-emissions-pager">
+        <div class="annual-emissions-page-controls"></div>
+        <div class="annual-emissions-export"><button type="button" data-export="pdf">PDF</button>
+          <button type="button" data-export="xls">XLS</button><button type="button" data-export="csv">CSV</button></div>
+        <span class="annual-emissions-count" aria-live="polite"></span>
+      </div>
+    </div>
+    <div class="annual-emissions-actions"><button class="btn" id="addAnnualEmission">Add Annual emission</button></div>
+  </section>`;
+  const notice = $('[data-annual-notice]', box);
+  const form = $('.annual-emissions-filter', box);
+  const periodFilter = $('#annualFilterPeriod', form);
+  const results = $('.annual-emissions-results', box);
+  const body = $('tbody', results);
+  const pager = $('.annual-emissions-page-controls', results);
+  const sort = $('.annual-emissions-sort', results);
+  const add = $('#addAnnualEmission', box);
+  const pageSize = 25;
+  let filters = {}, page = 1, pages = 1, direction = 1, filtered = [];
+  let records, availablePeriods, loadError;
+  const open = period => openAnnualEmissions(imo, records, availablePeriods, period, item => {
+    records.set(item.period, item);
+    if (!box.isConnected) return;
+    resetFilters();
+    draw(item.period);
+  });
+  const dayMonth = date => fmtDMY(date).slice(0, 5).replace('-', '/');
+  const measureText = value => value == null ? '—' : value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 2 });
+
+  function rowsHtml(rows) {
+    return rows.map(row => `<tr><td><button type="button" class="btn split" data-annual-period="${row.period}">Actions<i></i></button></td>
+      <td><div class="annual-emissions-period">${row.period}<small>${esc(row.dateRange)}</small></div></td>
+      <td>${row.filling}</td><td>${measureText(row.distance)}</td><td>${measureText(row.hours)}</td>
+      <td>${annualNumber(row.co2e)}</td><td>${esc(ER_STATUS_TR[row.status] || row.status)}</td><td>${esc(row.company || '—')}</td></tr>`).join('');
+  }
+
+  function showNotice(message, role = 'status') {
+    notice.classList.toggle('hidden', !message);
+    notice.textContent = message;
+    notice.setAttribute('role', role);
+    form.classList.toggle('hidden', Boolean(message));
+    results.classList.toggle('hidden', Boolean(message));
+  }
+
+  function draw(savedPeriod) {
+    if (!records.size) { showNotice('No Annual emissions have been added'); return; }
+    showNotice('');
+    const periods = [...records.keys()].sort((a, b) => a - b);
+    periodFilter.innerHTML = options(periods, periodFilter.value);
+    filtered = [...records.values()]
+      .filter(item => (!filters.period || String(item.period) === filters.period) &&
+        (!filters.status || item.emissionReportStatus === filters.status))
+      .sort((a, b) => direction * (a.period - b.period))
+      .map(item => {
+        const { distance, hours } = annualMeasurements(item.measurements || {}, item, item.discriminateIce);
+        return { period: item.period, dateRange: `(${dayMonth(item.fromDate)} - ${dayMonth(item.toDate)})`,
+          filling: (item.automaticFill ?? Boolean(item.sourceIds?.length)) ? 'Automatic' : 'Manual', distance, hours,
+          co2e: annualTotals(item.rows, item.totalsOverrides || {}).mrv, status: item.emissionReportStatus || '',
+          company: item.company || company };
+      });
+    pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const savedIndex = filtered.findIndex(row => row.period === savedPeriod);
+    if (savedIndex >= 0) page = Math.floor(savedIndex / pageSize) + 1;
+    page = Math.max(1, Math.min(page, pages));
+    const start = (page - 1) * pageSize;
+    const visible = filtered.slice(start, start + pageSize);
+    body.innerHTML = visible.length ? rowsHtml(visible) : '<tr><td colspan="8">No matching annual emissions.</td></tr>';
+    pager.innerHTML = pagerHtml(page, pages, !filtered.length);
+    $('#pgInput', pager).setAttribute('aria-label', 'Page');
+    for (const [action, label] of Object.entries({ first: 'First page', prev: 'Previous page', next: 'Next page', last: 'Last page', refresh: 'Refresh' })) {
+      $(`[data-pg="${action}"]`, pager).setAttribute('aria-label', label);
+    }
+    $('.annual-emissions-count', results).textContent = visible.length
+      ? `Displaying ${start + 1} - ${start + visible.length} of ${filtered.length}` : 'Displaying 0 of 0';
+    sort.textContent = `Reporting period ${direction === 1 ? '↑' : '↓'}`;
+    sort.closest('th').setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+    results.querySelectorAll('[data-export]').forEach(button => { button.disabled = !filtered.length; });
+    if (savedIndex >= 0) body.rows[savedIndex - start]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function resetFilters() {
+    periodFilter.value = '';
+    $('#annualFilterStatus', form).value = '';
+    filters = {};
+    page = 1;
+  }
+
+  async function load() {
+    add.disabled = true;
+    showNotice('Loading annual emissions…');
+    try {
+      const result = await api.shipAnnualEmissions(imo);
+      records = new Map(result.items.map(item => [item.period, item]));
+      availablePeriods = result.availablePeriods || [];
+      loadError = undefined;
+      draw();
+      return true;
+    } catch (error) {
+      records = undefined;
+      loadError = error;
+      const message = error.status === 401
+        ? 'Your session has expired. Select Add Annual emission to sign in again.'
+        : 'Could not load annual emissions. Select Add Annual emission to try again.';
+      showNotice(message, 'alert');
+      return false;
+    } finally {
+      add.disabled = false;
+    }
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    filters = Object.fromEntries(new FormData(form));
+    page = 1;
+    draw();
+  };
+  form.onreset = event => {
+    event.preventDefault();
+    resetFilters();
+    draw();
+  };
+  sort.onclick = () => { direction = -direction; page = 1; draw(); };
+  body.onclick = event => {
+    const button = event.target.closest('[data-annual-period]');
+    if (!button) return;
+    event.stopPropagation();
+    const period = Number(button.dataset.annualPeriod);
+    const item = records.get(period);
+    const linked = Boolean(item.emissionReportStatus);
+    const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+    popup(button, `<div class="item" data-go="edit">Edit</div>
+      ${canWrite ? (linked ? '<div class="item disabled" aria-disabled="true" title="This annual record has a linked emission report.">Delete</div>' : '<div class="item" data-go="delete">Delete</div>') : ''}
+      ${linked || canWrite ? `<div class="item">Emission Report <span>›</span><div class="menu sub">
+        <div class="item" data-go="${linked ? 'view-report' : 'create-report'}">${linked ? 'View' : 'Create'}</div></div></div>` : ''}`, async action => {
+      if (action === 'edit') { open(period); return; }
+      if (action === 'create-report') { openEmissionReportParticulars(imo, period, [...records.keys()]); return; }
+      if (action === 'view-report') {
+        try {
+          const report = await findShipMrvReport(imo, period);
+          if (!box.isConnected) return;
+          if (report) showShipEmissionReport(report.id);
+          else toast('The emission report could not be found.');
+        } catch (error) { toast(error.message || 'Could not open the emission report.'); }
+        return;
+      }
+      if (!item.id || !confirm(`Delete annual emissions for reporting period ${period}?`)) return;
+      button.disabled = true;
+      try {
+        await api.deleteAnnualEmissions(imo, item.id);
+        records.delete(period);
+        if (box.isConnected) { resetFilters(); draw(); }
+      } catch (error) {
+        toast(error.message || 'Could not delete annual emissions.');
+      } finally { button.disabled = false; }
+    });
+  };
+  pager.onclick = event => {
+    const action = event.target.dataset.pg;
+    if (action === 'refresh') load();
+    else if (action) { page = { first: 1, prev: page - 1, next: page + 1, last: pages }[action]; draw(); }
+  };
+  pager.onchange = event => {
+    page = Math.trunc(Number(event.target.value) || 1);
+    draw();
+  };
+  $('.annual-emissions-export', results).onclick = event => {
+    const type = event.target.dataset.export;
+    const columns = ANNUAL_LIST_COLUMNS.map(column => ({ ...column, label: column.unit ? `${column.label} [${column.unit}]` : column.label }));
+    if (type === 'csv') exportCsv(columns, filtered, `${imo}-annual-emissions.csv`);
+    if (type === 'xls') exportXls(columns, filtered, `${imo}-annual-emissions.xls`);
+    if (type === 'pdf') {
+      body.innerHTML = rowsHtml(filtered);
+      try { window.print(); } finally { draw(); }
+    }
+  };
+  add.onclick = async () => {
+    if (loadError?.status === 401) { openLogin(); return; }
+    if (!records && !(await load())) return;
+    if (box.isConnected) open('');
+  };
+  await load();
+}
+
+function openShipEmissionReportMenu(anchor, imo) {
+  const canCreate = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  popup(anchor, `<div class="item">MRV <span>›</span><div class="menu sub">
+    ${canCreate ? '<div class="item" data-go="create-report">Create new</div>' : '<div class="item" data-go="open-reports">View reports</div>'}
+    </div></div><div class="item disabled" aria-disabled="true">FEU <span>›</span></div>`, action => {
+    if (action === 'create-report') openEmissionReportParticulars(imo);
+    else location.hash = '#private/ereports';
+  });
+}
+
+function showShipEmissionReport(id) {
+  location.hash = erDetailPath(id);
+}
+
+async function findShipMrvReport(imo, period) {
+  const { reports } = await api.emissionReports();
+  return reports.find(report => report.imo === imo && report.period === period && report.regime === 'Mrv');
+}
+
+async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
+  const creationDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeStyle: 'short', hour12: false })
+    .format(new Date()).replaceAll('/', '-').replace(',', '');
+  const reporter = CURRENT_ME?.fullName || CURRENT_ME?.userName || '—';
+  const help = 'Choose the reporting period of the annual emission record.';
+  const form = modal('Emission report particulars', `<dl class="er-particulars-fields">
+    <div><dt>Creation date</dt><dd>${esc(creationDate)}</dd></div>
+    <div><dt>Reporter</dt><dd>${esc(reporter)}</dd></div>
+    <div><dt><label for="erParticularsPeriod">Reporting period *</label>
+      <span class="port-call-total-help" role="img" aria-label="${help}" title="${help}">?</span></dt>
+      <dd><select id="erParticularsPeriod" required disabled></select></dd></div>
+    </dl><p class="er-create-error" id="erParticularsMessage" role="status" hidden></p>`,
+    '<button type="button" class="btn" id="erParticularsSave" disabled>Save</button><button type="button" class="btn" id="erParticularsClose">Close</button>',
+    { className: 'er-create-dialog' });
+  const select = $('#erParticularsPeriod', form.el);
+  const save = $('#erParticularsSave', form.el);
+  const message = $('#erParticularsMessage', form.el);
+  const showMessage = (text, role = 'status') => {
+    message.textContent = text;
+    message.setAttribute('role', role);
+    message.hidden = !text;
+  };
+  $('#erParticularsClose', form.el).onclick = form.close;
+  select.onchange = () => { save.disabled = !select.value; };
+  save.onclick = () => confirmEmissionReportPeriod(form, imo, Number(select.value));
+
+  try {
+    if (!knownPeriods) showMessage('Loading reporting periods…');
+    const periods = knownPeriods ?? (await api.shipAnnualEmissions(imo)).items.map(item => item.period);
+    if (!form.el.isConnected) return;
+    if (!periods.length) { showMessage('Save an annual emissions record to make its reporting period available.'); return; }
+    select.innerHTML = options([...new Set(periods)].sort((a, b) => a - b), initialPeriod);
+    select.disabled = false;
+    save.disabled = !select.value;
+    showMessage('');
+    select.focus();
+  } catch (error) {
+    showMessage(error.message || 'Could not load reporting periods.', 'alert');
+  }
+}
+
+function confirmEmissionReportPeriod(form, imo, period) {
+  if (!period) return;
+  const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
+    <span class="annual-fill-icon" aria-hidden="true">!</span>
+    <p>Once selected, Reporting period cannot be changed.</p>
+    <p>Please confirm that this Emission Report refers to the Reporting period ${period}.</p>
+    <p class="er-create-error" id="erPeriodError" role="alert" hidden></p></div>`,
+    '<button type="button" class="btn" id="erPeriodConfirm">Confirm</button><button type="button" class="btn" id="erPeriodCancel">Close</button>',
+    { stacked: true, className: 'annual-fill-dialog' });
+  const parent = form.el.firstElementChild;
+  const confirmButton = $('#erPeriodConfirm', warning.el);
+  const closeButton = $('#erPeriodCancel', warning.el);
+  const closeIcon = $('.modal-x', warning.el);
+  const message = $('#erPeriodError', warning.el);
+  const close = warning.close;
+  warning.close = () => {
+    if (confirmButton.disabled) return;
+    close();
+    parent.inert = false;
+    $('#erParticularsSave', form.el).focus();
+  };
+  closeButton.onclick = closeIcon.onclick = warning.close;
+  warning.el.addEventListener('click', event => {
+    if (event.target !== warning.el) return;
+    event.stopImmediatePropagation();
+    warning.close();
+  }, true);
+  parent.inert = true;
+  confirmButton.focus();
+
+  confirmButton.onclick = async () => {
+    confirmButton.disabled = closeButton.disabled = closeIcon.disabled = true;
+    message.hidden = true;
+    try {
+      let report;
+      try { report = await api.createReport(imo, 'Mrv', period, true); }
+      catch (error) {
+        if (error.status !== 409) throw error;
+        report = await findShipMrvReport(imo, period);
+        if (!report) throw error;
+      }
+      if (!form.el.isConnected) return;
+      form.close();
+      showShipEmissionReport(report.id);
+    } catch (error) {
+      message.textContent = error.message || 'Could not create the emission report.';
+      message.hidden = false;
+    } finally {
+      confirmButton.disabled = closeButton.disabled = closeIcon.disabled = false;
+    }
+  };
+}
+
+function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSave) {
+  const yearCount = new Date().getFullYear() - 2016 + 1;
+  const years = [...new Set([
+    ...Array.from({ length: yearCount }, (_, index) => 2016 + index), ...availablePeriods, ...records.keys(),
+  ])].sort((a, b) => a - b);
+  const annual = { tab: 'period', regime: 'mrv', saving: false };
+  const firstDay = () => annual.period ? `${annual.period}-01-01` : '';
+  const lastDay = () => annual.period ? `${annual.period}-12-31` : '';
+  function selectPeriod(period) {
+    const saved = records.get(period);
+    annual.period = period;
+    annual.tab = 'period';
+    annual.regime = 'mrv';
+    annual.fromDate = saved?.fromDate || firstDay();
+    annual.toDate = saved?.toDate || lastDay();
+    annual.partial = saved?.partial ?? false;
+    annual.discriminateIce = saved?.discriminateIce ?? false;
+    annual.recordedAt = saved?.recordedAt;
+    annual.source = saved;
+    annual.manual = saved?.rows.filter(row => row.manual) || [];
+    annual.excluded = new Set(saved?.excludedSourceKeys || []);
+    annual.measurements = { ...saved?.measurements };
+    annual.overrides = structuredClone(saved?.totalsOverrides || {});
+  }
+  selectPeriod(initialPeriod);
+
+  const dialog = modal('Annual emissions', '<div id="afBody"></div><p id="afError" class="port-call-error" role="alert" hidden></p>',
+    `<button class="btn" id="afSave">Save</button><button class="btn" id="afAuto">Automatic data filling</button>
+     <button class="btn" id="afClose">Close</button>`, { className: 'voyage-dialog' });
+  dialog.el.firstElementChild.classList.add('annual-emissions-dialog');
+  const control = id => $(`#${id}`, dialog.el);
+  const save = control('afSave');
+  const auto = control('afAuto');
+  const bounds = () => ({ period: annual.period, fromDate: annual.fromDate, toDate: annual.toDate });
+  const matchingSource = () => annual.source?.fromDate === annual.fromDate && annual.source?.toDate === annual.toDate ? annual.source : undefined;
+  const automaticRows = () => (matchingSource()?.rows || []).filter(row => !row.manual && !annual.excluded.has(row.sourceKey));
+  const currentRows = () => [...automaticRows(), ...annual.manual];
+  const currentTotals = () => annualTotals(currentRows(), annual.overrides);
+  const validRange = () => Boolean(annual.period && annual.fromDate && annual.toDate &&
+    annual.fromDate >= firstDay() && annual.fromDate <= annual.toDate && annual.toDate <= lastDay());
+  function showError(message = '') {
+    const error = control('afError');
+    error.textContent = message;
+    error.hidden = !message;
+  }
+  function refreshButtons() {
+    auto.disabled = annual.saving || !validRange();
+    save.disabled = auto.disabled || Boolean($('[type="number"]:invalid', dialog.el));
+  }
+
+  function reportingHtml() {
+    const date = (id, label, value) => `<div class="voyage-form-field"><label for="${id}">${label} *</label>
+      <input id="${id}" type="date" value="${value}" min="${firstDay()}" max="${lastDay()}"${annual.partial ? '' : ' disabled'}></div>`;
+    return `<div class="annual-period">
+      <div class="annual-period-fields">
+        <div class="voyage-form-field"><label for="afPeriod">Reporting period *</label>
+          <select id="afPeriod">${options(years, annual.period)}</select></div>
+        ${date('afFrom', 'From', annual.fromDate)}${date('afTo', 'To', annual.toDate)}
+      </div>
+      <div class="annual-period-options">
+        <label><input id="afPartial" type="checkbox"${annual.partial ? ' checked' : ''}${annual.period ? '' : ' disabled'}> Partial reporting not covering the full Reporting Period</label>
+        <label><input id="afIce" type="checkbox"${annual.discriminateIce ? ' checked' : ''}${annual.period ? '' : ' disabled'}> Discriminate navigation through ice</label>
+      </div>
+      <dl class="voyage-form-meta">
+        <div><dt>Date of record</dt><dd>${esc(fmtDMY(annual.recordedAt) || '—')}</dd></div>
+        <div><dt>Reporter</dt><dd>${esc(CURRENT_ME?.fullName || CURRENT_ME?.userName || '—')}</dd></div>
+        <div><dt>Company</dt><dd>${esc(CURRENT_ME?.organizationName || '—')}</dd></div>
+      </dl>
+    </div>`;
+  }
+
+  function render() {
+    const source = matchingSource();
+    const sourceRows = automaticRows();
+    const rows = [...sourceRows, ...annual.manual];
+    const totals = annualTotals(rows, annual.overrides);
+    const measured = annualMeasurements(annual.measurements, source, annual.discriminateIce);
+    const fields = items => `<dl class="annual-data-fields">${items.map(([label, value, unit]) =>
+      `<div><dt>${label}</dt><dd>${value == null ? '—' : `${num(value)} ${unit}`}</dd></div>`).join('')}</dl>`;
+
+    let panel;
+    switch (annual.tab) {
+      case 'co2': panel = emissionsDraftHtml(rows, totals, 'annual'); break;
+      case 'totals': panel = annualTotalsHtml(rows, annual.regime, annual.overrides, totals.cons); break;
+      case 'distance': panel = annualDistanceHtml(annual.measurements, measured, annual.discriminateIce); break;
+      case 'efficiency': panel = fields([
+        ['Fuel consumption per nautical mile', measured.distance > 0 ? totals.cons / measured.distance : null, 't/n mile'],
+        ['CO₂ emissions per nautical mile', measured.distance > 0 ? totals.dcs / measured.distance : null, 't/n mile'],
+      ]); break;
+      default: panel = reportingHtml();
+    }
+    const tabs = (annual.period ? ANNUAL_FORM_TABS : ANNUAL_FORM_TABS.slice(0, 1)).map(([key, label]) =>
+      `<button type="button" data-af-tab="${key}"${key === annual.tab ? ' class="active" aria-current="true"' : ''}>${label}</button>`).join('');
+    control('afBody').innerHTML = `
+      <div class="voyage-total"><span>Total CO₂eq Emissions</span>
+        <span class="voyage-total-value">${annual.period ? annualEmissionSummary(totals) : '0.00 m tonnes'}</span></div>
+      <div class="tabs mp-tabs" id="afTabs">${tabs}</div>
+      <div class="voyage-tab-panel">${panel}</div>`;
+    control('afTabs').onclick = event => {
+      const button = event.target.closest('[data-af-tab]');
+      if (!button || annual.saving) return;
+      annual.tab = button.dataset.afTab;
+      render();
+      $(`[data-af-tab="${annual.tab}"]`, dialog.el).focus();
+    };
+
+    if (annual.tab === 'period') {
+      control('afPeriod').onchange = event => {
+        selectPeriod(Number(event.target.value) || '');
+        showError();
+        render();
+        control('afPeriod').focus();
+      };
+      control('afPartial').onchange = event => {
+        annual.partial = event.target.checked;
+        if (!annual.partial) {
+          annual.fromDate = firstDay();
+          annual.toDate = lastDay();
+        }
+        showError();
+        render();
+        control('afPartial').focus();
+      };
+      control('afIce').onchange = event => { annual.discriminateIce = event.target.checked; };
+      [['afFrom', 'fromDate'], ['afTo', 'toDate']].forEach(([id, key]) => {
+        control(id).oninput = event => {
+          annual[key] = event.target.value;
+          $('.voyage-total-value', dialog.el).textContent = annualEmissionSummary(currentTotals());
+          showError(validRange() ? '' : 'Enter dates in the selected reporting year, with From on or before To.');
+          refreshButtons();
+        };
+      });
+    }
+    if (annual.tab === 'co2') {
+      control('vfAddEm').onclick = () => openAddEmission(null, annual.period, row => {
+        annual.manual.push({ ...row, manual: true });
+        render();
+      }, false, true);
+      dialog.el.querySelectorAll('[data-em-actions]').forEach(button => {
+        button.onclick = event => {
+          event.stopPropagation();
+          const index = Number(button.dataset.emActions);
+          const row = rows[index];
+          const remove = () => {
+            if (row.manual) annual.manual.splice(index - sourceRows.length, 1);
+            else annual.excluded.add(row.sourceKey);
+          };
+          popup(button, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', action => {
+            if (action === 'edit') {
+              openAddEmission(null, annual.period, edited => {
+                const fields = ['fuelKey', 'category', 'activity', 'sourceType', 'sourceClass', 'sourceName', 'amount', 'diff'];
+                if (fields.every(key => (edited[key] ?? '') === (row[key] ?? ''))) return;
+                if (row.manual) annual.manual[index - sourceRows.length] = { ...edited, manual: true };
+                else { remove(); annual.manual.push({ ...edited, manual: true }); }
+                render();
+              }, false, true, row);
+            } else { remove(); render(); }
+          });
+        };
+      });
+    }
+    if (annual.tab === 'distance') {
+      $('.annual-distance-fields', dialog.el).oninput = ({ target }) => {
+        if (target.validity.valid) {
+          annual.measurements[target.dataset.afMeasure] = target.value ? target.valueAsNumber : null;
+          const sums = annualMeasurements(annual.measurements, source, annual.discriminateIce);
+          dialog.el.querySelectorAll('[data-af-measure-total]').forEach(output => {
+            output.value = annualNumber(sums[output.dataset.afMeasureTotal]);
+          });
+        }
+        refreshButtons();
+      };
+    }
+    if (annual.tab === 'totals') {
+      $('.annual-totals-tabs', dialog.el).onclick = event => {
+        const button = event.target.closest('[data-af-regime]');
+        if (!button || annual.saving) return;
+        annual.regime = button.dataset.afRegime;
+        render();
+        $(`[data-af-regime="${annual.regime}"]`, dialog.el).focus();
+      };
+      $('.annual-totals', dialog.el).oninput = ({ target }) => {
+        const { afOverride: key, afValue: field } = target.dataset;
+        if (target.validity.valid) {
+          const regime = field === 'storage' || field === 'utilisation' ? 'ccs' : annual.regime;
+          const overrides = annual.overrides[regime] ??= {};
+          const group = overrides[key] ??= {};
+          if (target.value) group[field] = target.valueAsNumber;
+          else delete group[field];
+          const breakdown = annualRegimeTotals(rows, annual.regime, annual.overrides[annual.regime]);
+          const outputs = new Map(breakdown.groups.map(group => [group.key, group]));
+          outputs.set('total', breakdown.total);
+          dialog.el.querySelectorAll('[data-af-output]').forEach(output => {
+            const { afOutput, afValue } = output.dataset;
+            const captured = annual.overrides.ccs?.[afOutput];
+            output.value = annualNumber(afValue === 'ccs' ? (captured?.storage ?? 0) + (captured?.utilisation ?? 0) : outputs.get(afOutput)?.[afValue]);
+          });
+          $('.voyage-total-value', dialog.el).textContent = annualEmissionSummary(currentTotals());
+        }
+        refreshButtons();
+      };
+    }
+    refreshButtons();
+  }
+
+  auto.onclick = () => {
+    if (!validRange()) return;
+    const range = bounds();
+    const confirmation = modal('Automatic data filling confirmation', `<div class="annual-fill-message">
+      <span class="annual-fill-icon" aria-hidden="true">!</span>
+      <p>Automatic data filling includes voyages and port calls within the selected reporting dates.</p>
+      <p>This action will replace the annual draft for this period.</p>
+      <p id="afFillError" class="port-call-error" role="alert" hidden></p>
+    </div>`, `<button class="btn" id="afConfirm">Confirm</button><button class="btn" id="afCancel">Cancel</button>`,
+    { stacked: true, className: 'annual-fill-dialog' });
+    const confirm = $('#afConfirm', confirmation.el);
+    const errorMessage = $('#afFillError', confirmation.el);
+    const parent = dialog.el.firstElementChild;
+    const cancel = confirmation.close;
+    confirmation.close = () => { cancel(); parent.inert = false; auto.focus(); };
+    $('.modal-x', confirmation.el).onclick = confirmation.close;
+    $('#afCancel', confirmation.el).onclick = confirmation.close;
+    confirmation.el.addEventListener('click', event => {
+      if (event.target === confirmation.el) confirmation.close();
+    });
+    parent.inert = true;
+    confirm.focus();
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      errorMessage.hidden = true;
+      try {
+        const filled = await api.previewAnnualEmissions(imo, range);
+        if (!confirmation.el.isConnected) return;
+        annual.source = { ...filled, automaticFill: true };
+        annual.manual = [];
+        annual.excluded.clear();
+        annual.measurements = { ...filled.measurements };
+        annual.overrides = {};
+        annual.tab = 'co2';
+        confirmation.close();
+        showError();
+        render();
+      } catch (error) {
+        errorMessage.textContent = error.message || 'Automatic data filling failed.';
+        errorMessage.hidden = false;
+        confirm.disabled = false;
+      }
+    };
+  };
+  control('afClose').onclick = dialog.close;
+  save.onclick = async () => {
+    if (save.disabled) return;
+    annual.saving = true;
+    refreshButtons();
+    showError();
+    try {
+      const source = matchingSource();
+      const item = await api.saveAnnualEmissions(imo, {
+        ...bounds(), partial: annual.partial, discriminateIce: annual.discriminateIce,
+        sourceIds: source?.sourceIds || [],
+        automaticFill: source?.automaticFill ?? Boolean(source?.sourceIds?.length),
+        excludedSourceKeys: source ? [...annual.excluded] : [],
+        measurements: annual.measurements,
+        totalsOverrides: annual.overrides,
+        manualRows: annual.manual.map(row => ({
+          fuelKey: row.fuelKey, mass: row.amount, machine: row.sourceClass, category: row.category,
+          report: row.report, sourceType: row.sourceType, sourceName: row.sourceName, diff: row.diff,
+          activity: ['Voyage', 'At berth', 'Movement', 'At anchorage', 'Port call'].includes(row.activity) ? row.activity : undefined,
+        })),
+      });
+      dialog.close();
+      onSave(item);
+    } catch (error) {
+      showError(error.message || 'Unable to save annual emissions.');
+    } finally {
+      annual.saving = false;
+      refreshButtons();
+    }
+  };
+  render();
+  control('afPeriod').focus();
 }
 
 /* ===================== Company detail ===================== */
@@ -2211,6 +3709,199 @@ const MPLAN_ACTIONS = {
 };
 const mpTime = s => { try { return new Date(s).toLocaleString('tr-TR'); } catch (e) { return s; } };
 
+const MEASURING_EQUIPMENT_TABLE = {
+  label: 'Measuring equipment', singular: 'measurement equipment',
+  fields: [
+    ['name', 'Measuring equipment', 200, true], ['appliedTo', 'Applied to', 200],
+    ['technicalDescription', 'Technical description', 2000, false, true],
+  ],
+};
+const EMISSION_SOURCES_TABLE = {
+  label: 'Emission sources', singular: 'emission source', variant: 'er-sources-grid',
+  fields: [
+    ['number', 'Number', 100], ['identification', 'Identification', 200, true],
+    ['sourceClass', 'Emission Source Class', 200], ['fuelTypes', 'Potential fuel types to be used | Legal Framework', 1000, false, true],
+    ['monitoringMethod', 'Monitoring method', 200], ['equipmentDescription', 'Measuring equipment description', 1000, false, true],
+    ['uncertainty', 'Level of uncertainty +/- [%]', 100], ['technicalDescription', 'Other technical description', 2000, false, true],
+  ],
+};
+
+function monitoringTableRows(table, items, actions) {
+  if (!items.length) return `<tr><td colspan="${table.fields.length}">No records found!</td></tr>`;
+  return items.map((item, index) => `<tr>${actions
+    ? `<td class="er-equipment-row-actions"><button type="button" class="btn split" data-monitoring-row="${index}">Actions<i></i></button></td>` : ''}
+    ${table.fields.map(([key]) => `<td>${esc(item[key])}</td>`).join('')}</tr>`).join('');
+}
+
+function monitoringTableHtml(table, items, editable, fromPlan = false) {
+  const disabled = editable ? '' : ' disabled';
+  const actions = editable && fromPlan && items.length > 0;
+  return `<section class="er-equipment" aria-label="${table.label}">
+    <div class="er-equipment-table-wrap" role="region" aria-label="${table.label} table" tabindex="0">
+      <table class="er-equipment-grid ${table.variant || ''}"><thead><tr>
+        ${actions ? '<th scope="col" class="er-equipment-row-actions" aria-label="Actions"></th>' : ''}
+        ${table.fields.map(([, label]) => `<th scope="col">${label}</th>`).join('')}
+        </tr></thead><tbody>${monitoringTableRows(table, items, actions)}</tbody></table></div>
+    <div class="er-equipment-actions"><button type="button" class="btn" data-monitoring-add${disabled}>Add ${table.singular}</button>
+      ${fromPlan ? `<button type="button" class="btn" data-monitoring-import${disabled}>Load table from MP</button>` : ''}
+    </div><p class="er-equipment-status" role="status" hidden></p></section>`;
+}
+
+function openMonitoringTableForm(table, saveEntry, onSaved, item) {
+  const fields = table.fields.map(([key, label, max, required, multiline]) => {
+    const attrs = `id="monitoringField-${key}" name="${key}" maxlength="${max}"${required ? ' required' : ''}`;
+    const value = esc(item?.[key]);
+    const field = multiline ? `<textarea ${attrs} rows="3">${value}</textarea>` : `<input ${attrs} value="${value}">`;
+    return `<div><label for="monitoringField-${key}">${label}${required ? ' *' : ''}</label>${field}</div>`;
+  }).join('');
+  const title = item ? `Edit ${table.singular}` : `Add ${table.singular}`;
+  const dialog = modal(title, `<form class="er-equipment-form${table.variant ? ' er-source-form' : ''}" id="monitoringTableForm">
+      ${fields}<p class="er-equipment-status" role="alert" hidden></p></form>`,
+    '<button type="submit" form="monitoringTableForm" class="btn">Save</button><button type="button" class="btn" data-monitoring-close>Close</button>',
+    { className: 'er-equipment-dialog' });
+  const form = $('form', dialog.el);
+  const save = $('[type="submit"]', dialog.el);
+  const status = $('.er-equipment-status', form);
+  const required = $('[required]', form);
+  const setBusy = bindPendingDialog(dialog, '[data-monitoring-close]');
+  required.oninput = () => required.setCustomValidity('');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const value = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, text.trim()]));
+    if (!value[required.name]) {
+      required.setCustomValidity('Enter a value for this field.');
+      required.reportValidity();
+      return;
+    }
+    save.disabled = true;
+    setBusy(true);
+    status.hidden = true;
+    try {
+      const result = await saveEntry(value);
+      setBusy(false);
+      dialog.close();
+      onSaved(result);
+    } catch (error) {
+      status.textContent = error.message || 'Could not save the entry.';
+      status.hidden = false;
+    } finally {
+      save.disabled = false;
+      setBusy(false);
+    }
+  };
+  required.focus();
+}
+
+function bindPendingDialog(dialog, closeSelector, onClose) {
+  const close = $(closeSelector, dialog.el);
+  const exit = $('.modal-x', dialog.el);
+  const dismiss = dialog.close;
+  dialog.close = () => {
+    if (close.disabled) return;
+    dismiss();
+    onClose?.();
+  };
+  close.onclick = exit.onclick = dialog.close;
+  dialog.el.addEventListener('click', event => {
+    if (event.target !== dialog.el) return;
+    event.stopImmediatePropagation();
+    dialog.close();
+  }, true);
+  return busy => { close.disabled = exit.disabled = busy; };
+}
+
+function confirmMonitoringPlanImport(loadData, onLoaded, onClose) {
+  const dialog = modal('Load data from MP',
+    '<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>' +
+      '<p>Please note that loading table from Monitoring Plan will overwrite any data already entered in ' +
+      '<strong>Measuring equipment</strong> and <strong>Emission sources</strong>.</p>' +
+      '<p>Please confirm loading data previously recorded in the MP.</p>' +
+      '<p class="er-equipment-status" role="alert" hidden></p></div>',
+    '<button type="button" class="btn" data-mp-import-confirm>Confirm</button><button type="button" class="btn" data-mp-import-cancel>Cancel</button>',
+    { className: 'annual-fill-dialog' });
+  const confirmButton = $('[data-mp-import-confirm]', dialog.el);
+  const status = $('.er-equipment-status', dialog.el);
+  const setBusy = bindPendingDialog(dialog, '[data-mp-import-cancel]', onClose);
+  confirmButton.onclick = async () => {
+    if (confirmButton.disabled) return;
+    confirmButton.disabled = true;
+    setBusy(true);
+    status.hidden = true;
+    try {
+      const result = await loadData();
+      setBusy(false);
+      dialog.close();
+      onLoaded(result);
+    } catch (error) {
+      status.textContent = error.message || 'Could not load data from the monitoring plan.';
+      status.hidden = false;
+    } finally {
+      confirmButton.disabled = false;
+      setBusy(false);
+    }
+  };
+  confirmButton.focus();
+}
+
+function bindMonitoringTable(section, table, initialItems, actions) {
+  if (!section || !actions.add) return;
+  const add = $('[data-monitoring-add]', section);
+  const load = $('[data-monitoring-import]', section);
+  const notice = $('.er-equipment-status', section);
+  const body = $('tbody', section);
+  const header = $('thead tr', section);
+  let items = initialItems;
+  function showStatus(message, role = 'status') {
+    notice.textContent = message;
+    notice.setAttribute('role', role);
+    notice.hidden = !message;
+  }
+  function refresh(result) {
+    items = actions.apply(result);
+    const menuColumn = Boolean(actions.edit && items.length);
+    const heading = $('.er-equipment-row-actions', header);
+    if (menuColumn && !heading) header.insertAdjacentHTML('afterbegin', '<th scope="col" class="er-equipment-row-actions" aria-label="Actions"></th>');
+    if (!menuColumn) heading?.remove();
+    body.innerHTML = monitoringTableRows(table, items, menuColumn);
+  }
+  add.onclick = () => openMonitoringTableForm(table, actions.add, result => {
+    refresh(result);
+    showStatus(result.added ? 'Entry saved.' : 'This entry is already in the table.');
+    add.focus();
+  });
+  if (load && actions.load) load.onclick = () => confirmMonitoringPlanImport(actions.load, result => {
+    refresh(result);
+    showStatus('Tables loaded from the monitoring plan.');
+  }, () => load.focus());
+  if (!actions.edit) return;
+  body.onclick = event => {
+    const button = event.target.closest('[data-monitoring-row]');
+    if (!button) return;
+    event.stopPropagation();
+    const item = items[Number(button.dataset.monitoringRow)];
+    popup(button, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', async action => {
+      if (action === 'edit') {
+        openMonitoringTableForm(table, value => actions.edit(item.id, value), result => {
+          refresh(result);
+          showStatus('Entry saved.');
+        }, item);
+        return;
+      }
+      if (!window.confirm('Delete this ' + table.singular + '?')) return;
+      button.disabled = true;
+      try {
+        refresh(await actions.remove(item.id));
+        showStatus('Entry deleted.');
+        add.focus();
+      } catch (error) {
+        showStatus(error.message || 'Could not delete the entry.', 'alert');
+      } finally { button.disabled = false; }
+    });
+  };
+}
+
+
 function renderMonitoringPlans() {
   const role = state.role;
   const titleByRole = {
@@ -2289,8 +3980,20 @@ async function loadMpCard(id) {
     <details><summary style="cursor:pointer;color:var(--hdr)">Durum olayı günlüğü (${(p.events || []).length})</summary>
       <div class="tablewrap"><table class="calc" style="margin-top:6px">
         <thead><tr><th class="l">Zaman</th><th class="l">İşlem</th><th class="l">Geçiş</th><th class="l">Aktör</th><th class="l">Not</th></tr></thead>
-        <tbody>${evs}</tbody></table></div></details>`;
+        <tbody>${evs}</tbody></table></div></details>
+    ${Array.isArray(p.equipment) ? `<details><summary>Measuring equipment</summary>
+      ${monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, p.equipment, p.canEditEquipment)}</details>` : ''}
+    ${Array.isArray(p.sources) ? `<details><summary>Emission sources</summary>
+      ${monitoringTableHtml(EMISSION_SOURCES_TABLE, p.sources, p.canEditEquipment)}</details>` : ''}`;
   body.querySelectorAll('[data-mp-act]').forEach(b => b.onclick = () => mpDoAction(b.dataset.mpId, b.dataset.mpAct, b));
+  if (p.canEditEquipment) {
+    bindMonitoringTable($('[aria-label="Measuring equipment"]', body), MEASURING_EQUIPMENT_TABLE, p.equipment, {
+      add: equipment => api.addPlanEquipment(id, equipment), apply: result => result.items,
+    });
+    bindMonitoringTable($('[aria-label="Emission sources"]', body), EMISSION_SOURCES_TABLE, p.sources, {
+      add: source => api.addPlanEmissionSource(id, source), apply: result => result.items,
+    });
+  }
 }
 async function mpDoAction(id, action, btn) {
   btn.disabled = true;
@@ -2330,6 +4033,414 @@ const ER_TRIG_TR = {
   EkBilgiYanitla: 'Ek bilgi yanıtlandı', KararOncesiDuzeltmeIste: 'Karar öncesi düzeltme istendi',
   IdariKararVer: 'İdari karar verildi', KararSonrasiDuzelt: 'Karar sonrası düzeltildi',
 };
+
+const ER_DETAIL_TABS = [
+  ['particulars', 'ER particulars'], ['ship', 'Ship, Company and Verifier details'],
+  ['equipment', 'Measuring equipment'], ['sources', 'Emission sources'],
+  ['results', 'Annual monitoring results'], ['findings', 'Misstatements or Non-conformities'],
+  ['report-revision', 'Emission Report revision'], ['verification-revision', 'Verification Report revision'],
+  ['docs', 'Docs'],
+];
+const ER_DETAIL_STATUS = {
+  Taslak: 'Draft', Gonderildi: 'Submitted to Verifier', Dogrulamada: 'Under verification',
+  DuzeltmeIstendi: 'Correction requested', OlumsuzSonuclandi: 'Verification unsuccessful',
+  Dogrulandi: 'Verified', IdareyeSunuldu: 'Submitted to Authority', IdariKararVerildi: 'Authority decision issued',
+};
+const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
+const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
+  `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
+const erDetailEmpty = message => `<p class="er-detail-empty">${esc(message)}</p>`;
+const erDetailStatus = status => ER_DETAIL_STATUS[status] || status;
+
+function erDetailHistory(events) {
+  if (!events?.length) return erDetailEmpty('No events recorded.');
+  return `<div class="tablewrap er-detail-history"><table class="calc">
+    <thead><tr><th scope="col">Date</th><th scope="col">Action</th><th scope="col">Status</th>
+      <th scope="col">Revision</th><th scope="col">Organisation</th></tr></thead>
+    <tbody>${events.map(event => `<tr>
+      <td class="l">${esc(event.at ? mpTime(event.at) : '—')}</td>
+      <td class="l">${esc(ER_TRIG_TR[event.trigger] || event.trigger)}${event.rejected ? ' (rejected)' : ''}</td>
+      <td class="l">${esc(erDetailStatus(event.from))} → ${esc(erDetailStatus(event.to))}</td>
+      <td>${esc(event.revisionAfter)}</td><td class="l">${esc(event.actorOrgName || '—')}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+const ER_RESULTS_SUBTABS = [['emissions', 'Emissions'], ['figures', 'Figures'], ['factors', 'Emission Factors'], ['totals', 'Totals'], ['distance', 'Distance, time<br>and transport work'], ['efficiency', 'Energy<br>Efficiency'], ['voluntary', 'Voluntary<br>Reporting']];
+let erResultsSub = 'emissions';
+let erTotalsRegime = 'mrv';
+let erFlashNext = false;
+// "Generate ER document version" işaretlenerek yapılan gönderimler olay notunda bu işaretle saklanır (backend'de kalıcı)
+const ER_DOCV = 'ER document version generated';
+const erDateTime = iso => {
+  if (!iso) return '';
+  const d = new Date(iso), p = n => String(n).padStart(2, '0');
+  return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}<br>${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const erLoading = () => {
+  const el = document.createElement('div');
+  el.className = 'er-loading';
+  el.innerHTML = '<div class="er-loading-box" role="status"><span class="er-spin"></span>Loading…</div>';
+  document.body.appendChild(el);
+  return el;
+};
+const erFlashStatus = root => {
+  const dt = [...root.querySelectorAll('.er-detail-summary dt')].find(d => /ER status$/.test(d.textContent.trim()));
+  const box = dt && dt.parentElement;
+  if (!box) return;
+  box.classList.add('er-flash');
+  setTimeout(() => box.classList.remove('er-flash'), 2500);
+};
+const erVolGet = id => { try { return JSON.parse(localStorage.getItem('erVol:' + id) || '{}'); } catch (e) { return {}; } };
+const erVolSet = (id, v) => { try { localStorage.setItem('erVol:' + id, JSON.stringify(v)); } catch (e) { /* depolama yoksa yok say */ } };
+async function renderEmissionReportDetail(id, tab) {
+  if (!ER_DETAIL_TABS.some(([key]) => key === tab)) tab = 'particulars';
+  const view = $('#view');
+  view.innerHTML = '<section class="detail er-detail" aria-label="Emission report"><p role="status">Loading emission report…</p></section>';
+  const detail = $('.er-detail', view);
+  let report;
+  try {
+    report = await api.emissionReport(id);
+  } catch (error) {
+    if (detail.isConnected) detail.innerHTML = `<a href="#private/ereports">Emission reports</a>
+      <p role="alert">${esc(error.message || 'The emission report could not be loaded.')}</p>`;
+    return;
+  }
+  if (!detail.isConnected) return;
+
+  // Annual monitoring results → Emissions: raporun dönemindeki sefer yakıt satırları (backend değişmeden)
+  let erFuelRows = [];
+  try {
+    const vs = (await api.shipVoyages(report.imo)).voyages || [];
+    erFuelRows = vs.filter(v => +(v.departureDate || '').slice(0, 4) === +report.period)
+      .flatMap(v => (v.fuels || []).map(f => {
+        const em = calcEmissions(f.fuelKey, f.mass, f.machine);
+        return { report: 'Fuel consumption', fuelKey: f.fuelKey, source: f.machine, amount: f.mass,
+          activity: f.category === 'Within port' ? 'In Port - At berth' : 'Voyage', ef: 'Default',
+          category: f.category, ch4: em.ch4, co2: em.co2, n2o: em.n2o, co2e: em.co2e };
+      }));
+  } catch (e) { /* yalnız şirket shipVoyages görebilir; diğer roller için boş kalır */ }
+  if (!detail.isConnected) return;
+
+  const ship = SHIPS.find(item => (item._imo || item.imo) === report.imo);
+  const shipPath = `#private/myfleet/ship/${encodeURIComponent(report.imo)}/edit/annual`;
+  const role = state.role;
+  const canWrite = role === 'company' && CURRENT_ME && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  const regime = report.regime?.toUpperCase() || 'MRV';
+  const isMrv = regime === 'MRV';
+  const status = () => erDetailStatus(report.status);
+  const flagMarkup = flag(report.flag || ship?.flag);
+  const company = report.company || ship?.companyName;
+  const verifier = report.verifier || ship?._assignments?.find(assignment => assignment.regime === report.regime)?.verifierName;
+  const shipType = report.shipType || ship?.type;
+  const shipPairs = [['IMO', report.imo], ['Ship type', shipType], ['Name', report.shipName], ['Flag', flagMarkup, true]];
+  const companyPairs = [['Company', company], ['Verifier', verifier]];
+  const info = (...groups) => `<div class="er-detail-info">${groups.map(erDetailPairs).join('')}</div>`;
+  const unit = (value, suffix) => value == null ? '—' : `${num(value)} ${suffix}`;
+
+  function panel() {
+    const events = report.events || [];
+    switch (tab) {
+      case 'ship': return info(shipPairs.slice(0, 2), shipPairs.slice(2), companyPairs);
+      case 'equipment': return monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, report.equipment || [], report.canEditEquipment, true);
+      case 'sources': return monitoringTableHtml(EMISSION_SOURCES_TABLE, report.sources || [], report.canEditEquipment, true);
+      case 'results': {
+        const sub = ER_RESULTS_SUBTABS.some(([k]) => k === erResultsSub) ? erResultsSub : 'emissions';
+        const bar = `<div class="subtabs er-sub">${ER_RESULTS_SUBTABS.map(([k, l]) =>
+          `<button type="button" data-er-sub="${k}"${k === sub ? ' class="active"' : ''}>${l}</button>`).join('')}</div>`;
+        let content;
+        if (sub === 'emissions') {
+          const rows = erFuelRows.map(r => `<tr>
+            <td>${esc(r.report)}</td><td>${esc(EF_TABLE[r.fuelKey] ? EF_TABLE[r.fuelKey].label : r.fuelKey)}</td>
+            <td title="${esc(r.source)}">${esc(r.source)}</td><td>${num(r.amount)}</td><td>${esc(r.activity)}</td>
+            <td></td><td>${esc(r.ef)}</td><td>${num(r.co2e)}</td></tr>`).join('');
+          content = `<div class="er-res tablewrap"><table class="grid">
+            <thead><tr><th class="nosort">Report</th><th class="nosort">Fuel Type</th><th class="nosort">Emission source</th><th class="nosort">Amount<br>[m tonnes]</th><th class="nosort">Activity</th><th class="nosort">Differentiating<br>criteria</th><th class="nosort">Emission factors</th><th class="nosort">CO<sub>2eq</sub><br>[m tonnes]</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table></div>`;
+        } else if (sub === 'factors') {
+          const plain = v => String(+(+v).toFixed(4));
+          const byFuel = {};
+          erFuelRows.forEach(r => { byFuel[r.fuelKey] = (byFuel[r.fuelKey] || 0) + (+r.amount || 0); });
+          const gases = [['ch4', 'CH<sub>4</sub>'], ['co2', 'CO<sub>2</sub>'], ['n2o', 'N<sub>2</sub>O']];
+          const rows = Object.entries(byFuel).flatMap(([fk, amt]) => gases.map(([gk, gl]) => {
+            const ef = EF_TABLE[fk] || {};
+            return `<tr><td>${esc(ef.label || fk)}</td><td>${plain(amt)}</td><td>${gl}</td><td>Default</td><td>${ef[gk] ?? ''}</td></tr>`;
+          })).join('');
+          content = `<div class="er-res"><table class="grid compact cells">
+              <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Amount<br>[m tonnes]</th><th class="nosort">GHG</th><th class="nosort">Emission factors</th><th class="nosort">EF Value [gGHG/gFuel]</th></tr></thead>
+              <tbody>${rows || '<tr><td colspan="5" class="none">No records found!</td></tr>'}</tbody></table></div>
+            <div class="er-res"><table class="grid compact">
+              <thead><tr><th class="nosort">Reason for EF change</th><th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">GHG</th><th class="nosort">EF Value [gGHG/gFuel]</th></tr></thead>
+              <tbody><tr><td colspan="4" class="none">No records found!</td></tr></tbody></table></div>`;
+        } else if (sub === 'totals') {
+          const reg = erTotalsRegime === 'ets' ? 'ets' : 'mrv';
+          const yr = +report.period;
+          const phase = yr <= 2024 ? 0.40 : yr === 2025 ? 0.70 : 1;
+          const nonCo2 = yr >= 2026 ? 1 : 0;
+          const gas = r => {
+            if (reg === 'mrv') return { ch4: r.ch4, co2: r.co2, n2o: r.n2o, co2e: r.co2e };
+            const f = (CAT_FACTOR[r.category] ?? 1) * phase;
+            return { ch4: r.ch4 * f * nonCo2, co2: r.co2 * f, n2o: r.n2o * f * nonCo2, co2e: (r.co2 + nonCo2 * (r.ch4 * GWP.ch4 + r.n2o * GWP.n2o)) * f };
+          };
+          const sum = rows => rows.reduce((a, r) => { const v = gas(r); a.ch4 += v.ch4; a.co2 += v.co2; a.n2o += v.n2o; a.co2e += v.co2e; return a; }, { ch4: 0, co2: 0, n2o: 0, co2e: 0 });
+          const by = cat => sum(erFuelRows.filter(r => r.category === cat));
+          const line = (label, t) => `<tr><td class="k">${label}</td><td>${num(t.ch4)}</td><td>${num(t.co2)}</td><td>${num(t.n2o)}</td><td>${num(t.co2e)}</td></tr>`;
+          const port = by('Within port');
+          const fuelT = erFuelRows.reduce((s, r) => s + (+r.amount || 0), 0);
+          const mrvTotal = erFuelRows.reduce((s, r) => s + (+r.co2e || 0), 0) || +report.total || 0;
+          const whole = v => v == null || v === '' ? '' : String(Math.round(+v));
+          content = `
+            <div class="subtabs er-sub er-sub2">${[['mrv', 'MRV'], ['ets', 'ETS']].map(([k, l]) =>
+              `<button type="button" data-er-tot="${k}"${k === reg ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
+            <div class="er-res"><table class="grid compact"><colgroup><col style="width:50%"><col style="width:50%"></colgroup>
+              <thead><tr><th class="nosort k">Fuel Consumption</th><th class="nosort">m tonnes</th></tr></thead>
+              <tbody><tr><td class="k">Total</td><td>${num(fuelT)}</td></tr></tbody></table></div>
+            <div class="er-res"><table class="grid compact"><colgroup><col style="width:50%"><col span="4" style="width:12.5%"></colgroup>
+              <thead><tr><th class="nosort k">Emissions</th><th class="nosort">CH<sub>4</sub><br>[m tonnes]</th><th class="nosort">CO<sub>2</sub><br>[m tonnes]</th><th class="nosort">N<sub>2</sub>O<br>[m tonnes]</th><th class="nosort">CO<sub>2eq</sub><br>[m tonnes]</th></tr></thead>
+              <tbody>
+                ${line('Total', sum(erFuelRows))}
+                ${line('From voyages between ports under a MS jurisdiction', by('EU–EU'))}
+                ${line('From voyages which departed from ports under a MS jurisdiction', by('EU→non-EU'))}
+                ${line('From voyages to ports under a MS jurisdiction', by('non-EU→EU'))}
+                ${line('Occurred within ports under a MS jurisdiction at berth', port)}
+                ${line('Occurred within ports under a MS jurisdiction', port)}
+              </tbody></table></div>
+            <p class="er-res er-note">The figures above refer to the reporting period ${esc(report.period)} by aggregating the following Annual record(s):</p>
+            <div class="er-res"><table class="grid compact">
+              <thead><tr><th class="nosort">Reporting<br>period</th><th class="nosort">Data<br>filling</th><th class="nosort">Distance travelled<br>[n miles]</th><th class="nosort">Time at sea<br>[hours]</th><th class="nosort">CO<sub>2eq</sub> emissions<br>[m tonnes]</th><th class="nosort">Emission report<br>status</th><th class="nosort">Company</th></tr></thead>
+              <tbody><tr><td>${esc(report.period)}<br>(01/01 - 31/12)</td><td>Automatic</td><td>${whole(report.distanceNm)}</td><td>${whole(report.seaHours)}</td><td>${num(mrvTotal)}</td><td></td><td>${esc(company || '')}</td></tr></tbody></table></div>`;
+        } else if (sub === 'voluntary') {
+          const v = erVolGet(id);
+          content = `<div class="er-res er-vol">
+              <p class="er-vol-k"><span>Additional information to facilitate the understanding of the reported average operational energy efficiency indicators</span>:</p>
+              <p class="er-vol-v">${esc(v.info || '')}</p>
+              <p class="er-vol-k"><span>Average density of the cargo transported</span>:</p>
+              <p class="er-vol-v">${esc(v.density || '')}</p>
+              <button type="button" class="btn dark" data-er-vol-edit${canWrite ? '' : ' disabled'}>Edit</button>
+            </div>`;
+        } else if (sub === 'distance') {
+          content = info([['Distance travelled', unit(report.distanceNm, 'n miles')], ['Time at sea', unit(report.seaHours, 'hours')]]);
+        } else if (sub === 'efficiency') {
+          const dist = +report.distanceNm || 0;
+          const tw = +report.transportWork || 0; // cargo·mesafe (varsa)
+          const fuelT = +report.fuelConsumption || 0;
+          const co2T = erFuelRows.reduce((s, r) => s + (+r.co2 || 0), 0);
+          const co2eT = +report.total || erFuelRows.reduce((s, r) => s + (+r.co2e || 0), 0);
+          const per = (tonnes, by, factor) => by > 0 ? num(tonnes * factor / by, 2) : '—';
+          const kgND = t => per(t, dist, 1000);        // kg / n mile
+          const gTW = t => per(t, tw, 1e6);             // g / (m tonnes · n miles)
+          content = `<div class="er-res"><table class="grid compact">
+              <colgroup><col style="width:60%"><col style="width:40%"></colgroup>
+              <thead><tr><th class="nosort">Parameter</th><th class="nosort">Value</th></tr></thead><tbody>
+                <tr><td class="k">Fuel consumption per distance</td><td>${kgND(fuelT)}&nbsp; kg / n mile</td></tr>
+                <tr><td class="k">Fuel consumption per transport work (mass)</td><td>${gTW(fuelT)}&nbsp; g / m tonnes · n miles</td></tr>
+              </tbody></table></div>
+            <div class="er-res"><table class="grid compact">
+              <colgroup><col style="width:43%"><col style="width:28.5%"><col style="width:28.5%"></colgroup>
+              <thead><tr><th class="nosort">Emissions</th><th class="nosort">CO<sub>2</sub></th><th class="nosort">CO<sub>2eq</sub></th></tr></thead><tbody>
+                <tr><td class="k">Per distance</td><td>${kgND(co2T)}&nbsp; kg CO<sub>2</sub> / n mile</td><td>${kgND(co2eT)}&nbsp; kg CO<sub>2eq</sub> / n mile</td></tr>
+                <tr><td class="k">Per transport work (mass)</td><td>${gTW(co2T)}&nbsp; g CO<sub>2</sub> / m tonnes · n miles</td><td>${gTW(co2eT)}&nbsp; g CO<sub>2eq</sub> / m tonnes · n miles</td></tr>
+              </tbody></table></div>`;
+        } else {
+          content = erDetailEmpty('This section is not implemented yet.');
+        }
+        return bar + content;
+      }
+      case 'findings': return erDetailEmpty('No misstatement or non-conformity records are available.');
+      case 'report-revision': {
+        const versions = events.filter(e => !e.rejected && (e.note || '').startsWith(ER_DOCV))
+          .sort((a, b) => new Date(a.at) - new Date(b.at))
+          .map((e, i) => ({ ...e, version: i + 1, user: (e.note.split('|')[1] || '').trim() }))
+          .reverse();
+        const entity = t => ({ Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System' })[t] || t || '';
+        const rows = versions.map(v => `<tr>
+            <td class="act"><button type="button" class="actbtn split" data-er-ver="${v.version}">Actions<i></i></button></td>
+            <td>${erDateTime(v.at)}</td><td>${v.version}</td><td>${esc(erDetailStatus(v.to))}</td>
+            <td>${esc(v.user)}</td><td>${esc(entity(v.actorOrgType))}</td><td>${esc(v.actorOrgName || '')}</td><td></td></tr>`).join('');
+        const canGen = canWrite && (report.editable ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status));
+        return `<div class="er-res"><table class="grid compact">
+            <colgroup><col class="c-act"><col style="width:10%"><col style="width:8%"><col style="width:15%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col></colgroup>
+            <thead>
+              <tr><th class="nosort" rowspan="2"></th><th class="nosort" rowspan="2">Date <span class="arrow">↓</span></th><th class="nosort" rowspan="2">Version</th>
+                <th class="nosort" rowspan="2">Status</th><th class="nosort er-grp" colspan="3">Generated by</th><th class="nosort" rowspan="2">Observations</th></tr>
+              <tr><th class="nosort">User</th><th class="nosort">Entity</th><th class="nosort">Entity name</th></tr>
+            </thead>
+            <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table>
+          <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
+            <span class="right">${versions.length ? `Displaying 1 - ${versions.length} of ${versions.length}` : 'No data to display'}</span></div></div>
+          <div class="er-res"><button type="button" class="btn dark" data-er-genver${canGen ? '' : ' disabled'}>Generate ER document version</button></div>`;
+      }
+      case 'verification-revision': return erDetailHistory(events.filter(event => event.actorOrgType === 'Dogrulayici' && !event.rejected));
+      case 'docs': return erDetailEmpty('No documents available.');
+      default: return `<div class="er-detail-info er-detail-particulars">
+        ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period]])}
+        ${erDetailPairs([[`${regime} Emission report status`, status()],
+          ...(isMrv ? [['Deadline to submit ER to Commission', fmtDMY(report.commissionDeadline)]] : [])])}
+      </div>`;
+    }
+  }
+
+  function draw() {
+    const available = new Set(report.availableTriggers || []);
+    detail.innerHTML = `<div class="bar">
+      <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
+      <button type="button" class="btn" data-er-nav="ship"${role !== 'company' || !ship ? ' disabled' : ''}>Ship</button>
+      <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
+      <button type="button" class="btn dark split" data-er-menu="reports">Emission Report<i></i></button>
+      <div class="right">
+        <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
+        <button type="button" class="btn" data-er-history>Data history</button>
+        ${isMrv ? '<button type="button" class="btn" disabled>Submit to Commission</button>' : ''}
+        <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
+        <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
+        <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? (report.status === 'Taslak' && report.revision === 1)) ? '' : ' disabled'}>Delete</button>
+      </div>
+    </div>
+    <p data-er-error class="er-detail-empty" role="alert" hidden></p>
+    <div class="er-detail-info er-detail-summary">
+      ${erDetailPairs(shipPairs.slice(0, 2))}${erDetailPairs(shipPairs.slice(2))}${erDetailPairs(companyPairs)}
+      ${erDetailPairs([[`${regime} ER status`, status()], ['Reporting period', report.period]])}
+    </div>
+    <nav id="er-detail-tabs" class="tabs mp-tabs" aria-label="Emission report sections">${ER_DETAIL_TABS.map(([key, label]) =>
+      `<button type="button" data-er-tab="${key}"${key === tab ? ' class="active" aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>
+    <div class="er-detail-panel">${panel()}</div>`;
+    if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
+  }
+
+  function bindReportMonitoringTable() {
+    const section = $('.er-equipment', detail);
+    if (tab === 'equipment') {
+      bindMonitoringTable(section, MEASURING_EQUIPMENT_TABLE, report.equipment || [], {
+        add: equipment => api.addReportEquipment(id, equipment),
+        edit: (rowId, equipment) => api.updateReportEquipment(id, rowId, equipment),
+        remove: rowId => api.deleteReportEquipment(id, rowId),
+        load: () => api.loadReportDataFromPlan(id),
+        apply: result => {
+          if (result.sources) report.sources = result.sources;
+          report.equipment = result.items;
+          return report.equipment;
+        },
+      });
+    } else {
+      bindMonitoringTable(section, EMISSION_SOURCES_TABLE, report.sources || [], {
+        add: source => api.addReportEmissionSource(id, source),
+        edit: (rowId, source) => api.updateReportEmissionSource(id, rowId, source),
+        remove: rowId => api.deleteReportEmissionSource(id, rowId),
+        load: () => api.loadReportDataFromPlan(id),
+        apply: result => {
+          if (result.sources) report.equipment = result.items;
+          report.sources = result.sources || result.items;
+          return report.sources;
+        },
+      });
+    }
+  }
+
+  let busy = false;
+  async function perform(button, task, fallback) {
+    if (busy) return;
+    busy = true;
+    const error = $('[data-er-error]', detail);
+    error.hidden = true;
+    button.disabled = true;
+    try {
+      await task();
+    } catch (failure) {
+      error.textContent = failure.message || fallback;
+      error.hidden = false;
+    } finally {
+      button.disabled = false;
+      busy = false;
+    }
+  }
+
+  detail.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled) return;
+    const { erNav, erMenu, erTab, erTransition } = button.dataset;
+    if (erNav) {
+      location.hash = erNav === 'ship' ? shipPath : state.role === 'company' ? '#private/myfleet' : ROLES[state.role].home;
+    } else if (erTab) {
+      location.hash = erDetailPath(id, erTab);
+    } else if (button.dataset.erSub) {
+      erResultsSub = button.dataset.erSub;
+      if (detail.isConnected) draw();
+    } else if (button.dataset.erTot) {
+      erTotalsRegime = button.dataset.erTot;
+      if (detail.isConnected) draw();
+    } else if (button.hasAttribute('data-er-vol-edit')) {
+      const v = erVolGet(id);
+      const m = modal('Voluntary Reporting', `
+        <div style="display:flex;flex-direction:column;gap:10px;min-width:520px">
+          <label class="l">Additional information to facilitate the understanding of the reported average operational energy efficiency indicators
+            <textarea id="erVolInfo" rows="4" style="width:100%;margin-top:4px">${esc(v.info || '')}</textarea></label>
+          <label class="l">Average density of the cargo transported
+            <input id="erVolDen" style="width:100%;margin-top:4px" value="${esc(v.density || '')}"></label>
+        </div>`, '<button type="button" class="btn dark" id="erVolSave">Save</button><button type="button" class="btn" id="erVolClose">Close</button>');
+      $('#erVolClose').onclick = m.close;
+      $('#erVolSave').onclick = () => {
+        erVolSet(id, { info: $('#erVolInfo').value.trim(), density: $('#erVolDen').value.trim() });
+        m.close();
+        if (detail.isConnected) draw();
+      };
+    } else if (erMenu) {
+      event.stopPropagation();
+      const menus = {
+        mp: ['Monitoring plans', () => { location.hash = '#private/mplans'; }],
+        reports: ['Emission reports', () => { location.hash = '#private/ereports'; }],
+        download: ['Print to PDF', () => window.print()],
+      };
+      const [label, onPick] = menus[erMenu];
+      popup(button, `<div class="item" data-go="open">${label}</div>`, onPick);
+    } else if (button.hasAttribute('data-er-history')) {
+      const history = modal('Data history', erDetailHistory(report.events), '<button type="button" class="btn" data-er-close>Close</button>');
+      $('[data-er-close]', history.el).onclick = history.close;
+    } else if (button.dataset.erVer) {
+      event.stopPropagation();
+      popup(button, '<div class="item" data-go="download">Download</div><div class="item disabled">Edit</div><div class="item disabled">Delete</div>',
+        go => { if (go === 'download') window.print(); });
+    } else if (button.hasAttribute('data-er-genver')) {
+      toast('A new ER document version is generated when the report is submitted to the verifier.');
+    } else if (erTransition === 'Gonder') {
+      // THETIS: onay → yükleniyor → durum "Submitted to Verifier" (isteğe bağlı belge sürümü)
+      const m = modal('Submit to Verifier', `<div class="er-confirm">
+          <p>Emission Report status will be changed to <b>Submitted to Verifier</b>.</p>
+          <p>Company will not be able to amend the report while report is submitted to verifier.</p>
+          <p>Please indicate if a new document version should be generated and confirm the status change.</p>
+          <label class="l"><input type="checkbox" id="erGenVer"> Generate ER document version</label></div>`,
+        '<button type="button" class="btn dark" id="erSubOk">Confirm</button><button type="button" class="btn" id="erSubCancel">Cancel</button>');
+      $('#erSubCancel').onclick = m.close;
+      $('#erSubOk').onclick = () => {
+        const genVer = $('#erGenVer').checked;
+        m.close();
+        const user = (CURRENT_ME && (CURRENT_ME.fullName || CURRENT_ME.userName)) || '';
+        perform(button, async () => {
+          const overlay = erLoading();
+          try {
+            [report] = await Promise.all([
+              api.reportTransition(id, 'Gonder', genVer ? `${ER_DOCV}|${user}` : undefined),
+              new Promise(resolve => setTimeout(resolve, 700)),
+            ]);
+          } finally { overlay.remove(); }
+          if (!detail.isConnected) return;
+          if (genVer && tab !== 'report-revision') { erFlashNext = true; location.hash = erDetailPath(id, 'report-revision'); return; }
+          draw(); erFlashStatus(detail);
+        }, 'The report status could not be updated.');
+      };
+    } else if (erTransition) {
+      perform(button, async () => {
+        report = await api.reportTransition(id, erTransition);
+        if (detail.isConnected) draw();
+      }, 'The report status could not be updated.');
+    } else if (button.hasAttribute('data-er-delete') && window.confirm(`Delete the draft emission report for ${report.period}?`)) {
+      perform(button, async () => {
+        await api.deleteReport(id);
+        if (detail.isConnected) location.hash = ship ? shipPath : '#private/ereports';
+      }, 'The draft emission report could not be deleted.');
+    }
+  };
+  draw();
+  if (erFlashNext) { erFlashNext = false; erFlashStatus(detail); }
+}
 
 function renderEmissionReports() {
   const role = state.role;
@@ -2387,7 +4498,7 @@ async function loadErList() {
 function erCardSkeleton(r) {
   return `<div class="card" id="er-${esc(r.id)}" style="padding:12px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><b>${esc(r.shipName)}</b> · IMO ${esc(r.imo)} · ${esc(r.regime)} · ${esc(r.period)} · rev.${esc(r.revision)} · ${num(r.total)} t</div>
+      <div><b><a href="${erDetailPath(r.id)}">${esc(r.shipName)}</a></b> · IMO ${esc(r.imo)} · ${esc(r.regime)} · ${esc(r.period)} · rev.${esc(r.revision)} · ${num(r.total)} t</div>
       <span class="spill ${ER_STATUS_PILL[r.status] || 'gray'}">${esc(ER_STATUS_TR[r.status] || r.status)}</span>
     </div>
     <div class="er-body l" style="margin-top:8px">…</div>
@@ -2599,6 +4710,7 @@ function route() {
   if (section === 'mycompanies' && parts[2] === 'company') renderCompany(parts[3], parts[4]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'edit') renderShipEdit(parts[3], parts[5]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'monitoring-plan') renderMonitoringPlan(parts[3], parts[5], parts[6]);
+  else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
   else if (LIST_PAGES[section]) renderListPage(section);

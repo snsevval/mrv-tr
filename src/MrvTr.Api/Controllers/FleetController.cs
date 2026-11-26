@@ -25,8 +25,18 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/fleet")]
-public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+public partial class FleetController : ControllerBase
 {
+    private readonly MrvTrDbContext db;
+    private readonly UserManager<ApplicationUser> userManager;
+
+    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager)
+    {
+        this.db = db;
+        this.userManager = userManager;
+    }
+
+    private const string InPortCategory = "Within port";
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
     public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag);
@@ -211,11 +221,24 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
     }
 
     // ===================== M3: Ortak faaliyet kaydı (Sefer) + rejim hesabı =====================
-    public record FuelEntryRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII);
+    public record FuelEntryRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII, string? PortActivity = null);
     public record VoyageRequest(
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
         decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
-        string? DepartureTime = null, string? ArrivalTime = null);
+        string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null);
+
+    private static string? OptionalText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? PortMetadataError(bool isPort, string? activity, string? country)
+    {
+        if (!isPort && (activity is not null || country is not null))
+            return "Liman etkinliği ve ülke yalnız liman emisyonları için girilebilir.";
+        if (activity is not (null or "At berth" or "Movement" or "At anchorage"))
+            return "Liman etkinliği 'At berth', 'Movement' veya 'At anchorage' olmalı.";
+        if (country is not null && (country.Length != 2 || country.Any(c => c is < 'A' or > 'Z')))
+            return "Liman ülkesi iki harfli bir ülke kodu olmalı.";
+        return null;
+    }
 
     /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
     [HttpPost("ships/{imo}/voyages")]
@@ -231,28 +254,41 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
 
         if (req.Fuels is null || req.Fuels.Count == 0)
             return BadRequest(new { message = "En az bir yakıt satırı gerekli." });
+        var isPort = req.Fuels.All(f => f.Category == InPortCategory);
+        var portActivity = OptionalText(req.PortActivity);
+        var portCountry = OptionalText(req.PortCountry)?.ToUpperInvariant();
+        if (PortMetadataError(isPort, portActivity, portCountry) is { } metadataError)
+            return UnprocessableEntity(new { message = metadataError });
+
+        var fuels = new List<FuelEntry>(req.Fuels.Count);
         foreach (var f in req.Fuels)
+        {
             if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
                 return UnprocessableEntity(new { message = $"Bilinmeyen yakıt türü: {f.FuelKey}" });
-
+            var activity = OptionalText(f.PortActivity) ?? portActivity;
+            if (PortMetadataError(isPort, activity, null) is { } activityError)
+                return UnprocessableEntity(new { message = activityError });
+            fuels.Add(new FuelEntry
+            {
+                FuelKey = f.FuelKey, Mass = f.Mass,
+                Machine = string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
+                Category = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
+                RedII = f.RedII, PortActivity = activity,
+            });
+        }
+        var commonActivity = fuels[0].PortActivity;
         var voyage = new Voyage
         {
             ShipId = period.ShipId, CompanyId = org!.Id,
             DeparturePort = req.DeparturePort ?? "", ArrivalPort = req.ArrivalPort ?? "",
             DepartureDate = req.DepartureDate, ArrivalDate = req.ArrivalDate,
             DepartureTime = req.DepartureTime, ArrivalTime = req.ArrivalTime,
+            PortActivity = fuels.All(f => f.PortActivity == commonActivity) ? commonActivity : null,
+            PortCountry = portCountry,
             DistanceNm = req.DistanceNm, SeaHours = req.SeaHours,
-            FuelEntries = req.Fuels.Select(f => new FuelEntry
-            {
-                FuelKey = f.FuelKey, Mass = f.Mass,
-                Machine = string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
-                Category = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
-                RedII = f.RedII,
-            }).ToList(),
+            FuelEntries = fuels,
         };
         db.Voyages.Add(voyage);
-        await db.SaveChangesAsync();
-
         var records = await BuildCalculationRecordsAsync(voyage, req.EtsYear == 0 ? Today.Year : req.EtsYear, req.IceClass);
         await db.SaveChangesAsync();
 
@@ -264,7 +300,7 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
         });
     }
 
-    public record VoyageCsvRequest(string Csv, int EtsYear, bool IceClass);
+    public record VoyageCsvRequest(string Csv, int EtsYear, bool IceClass, bool PortOnly = false);
 
     /// <summary>
     /// Sefer emisyonlarını TOPLU yükler (THETIS "Upload file of voyage emissions"). Noktalı virgülle (;)
@@ -290,8 +326,12 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
         int Col(string n) => header.IndexOf(n);
         int iDep = Col("departureport"), iArr = Col("arrivalport"), iDd = Col("departuredate"), iAd = Col("arrivaldate"),
             iDist = Col("distancenm"), iFuel = Col("fuelkey"), iMass = Col("mass"), iCat = Col("category"), iMach = Col("machine");
+        int iDt = Col("departuretime"), iAt = Col("arrivaltime"), iActivity = Col("portactivity"), iCountry = Col("portcountry");
         if (iFuel < 0 || iMass < 0)
             return UnprocessableEntity(new { message = "Başlıkta en az 'fuelKey;mass' sütunları olmalı." });
+
+        static bool ValidTime(string? value) => value is null
+            || TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
         int year = req.EtsYear == 0 ? Today.Year : req.EtsYear;
         int created = 0;
@@ -306,25 +346,119 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
             var depDate = DateOnly.TryParse(Get(iDd), CultureInfo.InvariantCulture, out var dd) ? dd : Today;
             var arrDate = DateOnly.TryParse(Get(iAd), CultureInfo.InvariantCulture, out var ad) ? ad : depDate;
             decimal? dist = decimal.TryParse(Get(iDist), NumberStyles.Any, CultureInfo.InvariantCulture, out var dv) ? dv : null;
+            var category = Get(iCat);
+            if (req.PortOnly && category.Length > 0 && !category.Equals(InPortCategory, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"Satır {r + 1}: liman emisyonu kategorisi '{InPortCategory}' olmalı.");
+                continue;
+            }
+            category = req.PortOnly ? InPortCategory : OptionalText(category) ?? "EU–EU";
+            var portActivity = OptionalText(Get(iActivity));
+            var portCountry = OptionalText(Get(iCountry))?.ToUpperInvariant();
+            if (PortMetadataError(category == InPortCategory, portActivity, portCountry) is { } metadataError)
+            {
+                errors.Add($"Satır {r + 1}: {metadataError}");
+                continue;
+            }
+            var departureTime = OptionalText(Get(iDt));
+            var arrivalTime = OptionalText(Get(iAt));
+            if (!ValidTime(departureTime) || !ValidTime(arrivalTime))
+            {
+                errors.Add($"Satır {r + 1}: kalkış ve varış saatleri HH:mm biçiminde olmalı.");
+                continue;
+            }
 
             var voyage = new Voyage
             {
                 ShipId = period.ShipId, CompanyId = org!.Id,
                 DeparturePort = Get(iDep), ArrivalPort = Get(iArr),
-                DepartureDate = depDate, ArrivalDate = arrDate, DistanceNm = dist,
+                DepartureDate = depDate, ArrivalDate = arrDate, DepartureTime = departureTime, ArrivalTime = arrivalTime,
+                PortActivity = portActivity, PortCountry = portCountry, DistanceNm = dist,
                 FuelEntries = new List<FuelEntry> { new()
                 {
                     FuelKey = fuelKey, Mass = mass,
                     Machine = string.IsNullOrWhiteSpace(Get(iMach)) ? "Not applicable" : Get(iMach),
-                    Category = string.IsNullOrWhiteSpace(Get(iCat)) ? "EU–EU" : Get(iCat),
+                    Category = category, PortActivity = portActivity,
                 } },
             };
             db.Voyages.Add(voyage);
-            await BuildCalculationRecordsAsync(voyage, year, req.IceClass); // anlık görüntü + 3 rejim kaydı
+            var rowYear = req.PortOnly && req.EtsYear == 0 ? arrDate.Year : year;
+            await BuildCalculationRecordsAsync(voyage, rowYear, req.IceClass); // anlık görüntü + 3 rejim kaydı
             created++;
         }
         await db.SaveChangesAsync();
         return Ok(new { created, failed = errors.Count, errors });
+    }
+
+    public record DeletePortEmissionsRequest(List<Guid> Ids);
+
+    [HttpPost("ships/{imo}/port-emissions/delete")]
+    public async Task<IActionResult> DeletePortEmissions(string imo, DeletePortEmissionsRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+
+        if (req.Ids is null || req.Ids.Count == 0 || req.Ids.Contains(Guid.Empty))
+            return BadRequest(new { message = "Silinecek liman emisyonlarını seçin." });
+
+        var ids = req.Ids.Distinct().ToArray();
+        var companyId = org!.Id;
+        var today = Today;
+        var activePeriods = db.ResponsibilityPeriods.Where(rp => rp.CompanyId == companyId
+            && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today));
+        var selected = db.Voyages.Where(v => ids.Contains(v.Id) && v.CompanyId == companyId && v.Ship.Imo == imo
+            && activePeriods.Any(rp => rp.ShipId == v.ShipId)
+            && v.FuelEntries.Any() && !v.FuelEntries.Any(f => f.Category != InPortCategory));
+        if (await selected.CountAsync() != ids.Length)
+            return NotFound(new { message = "Seçilen liman emisyonlarından biri veya daha fazlası bulunamadı." });
+
+        // Rapor toplamı oluşturulduğunda sabitlenir. Kaynağı silmek raporun hesap iziyle tutarsızlık yaratır.
+        var deletable = selected.Where(v => !db.CalculationRecords.Any(c => c.VoyageId == v.Id
+            && db.EmissionReports.Any(r => r.ShipId == v.ShipId && r.Period == c.Period && r.Regime == c.Regime)));
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // Bağlı yakıt ve hesap satırları FK cascade ile aynı işlemde silinir. Girdi anlık görüntüleri korunur.
+        var deleted = await deletable.ExecuteDeleteAsync();
+        if (deleted != ids.Length)
+            return Conflict(new { message = "Seçilen kayıtlardan en az biri rapora bağlı veya değişmiş. Kayıtlar silinmedi." });
+
+        await transaction.CommitAsync();
+        return Ok(new { deleted });
+    }
+
+    public record DeleteVoyageEmissionsRequest(List<Guid> Ids);
+
+    /// <summary>Sefer emisyonlarını siler (liman emisyonları hariç; rapora bağlı kayıtlar silinmez).</summary>
+    [HttpPost("ships/{imo}/voyage-emissions/delete")]
+    public async Task<IActionResult> DeleteVoyageEmissions(string imo, DeleteVoyageEmissionsRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+
+        if (req.Ids is null || req.Ids.Count == 0 || req.Ids.Contains(Guid.Empty))
+            return BadRequest(new { message = "Silinecek sefer emisyonlarını seçin." });
+
+        var ids = req.Ids.Distinct().ToArray();
+        var companyId = org!.Id;
+        var today = Today;
+        var activePeriods = db.ResponsibilityPeriods.Where(rp => rp.CompanyId == companyId
+            && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today));
+        var selected = db.Voyages.Where(v => ids.Contains(v.Id) && v.CompanyId == companyId && v.Ship.Imo == imo
+            && activePeriods.Any(rp => rp.ShipId == v.ShipId)
+            && (!v.FuelEntries.Any() || v.FuelEntries.Any(f => f.Category != InPortCategory)));
+        if (await selected.CountAsync() != ids.Length)
+            return NotFound(new { message = "Seçilen sefer emisyonlarından biri veya daha fazlası bulunamadı." });
+
+        var deletable = selected.Where(v => !db.CalculationRecords.Any(c => c.VoyageId == v.Id
+            && db.EmissionReports.Any(r => r.ShipId == v.ShipId && r.Period == c.Period && r.Regime == c.Regime)));
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var deleted = await deletable.ExecuteDeleteAsync();
+        if (deleted != ids.Length)
+            return Conflict(new { message = "Seçilen kayıtlardan en az biri rapora bağlı veya değişmiş. Kayıtlar silinmedi." });
+
+        await transaction.CommitAsync();
+        return Ok(new { deleted });
     }
 
     /// <summary>
@@ -388,8 +522,8 @@ public class FleetController(MrvTrDbContext db, UserManager<ApplicationUser> use
         var result = voyages.Select(v => new
         {
             v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate,
-            v.DepartureTime, v.ArrivalTime, v.DistanceNm,
-            fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine }),
+            v.DepartureTime, v.ArrivalTime, v.PortActivity, v.PortCountry, v.DistanceNm,
+            fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine, portActivity = f.PortActivity ?? v.PortActivity }),
             records = records.Where(c => c.VoyageId == v.Id).Select(c => new
             {
                 regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote,

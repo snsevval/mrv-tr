@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // İnceleme için geçici Cloudflare tüneli (https://*.trycloudflare.com) üzerinden erişime izin ver
+    allowedHosts: ['.trycloudflare.com', '.devtunnels.ms'],
     proxy: {
       '/api': {
         target: 'http://localhost:5080',
