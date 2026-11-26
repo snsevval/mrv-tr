@@ -681,7 +681,7 @@ function renderListPage(pid) {
   const rows = all.slice(from, from + state.pageSize);
 
   $('#view').innerHTML = `
-  ${P.public ? '' : messageBoardHtml(pid)}
+  ${P.public ? '' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
   <section class="search${P.flatSearch ? ' flat' : ''}">
     <div class="grid">${P.filters.map(col => `<div class="col">${col.map(f => filterFieldHtml(f, S.filters[f.id])).join('')}</div>`).join('')}</div>
     <div class="actions">
@@ -981,8 +981,8 @@ function renderConfig(tab) {
   const companies = cfgCompanies();
   const band = !companies.length
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
-    : (companies.every(c => !(c.partners || 0))
-      ? '<div class="cfg-band info"><b>ℹ Info!</b> A partnership with a verifier is still not established. Please establish a partnership in the Config menu</div>' : '');
+    : (companies.every(c => !(c.partnerships || []).length)
+      ? '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>' : '');
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
     <div class="cfg-summary">
@@ -1045,7 +1045,7 @@ function renderConfig(tab) {
       <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
     <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
       <td><button class="btn split" data-cfg-co="${esc(c.id)}">Actions<i></i></button></td><td>${esc(c.number)}</td><td>${esc(c.name)}</td>
-      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc(c.partners || 0)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
+      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc((c.partnerships || []).length)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
       : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(companies.length ? 1 : 0, companies.length ? 1 : 0, !companies.length)}<span class="cfg-count">${companies.length
       ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
@@ -1054,8 +1054,9 @@ function renderConfig(tab) {
   body.onclick = e => {
     const b = e.target.closest('[data-cfg-co]'); if (!b) return; e.stopPropagation();
     const c = companies.find(x => x.id === b.dataset.cfgCo);
-    popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', go => {
+    popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div><div class="item" data-go="partners">Verifiers partnerships</div>', go => {
       if (go === 'edit') openCfgCompany(c);
+      else if (go === 'partners') openCfgCompany(c, 'partners');
       else if (confirm(`Delete company ${c.name}?`)) { cfgSave(companies.filter(x => x.id !== c.id)); renderConfig('companies'); }
     });
   };
@@ -1174,16 +1175,126 @@ function openCfgUser(onSaved, user) {
   (edit ? $('#cuName', el) : $('#cuUser', el)).focus();
 }
 
-function openCfgCompany(existing) {
+// ---- Verifiers partnerships (THETIS): şirket doğrulayıcı arar → Request partnership → doğrulayıcı kabul eder ----
+const CFG_VERIFIER_DIRECTORY = [
+  ['54125', 'VH Veritas Portugal', 'Av. da Liberdade 110', 'Lisbon', 'Portugal', 'Accredited'],
+  ['50311', 'DNV', 'Veritasveien 1', 'Høvik', 'Norway', 'Accredited'],
+  ['50422', 'Bureau Veritas Marine & Offshore', '8 Cours du Triangle', 'Paris', 'France', 'Accredited'],
+  ['50533', 'Türk Loydu Uygunluk Değerlendirme Hizmetleri A.Ş.', 'Tersaneler Cad. 26, Tuzla', 'Istanbul', 'Türkiye', 'Accredited'],
+  ['50644', 'Lloyd\'s Register EMEA', '71 Fenchurch Street', 'London', 'United Kingdom', 'Accredited'],
+  ['50755', 'RINA Services S.p.A.', 'Via Corsica 12', 'Genoa', 'Italy', 'Accredited'],
+  ['50866', 'Hellenic Verification Services', 'Akti Miaouli 85', 'Piraeus', 'Greece', 'Not accredited'],
+];
+function cfgPartnerBand() {
+  if (CURRENT_ME?.workspace !== 'Sirket') return '';
+  const any = cfgCompanies().some(c => (c.partnerships || []).length);
+  return any ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
+}
+function cfgPersist(c) {
+  const list = cfgCompanies();
+  const i = list.findIndex(x => x.id === c.id);
+  if (i >= 0) { list[i] = { ...list[i], partnerships: c.partnerships, documents: c.documents }; cfgSave(list); }
+}
+function cfgDrawPartners(el, c) {
+  const box = $('[data-cc-pane="partners"]', el);
+  const rows = c.partnerships || [];
+  box.innerHTML = `<table class="grid cfg-grid cfg-pgrid"><thead><tr><th></th><th>Number</th><th>Name</th><th>Country</th><th>Partnership</th><th>Accreditation status</th></tr></thead>
+    <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-cc-prow="${i}">Actions<i></i></button></td>
+      <td>${esc(r.number)}</td><td class="cfg-ellipsis" title="${esc(r.name)}">${esc(r.name)}</td><td>${esc(r.country)}</td>
+      <td>${esc(r.status)}</td><td>${esc(r.accreditation)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+    <div class="pager">${pagerHtml(rows.length ? 1 : 0, rows.length ? 1 : 0, !rows.length)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
+      <span class="cfg-count">${rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>
+    <div class="pagebtns"><button type="button" class="btn" id="ccAddVerifier">Add verifier</button></div>`;
+  $('#ccAddVerifier', box).onclick = () => cfgAddVerifier(el, c);
+  box.onclick = e => {
+    const b = e.target.closest('[data-cc-prow]'); if (!b) return; e.stopPropagation();
+    const r = rows[Number(b.dataset.ccProw)];
+    popup(b, '<div class="item" data-go="cancel">Cancel partnership</div>', () => {
+      if (!confirm(`Cancel the partnership with ${r.name}?`)) return;
+      c.partnerships = rows.filter(x => x !== r); cfgPersist(c); cfgDrawPartners(el, c);
+    });
+  };
+}
+async function cfgAddVerifier(el, c) {
+  let directory = CFG_VERIFIER_DIRECTORY.map(([number, name, address, city, country, accreditation]) => ({ number, name, address, city, country, accreditation }));
+  try {   // sistemdeki gerçek (yetkili) doğrulayıcı kuruluşlar da listelenir
+    const real = (await api.authorizedVerifiers()).verifiers || [];
+    real.forEach((v, i) => { if (!directory.some(d => d.name === v.name))
+      directory.push({ number: String(60000 + i), name: v.name, address: '', city: '', country: 'Türkiye', accreditation: 'Accredited', id: v.id }); });
+  } catch (e) { /* örnek liste yeterli */ }
+  const w = modal('Add verifier', `<div class="cfg-vsearch"><label for="cvQ">Verifier</label><input id="cvQ"><button type="button" class="btn" id="cvGo">Search</button></div>
+    <table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number ↑</th><th>Name</th><th>Address</th><th>City</th><th>Country</th><th>Accreditation<br>status</th></tr></thead>
+      <tbody id="cvRows"><tr><td colspan="7"></td></tr></tbody></table>
+    <div class="pager" id="cvPager"></div>
+    <p class="cfg-note" id="cvNote" hidden>Please contact verifier if not listed or not accredited to confirm its accreditation status.</p>`,
+    '<button type="button" class="btn" id="cvClose">Close</button>', { stacked: true, className: 'cfg-dialog' });
+  const wel = w.el;
+  let found = [];
+  const draw = searched => {
+    $('#cvRows', wel).innerHTML = found.length ? found.map((d, i) => `<tr><td><button type="button" class="btn split" data-cv="${i}">Actions<i></i></button></td>
+      <td>${esc(d.number)}</td><td class="cfg-ellipsis" title="${esc(d.name)}">${esc(d.name)}</td><td class="cfg-ellipsis" title="${esc(d.address)}">${esc(d.address)}</td>
+      <td>${esc(d.city)}</td><td>${esc(d.country)}</td><td>${esc(d.accreditation)}</td></tr>`).join('')
+      : `<tr><td colspan="7">${searched ? 'No records found!' : ''}</td></tr>`;
+    $('#cvPager', wel).innerHTML = `${pagerHtml(found.length ? 1 : 0, found.length ? 1 : 0, !found.length)}<span class="cfg-count">${found.length
+      ? `Displaying 1 - ${found.length} of ${found.length}` : 'No data to display'}</span>`;
+    $('#cvNote', wel).hidden = !searched;
+  };
+  const search = () => {
+    const q = $('#cvQ', wel).value.trim().toLowerCase();
+    found = q ? directory.filter(d => d.name.toLowerCase().includes(q) || d.number.includes(q)).sort((a, b) => a.number.localeCompare(b.number)) : [];
+    draw(true);
+  };
+  draw(false);
+  $('#cvGo', wel).onclick = search;
+  $('#cvQ', wel).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+  $('#cvClose', wel).onclick = w.close;
+  $('#cvRows', wel).onclick = e => {
+    const b = e.target.closest('[data-cv]'); if (!b) return; e.stopPropagation();
+    const d = found[Number(b.dataset.cv)];
+    const already = (c.partnerships || []).some(r => r.number === d.number);
+    const ok = d.accreditation === 'Accredited' && !already;
+    popup(b, `<div class="item${ok ? '' : ' disabled'}" data-go="request">Request partnership</div>`, () => {
+      if (!ok) { toast(already ? 'A partnership with this verifier already exists.' : 'Only accredited verifiers can be selected.'); return; }
+      c.partnerships = [...(c.partnerships || []), { number: d.number, name: d.name, country: d.country, accreditation: d.accreditation,
+        status: 'Requested', verifierId: d.id || null, requestedAt: new Date().toISOString() }];
+      cfgPersist(c); w.close(); cfgDrawPartners(el, c); toast(`Partnership request sent to ${d.name}`);
+    });
+  };
+  $('#cvQ', wel).focus();
+}
+function cfgDrawDocs(el, c) {
+  const box = $('[data-cc-pane="docs"]', el);
+  const docs = c.documents || [];
+  box.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
+    <tbody>${docs.length ? docs.map((d, i) => `<tr><td><button type="button" class="btn" data-cc-ddel="${i}">Delete</button></td>
+      <td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
+    <div class="pagebtns"><button type="button" class="btn" id="ccUpDoc">Upload document</button><input type="file" id="ccDocFile" hidden></div>`;
+  $('#ccUpDoc', box).onclick = () => $('#ccDocFile', box).click();
+  $('#ccDocFile', box).onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    c.documents = [...docs, { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
+    cfgPersist(c); cfgDrawDocs(el, c);
+  };
+  box.querySelectorAll('[data-cc-ddel]').forEach(b => b.onclick = () => {
+    c.documents = docs.filter((_, i) => i !== Number(b.dataset.ccDdel)); cfgPersist(c); cfgDrawDocs(el, c);
+  });
+}
+
+function openCfgCompany(existing, startTab = 'details') {
   const c = existing ? { ...existing } : { nature: '', number: '', name: '', address: '', city: '', country: '', ppb: '', logo: '',
     contact: { name: '', title: '', jobTitle: '', address: '', phone: '', email: '' } };
   const me = CURRENT_ME || {};
   const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
   const inp = (id, v, extra = '') => `<input id="${id}" value="${esc(v || '')}"${extra}>`;
   const m = modal(existing ? 'Edit Company' : 'Add a new Company', `
-    <div class="cfg-head">${field('Company name', c.name)}${field('Nature', c.nature)}${field('Registered by', me.fullName || me.userName || '')}${field('Company ID', c.id || '')}</div>
-    <div class="tabs cfg-mtabs"><button class="active" type="button">Details</button><button type="button" disabled>Verifiers partnerships</button><button type="button" disabled>Documents</button></div>
-    <form id="cfgCoForm" class="cfg-form" onsubmit="return false">
+    <div class="cfg-head">${field('Company name', c.name)}${field('Nature', c.nature)}${field('Registered by', existing
+      ? `${me.fullName || me.userName || ''}${me.email ? ` (${me.email})` : ''}` : '')}${field('Company ID', existing ? c.id : '')}</div>
+    <div class="tabs cfg-mtabs"><button class="active" type="button" data-cc-tab="details">Details</button>
+      <button type="button" data-cc-tab="partners"${existing ? '' : ' disabled'}>Verifiers partnerships</button>
+      <button type="button" data-cc-tab="docs"${existing ? '' : ' disabled'}>Documents</button></div>
+    <div data-cc-pane="partners" hidden></div>
+    <div data-cc-pane="docs" hidden></div>
+    <form id="cfgCoForm" class="cfg-form" data-cc-pane="details" onsubmit="return false">
       ${row('ccNature', 'Nature', true, `<select id="ccNature"><option value=""></option>${CFG_NATURES.map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
       <div id="ccSearchRow" hidden>${row('ccSearch', 'Search company', true, `<input id="ccSearch" list="ccDir" placeholder="Type to search…" autocomplete="off">
         <datalist id="ccDir">${CFG_DIRECTORY.map(d => `<option value="${esc(d[1])}">`).join('')}</datalist>`)}</div>
@@ -1222,6 +1333,16 @@ function openCfgCompany(existing) {
   $('#ccBrowse', el).onclick = () => $('#ccLogoFile', el).click();
   $('#ccLogoFile', el).onchange = e => { $('#ccLogo', el).value = e.target.files[0]?.name || ''; };
   $('#ccClose', el).onclick = m.close;
+  // Sekmeler: Details (Save/Close) · Verifiers partnerships · Documents (yalnız Close)
+  const showTab = t => {
+    el.querySelectorAll('[data-cc-tab]').forEach(b => b.classList.toggle('active', b.dataset.ccTab === t));
+    el.querySelectorAll('[data-cc-pane]').forEach(x => { x.hidden = x.dataset.ccPane !== t; });
+    $('#ccSave', el).hidden = t !== 'details';
+    if (t === 'partners') cfgDrawPartners(el, c);
+    if (t === 'docs') cfgDrawDocs(el, c);
+  };
+  el.querySelectorAll('[data-cc-tab]').forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.ccTab); });
+  if (existing) showTab(startTab);
   $('#ccSave', el).onclick = () => {
     const v = id => ($('#' + id, el).value || '').trim();
     const nature = v('ccNature'), pre = CFG_PREFILL.includes(nature);

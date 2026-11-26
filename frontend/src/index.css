@@ -1576,3 +1576,11 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .cfg-ngrid tr.sel td { background: #b9d3dc; }
 .cfg-ngrid { min-width: 0 !important; max-width: 100%; }
 .cfg-ngrid td:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Config > Verifiers partnerships / Add verifier (THETIS) */
+.cfg-pgrid, .cfg-vgrid { table-layout: fixed; min-width: 0 !important; }
+.cfg-vsearch { display: grid; grid-template-columns: 110px 190px auto; gap: 12px; align-items: center; margin-bottom: 14px; font-size: 14px; color: #6b7c8a; }
+.cfg-vsearch input { height: 34px; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 3px; background: #fff; font: inherit; }
+.cfg-vsearch .btn { justify-self: start; }
+.cfg-vgrid th:first-child, .cfg-vgrid td:first-child { width: 140px; }
+.cfg-note { margin: 12px 0 0; font-size: 13px; color: #44525e; }
