@@ -1498,3 +1498,30 @@
 .add-ship-search { display: flex; gap: 6px; }
 .add-ship-search input { flex: 1; }
 tr.annual-foreign td { color: #8a99a6; font-style: italic; }
+
+/* Config (THETIS C03 Config Company) */
+.cfg-band { margin: 10px 0 0; padding: 8px 12px; font-size: 13px; border-radius: 3px; }
+.cfg-band.warn { background: #fcf6e3; color: #8a7a55; }
+.cfg-band.warn b { color: #8a6d3b; }
+.cfg-band.info { background: #eef4f8; color: #4a6b85; }
+.cfg .summary { margin-top: 12px; }
+.cfg-filter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 24px; padding: 14px 18px; background: #eef2f5; margin-top: 12px; }
+.cfg-filter label { display: grid; grid-template-columns: 110px 1fr; align-items: center; font-size: 13px; color: #6b7c8a; }
+.cfg-filter-btns { grid-column: 1 / -1; display: flex; gap: 8px; padding-top: 4px; }
+.cfg-grid { margin-top: 12px; width: 100%; }
+.cfg-count { margin-left: auto; font-size: 13px; color: #6b7c8a; }
+.cfg-dialog { width: min(900px, calc(100vw - 32px)); }
+.cfg-head { display: grid; grid-template-columns: 150px 1fr 120px 1fr; gap: 6px 10px; font-size: 13px; margin-bottom: 12px; }
+.cfg-mtabs button[disabled] { opacity: .55; cursor: default; }
+.cfg-form { margin-top: 12px; }
+.cfg-row { display: grid; grid-template-columns: 220px 1fr; align-items: start; gap: 10px; margin-bottom: 8px; font-size: 13px; color: #6b7c8a; }
+.cfg-row label { padding-top: 6px; }
+.cfg-row input, .cfg-row select, .cfg-row textarea { width: 100%; box-sizing: border-box; }
+.cfg-logo { display: flex; gap: 0; }
+.cfg-logo input { flex: 1; }
+.cfg-form .er-create-error { margin: 8px 0 0; }
+@media (max-width: 640px) {
+  .cfg-filter { grid-template-columns: 1fr; }
+  .cfg-row { grid-template-columns: 1fr; gap: 2px; }
+  .cfg-head { grid-template-columns: 1fr 1fr; }
+}

@@ -952,6 +952,169 @@ async function renderShipTab(imo, tab) {
   return renderVoyageEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
 }
 
+/* ===================== Config (THETIS C03 Config Company): Users + Companies ===================== */
+const CFG_NATURES = ['Charter', 'ISM Company', 'Manager', 'Other', 'Shipowner'];
+const CFG_PREFILL = ['ISM Company', 'Shipowner'];   // THETIS ana veritabanından ön-doldurma yalnız bunlarda
+const CFG_COUNTRIES = ['Türkiye', 'Malta', 'Portugal', 'Greece', 'Cyprus', 'Germany', 'Netherlands', 'Italy', 'Spain', 'France',
+  'Belgium', 'Denmark', 'Norway', 'United Kingdom', 'Liberia', 'Marshall Islands', 'Panama', 'Singapore', 'Hong Kong', 'Bahamas'];
+// THETIS main database örneği (Search company) — seçilince alanlar ön-doldurulur, sonra düzenlenebilir
+const CFG_DIRECTORY = [
+  ['5428562', 'Mike Wood Shipping', 'Rua Augusta 100', 'Lisbon', 'Portugal'],
+  ['4068111', 'Arkas Denizcilik ve Nakliyat A.S.', 'Burgaz Caddesi 3, Tuzla', 'Istanbul', 'Türkiye'],
+  ['1000101', '1st International Seafood', 'Harbour Road 1', 'Piraeus', 'Greece'],
+  ['1000102', '3M Overseas', 'Strand Street 12', 'Valletta', 'Malta'],
+  ['1000103', '4 Seasons Shipping Pte Ltd', 'Marina Boulevard 8', 'Singapore', 'Singapore'],
+  ['1000104', '7 Seas Ship Management Pte Ltd', 'Raffles Place 1', 'Singapore', 'Singapore'],
+  ['1000105', '7Seas Maritime Co SA', 'Akti Miaouli 45', 'Piraeus', 'Greece'],
+  ['1000106', 'A&J Sea Trading Co Ltd', 'Arch. Makarios Ave 22', 'Limassol', 'Cyprus'],
+  ['1000107', 'A M Seafoods Ltd', 'Dock Street 4', 'Valletta', 'Malta'],
+  ['1000108', 'A-P Seaways Shipping', 'Esplanaden 50', 'Copenhagen', 'Denmark'],
+];
+const cfgKey = () => 'cfgCompanies:' + (CURRENT_ME?.organizationId || 'demo');
+function cfgCompanies() { try { return JSON.parse(localStorage.getItem(cfgKey()) || '[]'); } catch (e) { return []; } }
+function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(list)); } catch (e) { /* depolama yok */ } }
+
+function renderConfig(tab) {
+  tab = tab || state.cfgTab || 'users';
+  state.cfgTab = tab;
+  const me = CURRENT_ME || {};
+  const companies = cfgCompanies();
+  const band = !companies.length
+    ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
+    : (companies.every(c => !(c.partners || 0))
+      ? '<div class="cfg-band info"><b>ℹ Info!</b> A partnership with a verifier is still not established. Please establish a partnership in the Config menu</div>' : '');
+  $('#view').innerHTML = `${messageBoardHtml('config')}${band}
+  <section class="detail cfg">
+    <div class="summary">
+      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', companies[0]?.city || '')}
+      ${field('Entity', 'Company')}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', companies[0]?.country || '')}
+    </div>
+    <div class="tabs">${[['users', 'Users'], ['companies', 'Companies']].map(([k, l]) =>
+      `<button data-cfg-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
+    <div id="cfgBody"></div>
+  </section>`;
+  bindMessageBoard('config');
+  $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
+  const body = $('#cfgBody');
+  if (tab === 'users') {
+    const users = [{ userName: me.userName || '', name: me.fullName || me.userName || '', email: me.email || `${me.userName || 'user'}@mrv.local`,
+      last: fmtDMY(new Date().toISOString()), expiry: '', status: 'Active' }];
+    const draw = rows => {
+      $('#cfgUserRows', body).innerHTML = rows.length ? rows.map((u, i) => `<tr><td><button class="btn split" data-cfg-user="${i}">Actions<i></i></button></td>
+        <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.last)}</td><td>${esc(u.expiry)}</td><td>${esc(u.status)}</td></tr>`).join('')
+        : '<tr><td colspan="7">No records found!</td></tr>';
+      $('#cfgUserCount', body).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
+    };
+    body.innerHTML = `<form class="cfg-filter" id="cfgUserFilter">
+        <label>Name<input name="name"></label><label>Username<input name="userName"></label>
+        <label>Status<select name="status"><option>Active</option><option>Inactive</option><option value="">All</option></select></label>
+        <div class="cfg-filter-btns"><button class="btn" type="submit">Search</button><button class="btn" type="reset">Reset</button></div></form>
+      <table class="grid cfg-grid"><thead><tr><th></th><th>Username</th><th>Name ↑</th><th>Email</th><th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
+        <tbody id="cfgUserRows"></tbody></table>
+      <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="cfg-count" id="cfgUserCount"></span></div>
+      <div class="pagebtns"><button class="btn" id="cfgAddUser">Add User</button></div>`;
+    const f = $('#cfgUserFilter', body);
+    const apply = () => {
+      const q = Object.fromEntries(new FormData(f));
+      draw(users.filter(u => (!q.name || u.name.toLowerCase().includes(q.name.toLowerCase())) &&
+        (!q.userName || u.userName.toLowerCase().includes(q.userName.toLowerCase())) && (!q.status || u.status === q.status)));
+    };
+    f.onsubmit = e => { e.preventDefault(); apply(); };
+    f.onreset = () => setTimeout(apply);
+    apply();
+    body.onclick = e => {
+      const b = e.target.closest('[data-cfg-user]'); if (!b) return; e.stopPropagation();
+      popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="pw">Change password</div>', (go, it) => toast(it.textContent));
+    };
+    $('#cfgAddUser', body).onclick = () => toast('Add User');
+    return;
+  }
+  body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Nature</th><th>Country</th>
+      <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
+    <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
+      <td><button class="btn split" data-cfg-co="${esc(c.id)}">Actions<i></i></button></td><td>${esc(c.number)}</td><td>${esc(c.name)}</td>
+      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc(c.partners || 0)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
+      : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
+    <div class="pager">${pagerHtml(companies.length ? 1 : 0, companies.length ? 1 : 0, !companies.length)}<span class="cfg-count">${companies.length
+      ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
+    <div class="pagebtns"><button class="btn" id="cfgAddCo">Add Company</button></div>`;
+  $('#cfgAddCo', body).onclick = () => openCfgCompany();
+  body.onclick = e => {
+    const b = e.target.closest('[data-cfg-co]'); if (!b) return; e.stopPropagation();
+    const c = companies.find(x => x.id === b.dataset.cfgCo);
+    popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', go => {
+      if (go === 'edit') openCfgCompany(c);
+      else if (confirm(`Delete company ${c.name}?`)) { cfgSave(companies.filter(x => x.id !== c.id)); renderConfig('companies'); }
+    });
+  };
+}
+
+function openCfgCompany(existing) {
+  const c = existing ? { ...existing } : { nature: '', number: '', name: '', address: '', city: '', country: '', ppb: '', logo: '',
+    contact: { name: '', title: '', jobTitle: '', address: '', phone: '', email: '' } };
+  const me = CURRENT_ME || {};
+  const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
+  const inp = (id, v, extra = '') => `<input id="${id}" value="${esc(v || '')}"${extra}>`;
+  const m = modal(existing ? 'Edit Company' : 'Add a new Company', `
+    <div class="cfg-head">${field('Company name', c.name)}${field('Nature', c.nature)}${field('Registered by', me.fullName || me.userName || '')}${field('Company ID', c.id || '')}</div>
+    <div class="tabs cfg-mtabs"><button class="active" type="button">Details</button><button type="button" disabled>Verifiers partnerships</button><button type="button" disabled>Documents</button></div>
+    <form id="cfgCoForm" class="cfg-form" onsubmit="return false">
+      ${row('ccNature', 'Nature', true, `<select id="ccNature"><option value=""></option>${CFG_NATURES.map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
+      <div id="ccSearchRow" hidden>${row('ccSearch', 'Search company', true, `<input id="ccSearch" list="ccDir" placeholder="Type to search…" autocomplete="off">
+        <datalist id="ccDir">${CFG_DIRECTORY.map(d => `<option value="${esc(d[1])}">`).join('')}</datalist>`)}</div>
+      <div id="ccNumberRow"></div>
+      ${row('ccName', 'Name', true, inp('ccName', c.name))}
+      ${row('ccAddress', 'Address', true, `<textarea id="ccAddress" rows="3">${esc(c.address)}</textarea>`)}
+      ${row('ccCity', 'City', true, inp('ccCity', c.city))}
+      ${row('ccCountry', 'Country', true, `<select id="ccCountry"><option value=""></option>${CFG_COUNTRIES.map(n => `<option${n === c.country ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
+      ${row('ccPpb', 'Principal place of business', true, inp('ccPpb', c.ppb))}
+      ${row('ccLogo', 'Logo', false, `<div class="cfg-logo"><input id="ccLogo" placeholder="Upload company logo" value="${esc(c.logo)}" readonly>
+        <button type="button" class="btn dark" id="ccBrowse">Browse</button><input type="file" id="ccLogoFile" accept="image/*" hidden></div>`)}
+      <div class="section-title">Contact Person</div>
+      ${row('ccCName', 'Name', false, inp('ccCName', c.contact.name))}
+      ${row('ccCTitle', 'Title', false, inp('ccCTitle', c.contact.title))}
+      ${row('ccCJob', 'Job Title', false, inp('ccCJob', c.contact.jobTitle))}
+      ${row('ccCAddr', 'Address', false, inp('ccCAddr', c.contact.address))}
+      ${row('ccCPhone', 'Telephone', true, inp('ccCPhone', c.contact.phone))}
+      ${row('ccCEmail', 'Email', true, inp('ccCEmail', c.contact.email, ' type="email"'))}
+      <p class="er-create-error" id="ccErr" role="alert" hidden></p>
+    </form>`, '<button type="button" class="btn" id="ccSave">Save</button><button type="button" class="btn" id="ccClose">Close</button>',
+    { className: 'cfg-dialog' });
+  const el = m.el;
+  // Nature: ISM Company / Shipowner → "Search company" alanı + Number zorunlu; diğerleri → arama gizli, Number isteğe bağlı
+  const syncNature = () => {
+    const n = $('#ccNature', el).value, pre = CFG_PREFILL.includes(n);
+    $('#ccSearchRow', el).hidden = !pre;
+    const num = $('#ccNumber', el)?.value ?? c.number;
+    $('#ccNumberRow', el).innerHTML = row('ccNumber', 'Number', pre, inp('ccNumber', num));
+  };
+  $('#ccNature', el).onchange = syncNature; syncNature();
+  $('#ccSearch', el).oninput = e => {
+    const d = CFG_DIRECTORY.find(x => x[1] === e.target.value); if (!d) return;
+    $('#ccNumber', el).value = d[0]; $('#ccName', el).value = d[1]; $('#ccAddress', el).value = d[2];
+    $('#ccCity', el).value = d[3]; $('#ccCountry', el).value = d[4]; $('#ccPpb', el).value = d[3];
+  };
+  $('#ccBrowse', el).onclick = () => $('#ccLogoFile', el).click();
+  $('#ccLogoFile', el).onchange = e => { $('#ccLogo', el).value = e.target.files[0]?.name || ''; };
+  $('#ccClose', el).onclick = m.close;
+  $('#ccSave', el).onclick = () => {
+    const v = id => ($('#' + id, el).value || '').trim();
+    const nature = v('ccNature'), pre = CFG_PREFILL.includes(nature);
+    const need = [['ccNature', 'Nature'], ...(pre ? [['ccNumber', 'Number']] : []), ['ccName', 'Name'], ['ccAddress', 'Address'], ['ccCity', 'City'],
+      ['ccCountry', 'Country'], ['ccPpb', 'Principal place of business'], ['ccCPhone', 'Telephone'], ['ccCEmail', 'Email']];
+    const miss = need.filter(([id]) => !v(id)).map(([, l]) => l);
+    const err = $('#ccErr', el);
+    if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
+    const list = cfgCompanies();
+    const rec = { ...c, id: c.id || String(Date.now()), nature, number: v('ccNumber'), name: v('ccName'), address: v('ccAddress'),
+      city: v('ccCity'), country: v('ccCountry'), ppb: v('ccPpb'), logo: v('ccLogo'),
+      contact: { name: v('ccCName'), title: v('ccCTitle'), jobTitle: v('ccCJob'), address: v('ccCAddr'), phone: v('ccCPhone'), email: v('ccCEmail') } };
+    const i = list.findIndex(x => x.id === rec.id);
+    if (i >= 0) list[i] = rec; else list.push(rec);
+    cfgSave(list); m.close(); toast('Company saved'); renderConfig('companies');
+  };
+}
+
 /* Ship > Verifier (THETIS): MRV/ETS kapsamı için doğrulayıcı seçimi — atama buradan yapılır */
 async function renderShipVerifier(imo, box, s) {
   const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu' && s._imo;
@@ -4816,7 +4979,7 @@ function renderQuality() {
 
 /* ===================== Router ===================== */
 // Verification = doğrulayıcının GERÇEK rapor iş listesi (prototip sahte listesi yerine)
-const ROLE_RENDER = { verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
