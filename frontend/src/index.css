@@ -1563,3 +1563,16 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .cfg-unotif { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
 .cfg-ellipsis { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .cfg-urow { grid-template-columns: 1fr; gap: 2px; } .cfg-uhead { grid-template-columns: 1fr 1fr; } }
+
+/* Config > Edit User > Email Notifications (THETIS) */
+.cfg-nfilter { display: grid; grid-template-columns: 140px minmax(0, 470px) auto; gap: 14px; align-items: center; margin-bottom: 12px; font-size: 14px; color: #6b7c8a; }
+.cfg-nfilter input { height: 34px; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 3px; background: #fff; font: inherit; }
+.cfg-nfilter .btn { justify-self: start; }
+.cfg-ngrid { width: 100%; table-layout: fixed; }
+.cfg-ngrid th:first-child, .cfg-ngrid td:first-child { width: 64px; text-align: center; }
+.cfg-ngrid th:nth-child(2), .cfg-ngrid td:nth-child(2) { width: 190px; border-right: 1px solid #d5dee4; }
+.cfg-ngrid td { padding-top: 14px; padding-bottom: 14px; }
+.cfg-ngrid td.cfg-ellipsis { max-width: none; }
+.cfg-ngrid tr.sel td { background: #b9d3dc; }
+.cfg-ngrid { min-width: 0 !important; max-width: 100%; }
+.cfg-ngrid td:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

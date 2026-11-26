@@ -11,7 +11,11 @@ namespace MrvTr.Api.Controllers;
 
 public record AddUserRequest(
     string UserName, string FullName, string Password, string Email, string Telephone,
-    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate);
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications = null);
+
+public record UpdateUserRequest(
+    string FullName, string? Password, string Email, string Telephone,
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications);
 
 /// <summary>
 /// Config > Users (THETIS): kendi kaydolmuş (kurum yöneticisi) kullanıcı, kurumu adına çalışacak
@@ -25,6 +29,8 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     public const string ClaimPrefix = "mrv:";
     public const string LastLoginClaim = ClaimPrefix + "lastLogin";
     public const string ExpiryClaim = ClaimPrefix + "expiry";
+    public const string NotificationsClaim = ClaimPrefix + "notifications";
+    public const string CreatedAtClaim = ClaimPrefix + "createdAt";
 
     [HttpGet("users")]
     public async Task<IActionResult> Users()
@@ -50,6 +56,11 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
                     lastLogin = Claim(u.Id, LastLoginClaim), expiryDate = expiry,
                     status = expiry is not null && string.CompareOrdinal(expiry, today) < 0 ? "Inactive" : "Active",
                     created = Claim(u.Id, ClaimPrefix + "createdBy") is not null,
+                    createdAt = Claim(u.Id, CreatedAtClaim), telephone = u.PhoneNumber,
+                    address = Claim(u.Id, ClaimPrefix + "address"), city = Claim(u.Id, ClaimPrefix + "city"),
+                    country = Claim(u.Id, ClaimPrefix + "country"), website = Claim(u.Id, ClaimPrefix + "website"),
+                    notifications = (Claim(u.Id, NotificationsClaim) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse),
+                    editable = u.Id == me.Id || (me.Role == OrgRole.KurumYoneticisi && Claim(me.Id, ClaimPrefix + "createdBy") is null),
                 };
             }),
         });
@@ -89,7 +100,51 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         };
         if (!string.IsNullOrWhiteSpace(req.Website)) claims.Add(new(ClaimPrefix + "website", req.Website.Trim()));
         if (req.ExpiryDate is { } expiry) claims.Add(new(ExpiryClaim, expiry.ToString("yyyy-MM-dd")));
+        claims.Add(new(CreatedAtClaim, DateTime.UtcNow.ToString("o")));
+        if (req.Notifications is { Length: > 0 } n) claims.Add(new(NotificationsClaim, string.Join(',', n)));
         await userManager.AddClaimsAsync(user, claims);
         return Created($"/api/config/users/{user.Id}", new { user.Id, userName = user.UserName });
+    }
+
+    // Edit User (THETIS): kurum yöneticisi kurumundaki herkesi, "created user" yalnız kendini düzenler
+    [HttpPut("users/{id}")]
+    public async Task<IActionResult> UpdateUser(string id, UpdateUserRequest req)
+    {
+        var me = await userManager.GetUserAsync(User);
+        if (me is null) return Unauthorized();
+        var user = await userManager.FindByIdAsync(id);
+        if (user is null || user.OrganizationId != me.OrganizationId) return NotFound();
+        var myClaims = await userManager.GetClaimsAsync(me);
+        bool admin = me.Role == OrgRole.KurumYoneticisi && !myClaims.Any(c => c.Type == ClaimPrefix + "createdBy");
+        if (user.Id != me.Id && !admin) return StatusCode(403, new { message = "You can only edit your own record." });
+
+        var missing = new[] { (req.FullName, "Name"), (req.Email, "Email"), (req.Telephone, "Telephone"),
+            (req.Address, "Address"), (req.City, "City"), (req.Country, "Country") }
+            .Where(x => string.IsNullOrWhiteSpace(x.Item1)).Select(x => x.Item2).ToList();
+        if (missing.Count > 0) return BadRequest(new { message = "Please fill in the mandatory fields: " + string.Join(", ", missing) });
+
+        user.FullName = req.FullName.Trim(); user.Email = req.Email.Trim(); user.PhoneNumber = req.Telephone.Trim();
+        var update = await userManager.UpdateAsync(user);
+        if (!update.Succeeded) return BadRequest(new { message = string.Join(" ", update.Errors.Select(e => e.Description)) });
+        if (!string.IsNullOrEmpty(req.Password))
+        {
+            var token = await userManager.GeneratePasswordResetTokenAsync(user);
+            var reset = await userManager.ResetPasswordAsync(user, token, req.Password);
+            if (!reset.Succeeded) return BadRequest(new { message = string.Join(" ", reset.Errors.Select(e => e.Description)) });
+        }
+
+        var existing = await userManager.GetClaimsAsync(user);
+        bool selfRegistered = !existing.Any(c => c.Type == ClaimPrefix + "createdBy");
+        async Task Set(string type, string? value)
+        {
+            var old = existing.FirstOrDefault(c => c.Type == type);
+            if (old is not null) await userManager.RemoveClaimAsync(user, old);
+            if (!string.IsNullOrWhiteSpace(value)) await userManager.AddClaimAsync(user, new Claim(type, value.Trim()));
+        }
+        await Set(ClaimPrefix + "address", req.Address); await Set(ClaimPrefix + "city", req.City);
+        await Set(ClaimPrefix + "country", req.Country); await Set(ClaimPrefix + "website", req.Website);
+        if (!selfRegistered) await Set(ExpiryClaim, req.ExpiryDate?.ToString("yyyy-MM-dd"));
+        await Set(NotificationsClaim, req.Notifications is { Length: > 0 } n ? string.Join(',', n) : null);
+        return Ok(new { user.Id, saved = true });
     }
 }

@@ -52,6 +52,14 @@ export interface ConfigUser {
   expiryDate?: string
   status: string
   created: boolean
+  createdAt?: string
+  telephone?: string
+  address?: string
+  city?: string
+  country?: string
+  website?: string
+  notifications?: number[]
+  editable?: boolean
 }
 
 export interface ShipLookup {
@@ -389,8 +397,11 @@ export const api = {
   async configUsers(): Promise<{ canManage: boolean; users: ConfigUser[] }> {
     return ok<{ canManage: boolean; users: ConfigUser[] }>(await fetch('/api/config/users', opts))
   },
-  async addConfigUser(user: Record<string, string | undefined>): Promise<void> {
+  async addConfigUser(user: Record<string, unknown>): Promise<void> {
     await ok(await fetch('/api/config/users', jsonPost(user)))
+  },
+  async updateConfigUser(id: string, user: Record<string, unknown>): Promise<void> {
+    await ok(await fetch(`/api/config/users/${encodeURIComponent(id)}`, { ...jsonPost(user), method: 'PUT' }))
   },
   async lookupShip(imo: string): Promise<ShipLookup> {
     return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
