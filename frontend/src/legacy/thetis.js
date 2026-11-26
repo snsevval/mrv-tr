@@ -795,11 +795,8 @@ function openShipActions(btn, s) {
   const crud = p => [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']];
   const asg = s._assignments || [];
   // Gerçek MRV-TR filo işlemleri (yalnız gerçek gemi satırında; backend bağlı)
-  const real = s._imo ? `
-    <div class="item" data-go="mrv-assign">Doğrulayıcı ata</div>
-    ${asg.length ? `<div class="item">Atamayı bitir <span>›</span>${sub(asg.map(a => [`mrv-unassign:${a.regime}`, `${esc(a.verifierName)} (${a.regime})`]))}</div>` : ''}
-    <div class="item" data-go="mrv-release">Sorumluluğu bırak</div>
-    <div class="sep"></div>` : '';
+  // (Doğrulayıcı ata / Atamayı bitir / Sorumluluğu bırak menüden kaldırıldı — kullanıcı isteği)
+  const real = '';
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
     <div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>
