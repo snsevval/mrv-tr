@@ -3295,7 +3295,7 @@ const NAV_LABEL = {
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
-               nav: ['myfleet', 'mycompanies', 'mplans', 'ereports', 'config', 'support', 'verifier', 'calculator', 'quality'], home: '#private/mycompanies' },
+               nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
                nav: ['verification', 'mplans', 'ereports', 'support'], home: '#private/verification' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
