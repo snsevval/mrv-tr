@@ -4309,6 +4309,25 @@ async function renderEmissionReportDetail(id, tab) {
     if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
   }
 
+  // Sunucuda MP yoksa (422) gemi sayfasındaki Monitoring Plan tablolarından doldur
+  async function loadFromPlan() {
+    try { return await api.loadReportDataFromPlan(id); }
+    catch (error) {
+      const s = SHIPS.find(x => String(x.imo) === String(report.imo));
+      if (error.status !== 422 || !s) throw error;
+      const mp = monitoringPlan(s);
+      let eq = null, src = null;
+      for (const e of mp.equipment || [])
+        eq = await api.addReportEquipment(id, { name: e.name || '', appliedTo: e.appliedTo || '', technicalDescription: e.description || '' });
+      for (const x of mp.sources || [])
+        src = await api.addReportEmissionSource(id, { number: String(x.no ?? ''), identification: x.ident || '', sourceClass: x.cls || '',
+          fuelTypes: x.fuels || '', monitoringMethod: x.method || '', equipmentDescription: x.equip || '', uncertainty: String(x.unc ?? ''),
+          technicalDescription: x.other || '' });
+      if (!eq && !src) throw error;
+      return { items: eq?.items ?? report.equipment ?? [], sources: src?.items ?? report.sources ?? [] };
+    }
+  }
+
   function bindReportMonitoringTable() {
     const section = $('.er-equipment', detail);
     if (tab === 'equipment') {
@@ -4316,7 +4335,7 @@ async function renderEmissionReportDetail(id, tab) {
         add: equipment => api.addReportEquipment(id, equipment),
         edit: (rowId, equipment) => api.updateReportEquipment(id, rowId, equipment),
         remove: rowId => api.deleteReportEquipment(id, rowId),
-        load: () => api.loadReportDataFromPlan(id),
+        load: loadFromPlan,
         apply: result => {
           if (result.sources) report.sources = result.sources;
           report.equipment = result.items;
@@ -4328,7 +4347,7 @@ async function renderEmissionReportDetail(id, tab) {
         add: source => api.addReportEmissionSource(id, source),
         edit: (rowId, source) => api.updateReportEmissionSource(id, rowId, source),
         remove: rowId => api.deleteReportEmissionSource(id, rowId),
-        load: () => api.loadReportDataFromPlan(id),
+        load: loadFromPlan,
         apply: result => {
           if (result.sources) report.equipment = result.items;
           report.sources = result.sources || result.items;
