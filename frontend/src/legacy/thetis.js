@@ -2988,15 +2988,15 @@ function renderMonitoringPlan(shipId, mpId, tab) {
   bindMessageBoard('mp');
   const view = $('#view');
   $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
-  $('#toShip').onclick = () => toast('The ship page is not implemented yet.');
+  // Bar: Ship → gemi sayfası; Monitoring Plan → bu MP; Reports → gemi sayfasındaki ER menüsüyle aynı
+  $('#toShip').onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(s.imo)}/edit/ship`; };
   $('#mpMenu').onclick = e => {
     e.stopPropagation();
-    popup(e.currentTarget, '<div class="item" data-go="mrv">MRV Monitoring Plan</div><div class="item" data-go="feu">FEU Monitoring Plan</div>', (go, it) => toast(it.textContent));
+    popup(e.currentTarget, '<div class="item" data-go="mrv">MRV Monitoring Plan</div>', () => {
+      location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
+    });
   };
-  $('#reportsMenu').onclick = e => {
-    e.stopPropagation();
-    popup(e.currentTarget, `<div class="item" data-go="er">MRV Emission Report ${s.period}</div>`, (go, it) => toast(it.textContent));
-  };
+  $('#reportsMenu').onclick = e => { e.stopPropagation(); openShipEmissionReportMenu(e.currentTarget, String(s.imo)); };
   view.querySelectorAll('[data-mp-action]').forEach(b => b.onclick = () => {
     const action = b.dataset.mpAction;
     if (action === 'Print to PDF') return window.print();
