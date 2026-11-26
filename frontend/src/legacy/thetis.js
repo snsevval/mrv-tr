@@ -3124,7 +3124,8 @@ function renderPublic(page) {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.toggle('active', a.dataset.pub === page));
   if (page === 'eumrv') {
     $('#view').innerHTML = publicLanding();
-    $('#loginBtn').onclick = e => { e.stopPropagation(); openRoleChooser(e.currentTarget); };
+    // Ana sayfadaki Login de sağ üstteki gerçek girişi (kullanıcı adı + parola) açar
+    $('#loginBtn').onclick = e => { e.stopPropagation(); openLogin(); };
     $('#registerBtn').onclick = () => { location.hash = '#public/register'; };
     bindPublicLinks();
   } else if (page === 'emission-report') {
@@ -4804,18 +4805,22 @@ async function doLogout() {
   route();
 }
 function openLogin() {
-  const demos = [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
-    ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']];
+  let demoButtons = '';
+  if (import.meta.env.DEV) {
+    const demos = [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
+      ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']];
+    demoButtons = `<div style="margin-top:8px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Demo kullanıcıları (parola: Deneme!123)</div>
+      ${demos.map(([u, l]) => `<button type="button" class="btn dark" data-u="${u}" style="display:block;width:100%;text-align:left;margin-bottom:4px">${l}</button>`).join('')}
+    </div>`;
+  }
   const body = `
     <div class="form-row"><label for="loginUser">Kullanıcı adı</label>
       <div class="fr-field"><input type="text" id="loginUser"></div></div>
     <div class="form-row"><label for="loginPass">Parola</label>
       <div class="fr-field"><input type="password" id="loginPass"></div></div>
     <p id="loginErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>
-    <div style="margin-top:8px">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Demo kullanıcıları (parola: Deneme!123)</div>
-      ${demos.map(([u, l]) => `<button type="button" class="btn dark" data-u="${u}" style="display:block;width:100%;text-align:left;margin-bottom:4px">${l}</button>`).join('')}
-    </div>`;
+    ${demoButtons}`;
   const foot = `<button class="btn dark" id="loginGo">Giriş yap</button><button class="btn" id="loginCancel">Kapat</button>`;
   const m = modal('MRV-TR — Giriş', body, foot);
   const go = async (u, p) => {
@@ -4825,7 +4830,9 @@ function openLogin() {
   $('#loginGo').onclick = () => go($('#loginUser').value.trim(), $('#loginPass').value);
   $('#loginCancel').onclick = m.close;
   $('#loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') go($('#loginUser').value.trim(), $('#loginPass').value); });
-  m.el.querySelectorAll('[data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
+  if (import.meta.env.DEV) {
+    m.el.querySelectorAll('[data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
+  }
   $('#loginUser').focus();
 }
 

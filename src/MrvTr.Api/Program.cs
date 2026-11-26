@@ -24,6 +24,8 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.Name = "mrvtr.auth";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
+    if (!builder.Environment.IsDevelopment())
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = true;
     options.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
@@ -39,16 +41,35 @@ builder.Services.AddCors(options => options.AddPolicy(SpaCorsPolicy, policy => p
     .AllowCredentials()));
 
 var app = builder.Build();
+var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
+var bootstrap = app.Configuration.GetSection("Bootstrap");
+var provisionFirstCompany = bootstrap.GetValue<bool>("Enabled") || !string.IsNullOrEmpty(bootstrap["Password"]);
 
 // Geliştirmede: göçleri uygula + örnek veriyi tohumla
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi(); // /openapi/v1.json
-    using var scope = app.Services.CreateScope();
+    await using var scope = app.Services.CreateAsyncScope();
     await DbSeeder.SeedAsync(scope.ServiceProvider);
 }
+else if (migrateOnStartup || provisionFirstCompany)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    if (migrateOnStartup)
+        await DbSeeder.MigrateAsync(scope.ServiceProvider);
+    if (provisionFirstCompany)
+        await DbSeeder.BootstrapFirstCompanyAsync(scope.ServiceProvider, bootstrap);
+}
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment() || !app.Configuration.GetValue<bool>("Hosting:ExternalHttps"))
+    app.UseHttpsRedirection();
+
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.UseCors(SpaCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();

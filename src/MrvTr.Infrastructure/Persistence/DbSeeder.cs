@@ -1,5 +1,7 @@
+using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MrvTr.Domain;
 using MrvTr.Domain.Emissions;
@@ -16,7 +18,7 @@ public static class DbSeeder
 {
     public const string DefaultPassword = "Deneme!123";
 
-    public static async Task SeedAsync(IServiceProvider services)
+    public static async Task MigrateAsync(IServiceProvider services)
     {
         var db = services.GetRequiredService<MrvTrDbContext>();
         await db.Database.MigrateAsync();
@@ -31,7 +33,58 @@ public static class DbSeeder
                 new RegimeProfile { Regime = Regime.Dcs, Version = 1, RuleVersion = "DCS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "IMO MEPC.308(73) CF", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" });
             await db.SaveChangesAsync();
         }
+    }
 
+    public static async Task BootstrapFirstCompanyAsync(IServiceProvider services, IConfigurationSection bootstrap)
+    {
+        var username = bootstrap["Username"]?.Trim();
+        var email = bootstrap["Email"]?.Trim();
+        var companyName = bootstrap["OrganizationName"]?.Trim();
+        var password = bootstrap["Password"];
+        if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(email) || string.IsNullOrEmpty(companyName)
+            || string.IsNullOrWhiteSpace(password))
+            throw new InvalidOperationException("Bootstrap requires Username, Email, OrganizationName and Password.");
+        if (username.Length > 256 || email.Length > 256 || companyName.Length > 200)
+            throw new InvalidOperationException("An initial account field exceeds its maximum length.");
+        if (password == DefaultPassword)
+            throw new InvalidOperationException("Bootstrap requires a private administrator password.");
+
+        var db = services.GetRequiredService<MrvTrDbContext>();
+        var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var existing = await users.FindByNameAsync(username);
+        if (existing is not null)
+        {
+            var company = await db.Organizations.FindAsync(existing.OrganizationId);
+            if (existing.NormalizedEmail != users.NormalizeEmail(email) || existing.Role != OrgRole.KurumYoneticisi
+                || company is not { Type: OrganizationType.Sirket, IsApproved: true } || company.Name != companyName)
+                throw new InvalidOperationException("Bootstrap settings do not match the existing company administrator.");
+            return;
+        }
+
+        if (await db.Organizations.AnyAsync() || await users.Users.AnyAsync())
+            throw new InvalidOperationException("The initial company can only be provisioned in an empty database.");
+
+        var organization = new Organization { Type = OrganizationType.Sirket, Name = companyName, IsApproved = true };
+        db.Organizations.Add(organization);
+        var result = await users.CreateAsync(new ApplicationUser
+        {
+            UserName = username,
+            Email = email,
+            EmailConfirmed = true,
+            OrganizationId = organization.Id,
+            Role = OrgRole.KurumYoneticisi
+        }, password);
+        if (!result.Succeeded)
+            throw new InvalidOperationException("The initial company administrator could not be provisioned: "
+                + string.Join(", ", result.Errors.Select(error => error.Code)));
+        await transaction.CommitAsync();
+    }
+
+    public static async Task SeedAsync(IServiceProvider services)
+    {
+        await MigrateAsync(services);
+        var db = services.GetRequiredService<MrvTrDbContext>();
         if (await db.Organizations.AnyAsync())
             return; // zaten tohumlanmış
 
