@@ -2277,19 +2277,14 @@ async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
   };
   $('#erParticularsClose', form.el).onclick = form.close;
   select.onchange = () => { save.disabled = !select.value; };
-  let annualSet = new Set(knownPeriods || []);
-  save.onclick = () => confirmEmissionReportPeriod(form, imo, Number(select.value), annualSet.has(Number(select.value)));
+  save.onclick = () => confirmEmissionReportPeriod(form, imo, Number(select.value));
 
   try {
-    showMessage('Loading reporting periods…');
-    // Dönemler: yıllık emisyon kayıtları + seferlerin yılları + içinde bulunulan yıl
-    const [annual, voyages] = await Promise.allSettled([
-      knownPeriods ? Promise.resolve(knownPeriods) : api.shipAnnualEmissions(imo).then(r => r.items.map(i => i.period)),
-      api.shipVoyages(imo).then(r => (r.voyages || []).map(v => +(v.departureDate || '').slice(0, 4)).filter(Boolean)),
-    ]);
-    annualSet = new Set(annual.status === 'fulfilled' ? annual.value : []);
-    const periods = [...annualSet, ...(voyages.status === 'fulfilled' ? voyages.value : []), new Date().getFullYear()];
+    // THETIS: liste yalnız mevcut yıllık emisyon (Annual emissions) kayıtlarının dönemlerini içerir
+    if (!knownPeriods) showMessage('Loading reporting periods…');
+    const periods = knownPeriods ?? (await api.shipAnnualEmissions(imo)).items.map(item => item.period);
     if (!form.el.isConnected) return;
+    if (!periods.length) { showMessage('No annual emissions record found. First add an annual emission in Ship > Edit > Annual emissions.'); return; }
     select.innerHTML = options([...new Set(periods)].sort((a, b) => a - b), initialPeriod);
     select.disabled = false;
     save.disabled = !select.value;
@@ -2300,7 +2295,7 @@ async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
   }
 }
 
-function confirmEmissionReportPeriod(form, imo, period, fromAnnual = true) {
+function confirmEmissionReportPeriod(form, imo, period) {
   if (!period) return;
   const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
     <span class="annual-fill-icon" aria-hidden="true">!</span>
@@ -2335,7 +2330,7 @@ function confirmEmissionReportPeriod(form, imo, period, fromAnnual = true) {
     message.hidden = true;
     try {
       let report;
-      try { report = await api.createReport(imo, 'Mrv', period, fromAnnual); }
+      try { report = await api.createReport(imo, 'Mrv', period, true); }
       catch (error) {
         if (error.status !== 409) throw error;
         report = await findShipMrvReport(imo, period);
@@ -4047,8 +4042,8 @@ const ER_DETAIL_TABS = [
 ];
 const ER_DETAIL_STATUS = {
   Taslak: 'Draft', Gonderildi: 'Submitted to Verifier', Dogrulamada: 'Under verification',
-  DuzeltmeIstendi: 'Correction requested', OlumsuzSonuclandi: 'Verification unsuccessful',
-  Dogrulandi: 'Verified', IdareyeSunuldu: 'Submitted to Authority', IdariKararVerildi: 'Authority decision issued',
+  DuzeltmeIstendi: 'Under revision', OlumsuzSonuclandi: 'Verified as not satisfactory',
+  Dogrulandi: 'Verified as satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
 };
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
 const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
@@ -4293,7 +4288,7 @@ async function renderEmissionReportDetail(id, tab) {
       <div class="right">
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
-        ${isMrv ? '<button type="button" class="btn" disabled>Submit to Commission</button>' : ''}
+        ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
         <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? (report.status === 'Taslak' && report.revision === 1)) ? '' : ' disabled'}>Delete</button>
@@ -4423,11 +4418,14 @@ async function renderEmissionReportDetail(id, tab) {
         go => { if (go === 'download') window.print(); });
     } else if (button.hasAttribute('data-er-genver')) {
       toast('A new ER document version is generated when the report is submitted to the verifier.');
-    } else if (erTransition === 'Gonder') {
-      // THETIS: onay → yükleniyor → durum "Submitted to Verifier" (isteğe bağlı belge sürümü)
-      const m = modal('Submit to Verifier', `<div class="er-confirm">
-          <p>Emission Report status will be changed to <b>Submitted to Verifier</b>.</p>
-          <p>Company will not be able to amend the report while report is submitted to verifier.</p>
+    } else if (erTransition === 'Gonder' || erTransition === 'IdareyeSun') {
+      // THETIS: onay → yükleniyor → durum "Submitted to Verifier" / "Submitted to Commission" (isteğe bağlı belge sürümü)
+      const toCommission = erTransition === 'IdareyeSun';
+      const target = toCommission ? 'Submitted to Commission' : 'Submitted to Verifier';
+      const m = modal(toCommission ? 'Submit to Commission' : 'Submit to Verifier', `<div class="er-confirm">
+          <p>Emission Report status will be changed to <b>${target}</b>.</p>
+          <p>${toCommission ? 'This finalizes the emission report workflow. The report can no longer be amended by the company.'
+            : 'Company will not be able to amend the report while report is submitted to verifier.'}</p>
           <p>Please indicate if a new document version should be generated and confirm the status change.</p>
           <label class="l"><input type="checkbox" id="erGenVer"> Generate ER document version</label></div>`,
         '<button type="button" class="btn dark" id="erSubOk">Confirm</button><button type="button" class="btn" id="erSubCancel">Cancel</button>');
@@ -4440,7 +4438,7 @@ async function renderEmissionReportDetail(id, tab) {
           const overlay = erLoading();
           try {
             [report] = await Promise.all([
-              api.reportTransition(id, 'Gonder', genVer ? `${ER_DOCV}|${user}` : undefined),
+              api.reportTransition(id, erTransition, genVer ? `${ER_DOCV}|${user}` : undefined),
               new Promise(resolve => setTimeout(resolve, 700)),
             ]);
           } finally { overlay.remove(); }
@@ -4736,7 +4734,12 @@ function route() {
   else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
-  else if (LIST_PAGES[section]) renderListPage(section);
+  else if (LIST_PAGES[section]) {
+    renderListPage(section);
+    // My Fleet'e her dönüşte gerçek ER durumlarını tazele (Submit sonrası güncel görünsün)
+    if (section === 'myfleet' && CURRENT_ME?.workspace === 'Sirket')
+      applyReportStatuses().then(changed => { if (changed && location.hash === '#private/myfleet') renderListPage('myfleet'); });
+  }
   else {
     $('#view').innerHTML = messageBoardHtml(section) + `<div class="placeholder">${esc(section.toUpperCase())} — this section is not implemented yet.</div>`;
     bindMessageBoard(section);
@@ -4789,7 +4792,31 @@ async function loadRealShips(me) {
     }
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));
+    if (me.workspace === 'Sirket') await applyReportStatuses();
   } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
+}
+
+// My Fleet: her geminin en son MRV emisyon raporu → Report Status ("MRV: …") + Reporting Period
+async function applyReportStatuses() {
+  try {
+    const { reports } = await api.emissionReports();
+    const latest = new Map();
+    for (const r of reports || []) {
+      if (r.regime !== 'Mrv') continue;
+      const cur = latest.get(String(r.imo));
+      if (!cur || r.period > cur.period) latest.set(String(r.imo), r);
+    }
+    let changed = false;
+    for (const s of SHIPS) {
+      if (!s._imo) continue;
+      const r = latest.get(String(s._imo));
+      const report = r ? `MRV: ${erDetailStatus(r.status)}` : '';
+      const period = r ? r.period : '';
+      if (s.report !== report || s.period !== period) changed = true;
+      Object.assign(s, { report, period, er: r ? erDetailStatus(r.status) : '', erStatus: r ? erDetailStatus(r.status) : '' });
+    }
+    return changed;
+  } catch (e) { return false; }
 }
 
 async function enterPrivate(me) {
