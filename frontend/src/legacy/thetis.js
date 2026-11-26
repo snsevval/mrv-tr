@@ -3296,7 +3296,7 @@ const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['verification', 'mplans', 'ereports', 'support'], home: '#private/verification' },
+               nav: ['verification', 'mplans', 'support'], home: '#private/verification' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
@@ -4288,10 +4288,13 @@ async function renderEmissionReportDetail(id, tab) {
       <div class="right">
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
+        ${role === 'verifier' ? [['DogrulamayaBasla', 'Start Verification'], ['Dogrula', 'Verified as satisfactory'],
+            ['OlumsuzSonucla', 'Verified as not satisfactory'], ['DuzeltmeIste', 'Return to Company for revision']]
+          .map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('') : `
         ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
-        <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? (report.status === 'Taslak' && report.revision === 1)) ? '' : ' disabled'}>Delete</button>
+        <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? (report.status === 'Taslak' && report.revision === 1)) ? '' : ' disabled'}>Delete</button>`}
       </div>
     </div>
     <p data-er-error class="er-detail-empty" role="alert" hidden></p>
@@ -4716,7 +4719,8 @@ function renderQuality() {
 }
 
 /* ===================== Router ===================== */
-const ROLE_RENDER = { verification: renderVerification, flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+// Verification = doğrulayıcının GERÇEK rapor iş listesi (prototip sahte listesi yerine)
+const ROLE_RENDER = { verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
