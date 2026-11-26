@@ -2295,12 +2295,28 @@ async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
   }
 }
 
-function confirmEmissionReportPeriod(form, imo, period) {
+async function confirmEmissionReportPeriod(form, imo, period) {
   if (!period) return;
+  // THETIS uyarı sırası: (yıl bitmediyse) "not yet over" → (kısmi kayıtsa) "DoC kısmi rapora verilmez" → oluştur.
+  // İkisi de yoksa: "Reporting period cannot be changed" onayı.
+  let partial = false;
+  try {
+    const rec = (await api.shipAnnualEmissions(imo)).items.find(item => item.period === period);
+    partial = Boolean(rec && (rec.partial ?? ((rec.fromDate && !String(rec.fromDate).includes('-01-01')) ||
+      (rec.toDate && !String(rec.toDate).includes('-12-31')))));
+  } catch (e) { /* kayıt okunamazsa tam dönem varsay */ }
+  if (!form.el.isConnected) return;
+  const steps = [];
+  if (period >= new Date().getFullYear()) steps.push(`<p>Reporting period ${period} is not yet over.</p>
+    <p>Do you confirm creating the Emission Report before the end of the year?</p>`);
+  if (partial) steps.push(`<p>Document of Compliance is not foreseen for partial emission reports.</p>
+    <p>The Document of Compliance is issued only on the basis of the full emission report. Do you confirm creating the partial Emission Report?</p>`);
+  if (!steps.length) steps.push(`<p>Once selected, Reporting period cannot be changed.</p>
+    <p>Please confirm that this Emission Report refers to the Reporting period ${period}.</p>`);
+  let step = 0;
   const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
     <span class="annual-fill-icon" aria-hidden="true">!</span>
-    <p>Once selected, Reporting period cannot be changed.</p>
-    <p>Please confirm that this Emission Report refers to the Reporting period ${period}.</p>
+    <div id="erPeriodText">${steps[0]}</div>
     <p class="er-create-error" id="erPeriodError" role="alert" hidden></p></div>`,
     '<button type="button" class="btn" id="erPeriodConfirm">Confirm</button><button type="button" class="btn" id="erPeriodCancel">Close</button>',
     { stacked: true, className: 'annual-fill-dialog' });
@@ -2326,6 +2342,7 @@ function confirmEmissionReportPeriod(form, imo, period) {
   confirmButton.focus();
 
   confirmButton.onclick = async () => {
+    if (step < steps.length - 1) { $('#erPeriodText', warning.el).innerHTML = steps[++step]; confirmButton.focus(); return; }
     confirmButton.disabled = closeButton.disabled = closeIcon.disabled = true;
     message.hidden = true;
     try {
