@@ -99,6 +99,23 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             annualFigures = FleetController.ReadAnnualReportFigures(annual);
             if (annualFigures.Total is not { } annualTotal)
                 return UnprocessableEntity(new { message = "Yıllık MRV toplamını hesaplamak için eksik gaz değerlerini tamamlayın." });
+
+            // Şirket değişimi (kısmi raporlama): tam MRV raporu, aynı gemi/dönem için ÖNCEKİ şirketlerin
+            // yıllık kayıtlarını da toplar (MRV = tüm dönem). ETS yalnız kendi şirketinin sorumluluğundadır.
+            var others = await db.AnnualEmissions.AsNoTracking().Where(record =>
+                record.ShipId == period.ShipId && record.CompanyId != org.Id && record.Period == req.Period).ToListAsync(token);
+            foreach (var other in others.Select(FleetController.ReadAnnualReportFigures))
+            {
+                annualTotal += other.Total ?? 0m;
+                annualFigures = annualFigures with
+                {
+                    Total = annualTotal,
+                    DistanceNm = annualFigures.DistanceNm + (other.DistanceNm ?? 0m),
+                    SeaHours = annualFigures.SeaHours + (other.SeaHours ?? 0m),
+                    FuelConsumption = annualFigures.FuelConsumption + other.FuelConsumption,
+                    SourceVoyages = annualFigures.SourceVoyages + other.SourceVoyages,
+                };
+            }
             total = decimal.Round(annualTotal, 6, MidpointRounding.AwayFromZero);
             if (total >= 1_000_000_000_000m)
                 return UnprocessableEntity(new { message = "Yıllık MRV toplamı rapor için izin verilen aralığı aşıyor." });

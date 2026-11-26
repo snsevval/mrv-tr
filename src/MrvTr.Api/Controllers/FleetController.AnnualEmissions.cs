@@ -51,7 +51,7 @@ public partial class FleetController
         decimal? DistanceNm, decimal? SeaHours, Guid? Id = null, DateTime? RecordedAt = null,
         AnnualMeasurements? Measurements = null, string[]? ExcludedSourceKeys = null,
         AnnualTotalsOverrides? TotalsOverrides = null, bool? AutomaticFill = null,
-        string? EmissionReportStatus = null, string? Company = null);
+        string? EmissionReportStatus = null, string? Company = null, bool ReadOnly = false);
 
     [HttpGet("ships/{imo}/annual-emissions")]
     public async Task<IActionResult> ShipAnnualEmissions(string imo, CancellationToken token)
@@ -77,7 +77,22 @@ public partial class FleetController
             .Select(voyage => voyage.DepartureDate.Year)
             .Distinct().ToListAsync(token);
         var availablePeriods = sourceYears.Union(savedPeriods).OrderDescending();
-        return Ok(new { items, availablePeriods });
+
+        // Kısmi raporlama (şirket değişimi): aynı gemide ÖNCEKİ şirketlerin yıllık kayıtları salt-okunur
+        // görünür; önceki şirketin gönderilmiş MRV raporları "Documents from previous company" olur.
+        var foreign = await db.AnnualEmissions.AsNoTracking()
+            .Where(record => record.ShipId == shipId && record.CompanyId != companyId)
+            .Join(db.Organizations, record => record.CompanyId, org => org.Id, (record, org) => new { record, org.Name })
+            .OrderByDescending(x => x.record.Period).ToListAsync(token);
+        var foreignItems = foreign.Select(x => ReadAnnualDetails(x.record) with { Company = x.Name, ReadOnly = true });
+        var previousReports = await db.EmissionReports.AsNoTracking()
+            .Where(report => report.ShipId == shipId && report.CompanyId != companyId && report.Regime == Regime.Mrv &&
+                report.Status != MrvTr.Domain.Reporting.EmissionReportStatus.Taslak)
+            .OrderByDescending(report => report.Period)
+            .Select(report => new { report.Id, report.Period, report.Revision, status = report.Status.ToString(),
+                company = report.Company.Name, report.Total, report.UpdatedAt })
+            .ToListAsync(token);
+        return Ok(new { items = items.Concat(foreignItems), availablePeriods, previousReports });
     }
 
     [HttpPost("ships/{imo}/annual-emissions/preview")]

@@ -43,6 +43,16 @@ export interface FleetResponse {
   ships: FleetShip[]
 }
 
+export interface ShipLookup {
+  found: boolean
+  imo?: string
+  name?: string
+  shipType?: string
+  flag?: string
+  inActiveFleet?: boolean
+  partialReports?: { period: number; company: string; status: string }[]
+}
+
 export interface AuthorizedVerifier {
   id: string
   name: string
@@ -360,8 +370,12 @@ export const api = {
   async authorizedVerifiers(): Promise<{ verifiers: AuthorizedVerifier[] }> {
     return ok<{ verifiers: AuthorizedVerifier[] }>(await fetch('/api/fleet/verifiers', opts))
   },
-  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string }): Promise<void> {
+  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
+  },
+  // Add ship: IMO ile ara → gemi bilgisi + önceki şirketin doğrulanmış kısmi raporları
+  async lookupShip(imo: string): Promise<ShipLookup> {
+    return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
   },
   async releaseShip(imo: string): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/release`, jsonPost({})))
