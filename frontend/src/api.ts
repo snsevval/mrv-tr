@@ -43,6 +43,17 @@ export interface FleetResponse {
   ships: FleetShip[]
 }
 
+export interface ConfigUser {
+  id: string
+  userName: string
+  name: string
+  email: string
+  lastLogin?: string
+  expiryDate?: string
+  status: string
+  created: boolean
+}
+
 export interface ShipLookup {
   found: boolean
   imo?: string
@@ -374,6 +385,13 @@ export const api = {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },
   // Add ship: IMO ile ara → gemi bilgisi + önceki şirketin doğrulanmış kısmi raporları
+  // Config > Users (THETIS): kurum kullanıcıları + "created user" ekleme
+  async configUsers(): Promise<{ canManage: boolean; users: ConfigUser[] }> {
+    return ok<{ canManage: boolean; users: ConfigUser[] }>(await fetch('/api/config/users', opts))
+  },
+  async addConfigUser(user: Record<string, string | undefined>): Promise<void> {
+    await ok(await fetch('/api/config/users', jsonPost(user)))
+  },
   async lookupShip(imo: string): Promise<ShipLookup> {
     return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
   },

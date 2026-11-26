@@ -26,9 +26,21 @@ public class AuthController(
         if (user is null)
             return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
 
+        // Config > Users: son kullanma tarihi geçmiş kullanıcı giriş yapamaz
+        var claims = await userManager.GetClaimsAsync(user);
+        var expiry = claims.FirstOrDefault(c => c.Type == ConfigController.ExpiryClaim)?.Value;
+        if (expiry is not null && string.CompareOrdinal(expiry, DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd")) < 0)
+            return Unauthorized(new { message = "Kullanıcı hesabının süresi dolmuş." });
+
         var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);
         if (!result.Succeeded)
             return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
+
+        // Last Login (Config > Users listesi için)
+        var now = new System.Security.Claims.Claim(ConfigController.LastLoginClaim, DateTime.UtcNow.ToString("o"));
+        var last = claims.FirstOrDefault(c => c.Type == ConfigController.LastLoginClaim);
+        if (last is null) await userManager.AddClaimAsync(user, now);
+        else await userManager.ReplaceClaimAsync(user, last, now);
 
         return Ok(await BuildMe(user));
     }
@@ -61,6 +73,7 @@ public class AuthController(
             userId = user.Id,
             userName = user.UserName,
             fullName = user.FullName,
+            email = user.Email,
             organizationId = user.OrganizationId,
             organizationName = org?.Name,
             workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi

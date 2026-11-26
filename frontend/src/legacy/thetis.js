@@ -996,11 +996,13 @@ function renderConfig(tab) {
   $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
   const body = $('#cfgBody');
   if (tab === 'users') {
-    const users = [{ userName: me.userName || '', name: me.fullName || me.userName || '', email: me.email || `${me.userName || 'user'}@mrv.local`,
-      last: fmtDMY(new Date().toISOString()), expiry: '', status: 'Active' }];
+    // Kullanıcılar sunucudan (kurumun tüm kullanıcıları); Add User → gerçek giriş yapabilen "created user"
+    let users = [], canManage = false;
+    const fmtLogin = v => v ? `${fmtDMY(v)}<br>${new Date(v).toTimeString().slice(0, 5)}` : '';
     const draw = rows => {
       $('#cfgUserRows', body).innerHTML = rows.length ? rows.map((u, i) => `<tr><td><button class="btn split" data-cfg-user="${i}">Actions<i></i></button></td>
-        <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.last)}</td><td>${esc(u.expiry)}</td><td>${esc(u.status)}</td></tr>`).join('')
+        <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td class="cfg-ellipsis" title="${esc(u.email)}">${esc(u.email)}</td><td>${fmtLogin(u.lastLogin)}</td>
+        <td>${esc(fmtDMY(u.expiryDate) || '')}</td><td>${esc(u.status)}</td></tr>`).join('')
         : '<tr><td colspan="7">No records found!</td></tr>';
       $('#cfgUserCount', body).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
     };
@@ -1009,23 +1011,31 @@ function renderConfig(tab) {
         <label>Status<select name="status"><option>Active</option><option>Inactive</option><option value="">All</option></select></label>
         <div class="cfg-filter-btns"><button class="btn" type="submit">Search</button><button class="btn" type="reset">Reset</button></div></form>
       <table class="grid cfg-grid"><thead><tr><th></th><th>Username</th><th>Name ↑</th><th>Email</th><th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
-        <tbody id="cfgUserRows"></tbody></table>
+        <tbody id="cfgUserRows"><tr><td colspan="7">Loading…</td></tr></tbody></table>
       <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="cfg-count" id="cfgUserCount"></span></div>
-      <div class="pagebtns"><button class="btn" id="cfgAddUser">Add User</button></div>`;
+      <div class="pagebtns"><button class="btn" id="cfgAddUser" disabled>Add User</button></div>`;
     const f = $('#cfgUserFilter', body);
     const apply = () => {
       const q = Object.fromEntries(new FormData(f));
-      draw(users.filter(u => (!q.name || u.name.toLowerCase().includes(q.name.toLowerCase())) &&
-        (!q.userName || u.userName.toLowerCase().includes(q.userName.toLowerCase())) && (!q.status || u.status === q.status)));
+      draw(users.filter(u => (!q.name || (u.name || '').toLowerCase().includes(q.name.toLowerCase())) &&
+        (!q.userName || (u.userName || '').toLowerCase().includes(q.userName.toLowerCase())) && (!q.status || u.status === q.status))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '')));
+    };
+    const load = async () => {
+      try { ({ users, canManage } = await api.configUsers()); }
+      catch (e) { users = [{ userName: me.userName || '', name: me.fullName || '', email: me.email || '', status: 'Active' }]; }
+      if (!body.isConnected) return;
+      $('#cfgAddUser', body).disabled = !canManage;
+      apply();
     };
     f.onsubmit = e => { e.preventDefault(); apply(); };
     f.onreset = () => setTimeout(apply);
-    apply();
+    load();
     body.onclick = e => {
       const b = e.target.closest('[data-cfg-user]'); if (!b) return; e.stopPropagation();
       popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="pw">Change password</div>', (go, it) => toast(it.textContent));
     };
-    $('#cfgAddUser', body).onclick = () => toast('Add User');
+    $('#cfgAddUser', body).onclick = () => openCfgUser(load);
     return;
   }
   body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Nature</th><th>Country</th>
@@ -1046,6 +1056,78 @@ function renderConfig(tab) {
       else if (confirm(`Delete company ${c.name}?`)) { cfgSave(companies.filter(x => x.id !== c.id)); renderConfig('companies'); }
     });
   };
+}
+
+// Config > Users > Add User (THETIS): Details + Email Notifications; Save → bildirim seçilmediyse uyarı → Close → kaydedilir
+const CFG_NOTIFICATIONS = ['Monitoring plan submitted to verifier', 'Monitoring plan assessed by verifier', 'Emission report submitted to verifier',
+  'Emission report verified', 'Emission report returned for revision', 'Document of Compliance issued', 'Verifier partnership requests'];
+function openCfgUser(onSaved) {
+  const row = (id, label, req, input, side = '') => `<div class="cfg-urow"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div><div class="cfg-uside">${side}</div></div>`;
+  const ro = (label, value) => `<div class="cfg-urow"><label>${label}</label><div class="cfg-uro">${esc(value)}</div><div></div></div>`;
+  const m = modal('Add a new User', `
+    <div class="cfg-head cfg-uhead"><span class="k">Username</span><span class="v" id="cuHUser"></span><span class="k">Name</span><span class="v" id="cuHName"></span>
+      <span class="k">Entity</span><span class="v">Company</span></div>
+    <div class="tabs cfg-mtabs"><button class="active" type="button" data-cu-tab="details">Details</button><button type="button" data-cu-tab="notif">Email Notifications</button></div>
+    <form id="cfgUserForm" class="cfg-form" onsubmit="return false" autocomplete="off">
+      <div data-cu-pane="details">
+        ${row('cuUser', 'Username', true, '<input id="cuUser" autocomplete="off">', '(Created)')}
+        ${row('cuName', 'Name', true, '<input id="cuName">')}
+        ${row('cuPass', 'Password', true, '<input id="cuPass" type="password" autocomplete="new-password">',
+          '<label class="l cfg-uchk"><input type="checkbox" checked disabled> Request new password at next login</label>')}
+        ${row('cuPass2', 'Retype password', true, '<input id="cuPass2" type="password" autocomplete="new-password">')}
+        ${ro('Entity', 'Company')}${ro('Last login', '')}${ro('Creation date', '')}
+        ${row('cuExpiry', 'Expiry date', false, '<input id="cuExpiry" type="date">')}
+        ${ro('Status', '')}
+        ${row('cuEmail', 'Email', true, '<input id="cuEmail" type="email">')}
+        ${row('cuPhone', 'Telephone', true, '<input id="cuPhone">')}
+        ${row('cuWeb', 'Website', false, '<input id="cuWeb">')}
+        ${row('cuAddr', 'Address', true, '<textarea id="cuAddr" rows="3"></textarea>')}
+        ${row('cuCity', 'City', true, '<input id="cuCity">')}
+        ${row('cuCountry', 'Country', true, `<select id="cuCountry"><option value=""></option>${CFG_COUNTRIES.map(n => `<option>${n}</option>`).join('')}</select>`)}
+      </div>
+      <div data-cu-pane="notif" hidden>
+        <p class="l">Select the messages to be sent by email to this user.</p>
+        ${CFG_NOTIFICATIONS.map((n, i) => `<label class="l cfg-unotif"><input type="checkbox" data-cu-notif="${i}"> ${n}</label>`).join('')}
+      </div>
+      <p class="er-create-error" id="cuErr" role="alert" hidden></p>
+    </form>`, '<button type="button" class="btn" id="cuSave">Save</button><button type="button" class="btn" id="cuClose">Close</button>',
+    { className: 'cfg-dialog' });
+  const el = m.el;
+  const v = id => ($('#' + id, el).value || '').trim();
+  $('#cuUser', el).oninput = () => { $('#cuHUser', el).textContent = v('cuUser'); };
+  $('#cuName', el).oninput = () => { $('#cuHName', el).textContent = v('cuName'); };
+  el.querySelectorAll('[data-cu-tab]').forEach(b => b.onclick = () => {
+    el.querySelectorAll('[data-cu-tab]').forEach(x => x.classList.toggle('active', x === b));
+    el.querySelectorAll('[data-cu-pane]').forEach(p => { p.hidden = p.dataset.cuPane !== b.dataset.cuTab; });
+  });
+  $('#cuClose', el).onclick = m.close;
+  const err = $('#cuErr', el);
+  const fail = msg => { err.textContent = msg; err.hidden = false; };
+  const save = async () => {
+    try {
+      await api.addConfigUser({ userName: v('cuUser'), fullName: v('cuName'), password: $('#cuPass', el).value, email: v('cuEmail'),
+        telephone: v('cuPhone'), address: v('cuAddr'), city: v('cuCity'), country: v('cuCountry'), website: v('cuWeb') || undefined,
+        expiryDate: v('cuExpiry') || undefined });
+      m.close(); toast('User saved'); onSaved();
+    } catch (e) { fail(e.message || 'Could not save the user.'); }
+  };
+  $('#cuSave', el).onclick = () => {
+    err.hidden = true;
+    const need = [['cuUser', 'Username'], ['cuName', 'Name'], ['cuPass', 'Password'], ['cuPass2', 'Retype password'], ['cuEmail', 'Email'],
+      ['cuPhone', 'Telephone'], ['cuAddr', 'Address'], ['cuCity', 'City'], ['cuCountry', 'Country']];
+    const miss = need.filter(([id]) => !v(id)).map(([, l]) => l);
+    if (miss.length) return fail('Please fill in the mandatory fields: ' + miss.join(', '));
+    if ($('#cuPass', el).value !== $('#cuPass2', el).value) return fail('Passwords do not match.');
+    if (el.querySelector('[data-cu-notif]:checked')) return save();
+    const w = modal('Warning message', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>
+      <p>No message is selected to be sent by email to "${esc(v('cuName'))}". In case you want the user to receive messages by email,
+      please consult the Email Notification tab for further configuration.</p></div>`,
+      '<button type="button" class="btn" id="cuWarnClose">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+    const done = () => { w.close(); save(); };
+    $('#cuWarnClose', w.el).onclick = done;
+    $('.modal-x', w.el).onclick = done;
+  };
+  $('#cuUser', el).focus();
 }
 
 function openCfgCompany(existing) {

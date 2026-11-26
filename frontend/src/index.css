@@ -1550,3 +1550,16 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .cfg-logo input { border-radius: 3px 0 0 3px; }
 .cfg-logo .btn { border-radius: 0 3px 3px 0; }
 .cfg-form .section-title { margin: 18px 0 12px; font-size: 18px; color: #1d2b36; border-bottom: 1px solid #9aa7b0; padding-bottom: 6px; }
+
+/* Config > Add a new User (THETIS) */
+.cfg-uhead { grid-template-columns: 90px 1fr 60px 1fr 60px 1fr; }
+.cfg-urow { display: grid; grid-template-columns: 200px minmax(0, 466px) minmax(280px, 1fr); align-items: start; gap: 10px 16px; margin-bottom: 8px; font-size: 14px; color: #6b7c8a; }
+.cfg-urow > label { padding-top: 7px; }
+.cfg-urow :is(input:not([type=checkbox]), select, textarea) { width: 100%; box-sizing: border-box; height: 34px; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 3px; background: #fff; font: inherit; font-size: 14px; color: #1d2b36; }
+.cfg-urow textarea { height: auto; min-height: 80px; resize: vertical; }
+.cfg-uro { padding-top: 7px; color: #1d2b36; min-height: 20px; }
+.cfg-uside { padding-top: 7px; color: #1d2b36; }
+.cfg-uchk { display: inline-flex; gap: 6px; align-items: center; }
+.cfg-unotif { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+.cfg-ellipsis { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .cfg-urow { grid-template-columns: 1fr; gap: 2px; } .cfg-uhead { grid-template-columns: 1fr 1fr; } }
