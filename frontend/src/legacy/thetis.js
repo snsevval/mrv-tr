@@ -2277,13 +2277,19 @@ async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
   };
   $('#erParticularsClose', form.el).onclick = form.close;
   select.onchange = () => { save.disabled = !select.value; };
-  save.onclick = () => confirmEmissionReportPeriod(form, imo, Number(select.value));
+  let annualSet = new Set(knownPeriods || []);
+  save.onclick = () => confirmEmissionReportPeriod(form, imo, Number(select.value), annualSet.has(Number(select.value)));
 
   try {
-    if (!knownPeriods) showMessage('Loading reporting periods…');
-    const periods = knownPeriods ?? (await api.shipAnnualEmissions(imo)).items.map(item => item.period);
+    showMessage('Loading reporting periods…');
+    // Dönemler: yıllık emisyon kayıtları + seferlerin yılları + içinde bulunulan yıl
+    const [annual, voyages] = await Promise.allSettled([
+      knownPeriods ? Promise.resolve(knownPeriods) : api.shipAnnualEmissions(imo).then(r => r.items.map(i => i.period)),
+      api.shipVoyages(imo).then(r => (r.voyages || []).map(v => +(v.departureDate || '').slice(0, 4)).filter(Boolean)),
+    ]);
+    annualSet = new Set(annual.status === 'fulfilled' ? annual.value : []);
+    const periods = [...annualSet, ...(voyages.status === 'fulfilled' ? voyages.value : []), new Date().getFullYear()];
     if (!form.el.isConnected) return;
-    if (!periods.length) { showMessage('Save an annual emissions record to make its reporting period available.'); return; }
     select.innerHTML = options([...new Set(periods)].sort((a, b) => a - b), initialPeriod);
     select.disabled = false;
     save.disabled = !select.value;
@@ -2294,7 +2300,7 @@ async function openEmissionReportParticulars(imo, initialPeriod, knownPeriods) {
   }
 }
 
-function confirmEmissionReportPeriod(form, imo, period) {
+function confirmEmissionReportPeriod(form, imo, period, fromAnnual = true) {
   if (!period) return;
   const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
     <span class="annual-fill-icon" aria-hidden="true">!</span>
@@ -2329,7 +2335,7 @@ function confirmEmissionReportPeriod(form, imo, period) {
     message.hidden = true;
     try {
       let report;
-      try { report = await api.createReport(imo, 'Mrv', period, true); }
+      try { report = await api.createReport(imo, 'Mrv', period, fromAnnual); }
       catch (error) {
         if (error.status !== 409) throw error;
         report = await findShipMrvReport(imo, period);
@@ -3731,7 +3737,7 @@ function monitoringTableRows(table, items, actions) {
 }
 
 function monitoringTableHtml(table, items, editable, fromPlan = false) {
-  const disabled = editable ? '' : ' disabled';
+  const disabled = editable ? '' : ' disabled title="Report is locked (submitted to verifier) — only a draft report can be edited."';
   const actions = editable && fromPlan && items.length > 0;
   return `<section class="er-equipment" aria-label="${table.label}">
     <div class="er-equipment-table-wrap" role="region" aria-label="${table.label} table" tabindex="0">
