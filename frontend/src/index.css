@@ -1404,11 +1404,11 @@
 
   /* ---------- Responsive ---------- */
   /* Not enough room for the welcome text next to the full 7-item menu. */
-  @media (min-width: 1440px) and (max-width: 1759px) {
+  @media (min-width: 1000px) and (max-width: 1199px) {
     .userbox .welcome { display: none; }
   }
-  /* The main menu collapses behind a toggle button once the full row no longer fits. */
-  @media (max-width: 1439px) {
+  /* The main menu (now 4 items: My Fleet, My Companies, Config, Support) collapses behind a toggle button on narrow screens. */
+  @media (max-width: 999px) {
     header.top { height: 64px; }
     .navtoggle { display: block; }
     .logo { width: auto; font-size: 22px; padding-left: 4px; }
@@ -1525,3 +1525,28 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
   .cfg-row { grid-template-columns: 1fr; gap: 2px; }
   .cfg-head { grid-template-columns: 1fr 1fr; }
 }
+
+/* Config — THETIS görünümüne yakınlaştırma */
+.cfg-band { margin: 14px 0 0; padding: 10px 14px; }
+.cfg-band.warn b, .cfg-band.info b { font-weight: 700; margin-right: 6px; }
+.cfg-summary { display: grid; grid-template-columns: 130px minmax(0, 1fr) 110px minmax(0, 1.4fr) 110px minmax(0, 1fr); gap: 14px 10px; margin: 16px 0 18px; font-size: 14px; }
+.cfg-summary .k { color: #7b8b97; }
+.cfg-summary .v { color: #1d2b36; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-filter { padding: 18px 22px 14px; gap: 14px 28px; }
+.cfg-filter label { grid-template-columns: 130px 1fr; }
+.cfg-filter :is(input, select), .cfg-row :is(input, select, textarea) {
+  height: 34px; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 3px; background: #fff; font: inherit; font-size: 14px; color: #1d2b36;
+}
+.cfg-row textarea { height: auto; min-height: 76px; resize: vertical; }
+.cfg-grid th:first-child, .cfg-grid td:first-child { width: 150px; white-space: nowrap; }
+.cfg-grid td { padding-top: 12px; padding-bottom: 12px; }
+.cfg-dialog { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); overflow: hidden; border-radius: 6px; }
+.cfg-dialog .modal-head { background: var(--tab-bg); color: var(--grid-text); font-weight: 400; font-size: 18px; flex-shrink: 0; }
+.cfg-dialog .modal-x { color: var(--hdr-active); }
+.cfg-dialog .modal-body { min-height: 0; overflow: auto; padding: 16px 22px; }
+.cfg-dialog .modal-foot { background: var(--band); flex-shrink: 0; }
+.cfg-head { color: #7b8b97; }
+.cfg-row { grid-template-columns: 290px 1fr; margin-bottom: 10px; font-size: 14px; color: #6b7c8a; }
+.cfg-logo input { border-radius: 3px 0 0 3px; }
+.cfg-logo .btn { border-radius: 0 3px 3px 0; }
+.cfg-form .section-title { margin: 18px 0 12px; font-size: 18px; color: #1d2b36; border-bottom: 1px solid #9aa7b0; padding-bottom: 6px; }

@@ -983,9 +983,9 @@ function renderConfig(tab) {
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
     : (companies.every(c => !(c.partners || 0))
       ? '<div class="cfg-band info"><b>ℹ Info!</b> A partnership with a verifier is still not established. Please establish a partnership in the Config menu</div>' : '');
-  $('#view').innerHTML = `${messageBoardHtml('config')}${band}
+  $('#view').innerHTML = `${band}
   <section class="detail cfg">
-    <div class="summary">
+    <div class="cfg-summary">
       ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', companies[0]?.city || '')}
       ${field('Entity', 'Company')}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', companies[0]?.country || '')}
     </div>
@@ -993,7 +993,6 @@ function renderConfig(tab) {
       `<button data-cfg-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
     <div id="cfgBody"></div>
   </section>`;
-  bindMessageBoard('config');
   $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
   const body = $('#cfgBody');
   if (tab === 'users') {
@@ -1069,7 +1068,7 @@ function openCfgCompany(existing) {
       ${row('ccCountry', 'Country', true, `<select id="ccCountry"><option value=""></option>${CFG_COUNTRIES.map(n => `<option${n === c.country ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
       ${row('ccPpb', 'Principal place of business', true, inp('ccPpb', c.ppb))}
       ${row('ccLogo', 'Logo', false, `<div class="cfg-logo"><input id="ccLogo" placeholder="Upload company logo" value="${esc(c.logo)}" readonly>
-        <button type="button" class="btn dark" id="ccBrowse">Browse</button><input type="file" id="ccLogoFile" accept="image/*" hidden></div>`)}
+        <button type="button" class="btn" id="ccBrowse">Browse</button><input type="file" id="ccLogoFile" accept="image/*" hidden></div>`)}
       <div class="section-title">Contact Person</div>
       ${row('ccCName', 'Name', false, inp('ccCName', c.contact.name))}
       ${row('ccCTitle', 'Title', false, inp('ccCTitle', c.contact.title))}
@@ -3565,7 +3564,7 @@ const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrula
 
 function renderNav() {
   const R = ROLES[state.role];
-  $('#privNav').innerHTML = R.nav.map(k => `<a href="#private/${k}" data-nav="${k}">${NAV_SVG[k]}${NAV_LABEL[k]}</a>`).join('');
+  $('#privNav').innerHTML = R.nav.map(k => `<a lang="en" href="#private/${k}" data-nav="${k}">${NAV_SVG[k]}${NAV_LABEL[k]}</a>`).join('');
   $('#welcome').innerHTML = `<b>Welcome ${esc(R.who)}</b><small>${esc(R.sub)}</small>`;
 }
 function setRole(r) {
