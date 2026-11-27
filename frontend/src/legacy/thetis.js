@@ -849,6 +849,22 @@ function openShipActions(btn, s) {
       return;
     }
     if (go === 'ship-rm-feu') { toast('Fuel EU fleet is not supported yet.'); return; }
+    // MRV Emission Report › Edit → geminin MRV raporunu aç (birden çok dönem varsa seçtir)
+    if (go === 'er-edit' && s._imo) {
+      let list = [];
+      try { list = ((await api.emissionReports()).reports || []).filter(r => r.regime === 'Mrv' && String(r.imo) === String(s._imo)); }
+      catch (e) { toast((e && e.message) || 'Could not load emission reports.'); return; }
+      list.sort((a, b) => b.period - a.period);
+      if (!list.length) { toast(`No MRV emission report found for ${s.name}. Create one from Reports › MRV › Create new.`); return; }
+      if (list.length === 1) { showShipEmissionReport(list[0].id); return; }
+      const pick = modal('MRV Emission Reports', `<table class="grid cfg-grid"><thead><tr><th></th><th>Reporting period</th><th>Status</th></tr></thead>
+        <tbody>${list.map((r, i) => `<tr><td><button type="button" class="btn" data-er-open="${i}">Open</button></td><td>${esc(r.period)}</td>
+          <td>${esc(erDetailStatus(r.status))}</td></tr>`).join('')}</tbody></table>`,
+        '<button type="button" class="btn" id="erPickClose">Close</button>', { className: 'cfg-dialog' });
+      $('#erPickClose', pick.el).onclick = pick.close;
+      pick.el.querySelectorAll('[data-er-open]').forEach(b => b.onclick = () => { pick.close(); showShipEmissionReport(list[Number(b.dataset.erOpen)].id); });
+      return;
+    }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
