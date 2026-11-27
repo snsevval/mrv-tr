@@ -270,6 +270,29 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     [HttpPost("{id:guid}/delete")]
     public Task<IActionResult> Delete(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.Sil, body?.Note);
 
+    /// <summary>THETIS "Generate MP document version": durum değişmeden yeni belge sürümü (MP revision tablosu).
+    /// Planın şirketi (aktif sorumluluk) ya da o rejimde atanmış doğrulayıcı üretebilir.</summary>
+    [HttpPost("{id:guid}/document-version")]
+    public async Task<IActionResult> GenerateDocumentVersion(Guid id, NoteRequest? body)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.Status != MonitoringPlanStatus.Silindi);
+        if (plan is null) return NotFound();
+        bool allowed = org!.Type switch
+        {
+            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id),
+            OrganizationType.Dogrulayici => plan.Status != MonitoringPlanStatus.Taslak && await HasActiveAssignment(plan.ShipId, plan.Regime, org.Id),
+            _ => false,
+        };
+        if (!allowed) return Forbid();
+        db.MonitoringPlanEvents.Add(Event(plan, plan.Status, plan.Status, DocumentVersionTrigger, org, user, false, body?.Note));
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(plan.Id, user, org));
+    }
+    private const string DocumentVersionTrigger = "BelgeSurumu";
+
     /// <summary>Değerlendirmesinden 1 yıl geçen planları "Eskidi"ye geçirir (sistem eylemi, olay günlüğüne yazılır).</summary>
     private async Task OutdateExpiredAsync()
     {
@@ -279,7 +302,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         var changed = false;
         foreach (var plan in candidates)
         {
-            var assessedAt = plan.Events.Where(e => !e.Rejected && e.ToStatus == MonitoringPlanStatus.Degerlendirildi)
+            var assessedAt = plan.Events.Where(e => !e.Rejected && e.FromStatus != e.ToStatus && e.ToStatus == MonitoringPlanStatus.Degerlendirildi)
                 .Select(e => (DateTime?)e.At).Max();
             if (assessedAt is null || assessedAt > cutoff) continue;
             plan.Status = MonitoringPlanStatus.Eskidi;
@@ -405,6 +428,13 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         var sources = (await db.EmissionSources.AsNoTracking()
             .Where(item => item.MonitoringPlanId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
             .ToListAsync()).Select(EmissionSourceItem.From);
+        var userIds = plan.Events.Select(e => e.ActorUserId).Where(x => x != null).Distinct().ToList();
+        var userNames = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.UserName ?? "");
+        var companyName = await db.Organizations.AsNoTracking().Where(o => o.Id == plan.CompanyId).Select(o => o.Name).FirstOrDefaultAsync();
+        var verifierName = await db.VerifierAssignments.AsNoTracking()
+            .Where(a => a.ShipId == plan.ShipId && a.Regime == plan.Regime && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
+            .Join(db.Organizations, a => a.VerifierId, o => o.Id, (a, o) => o.Name).FirstOrDefaultAsync();
         var canEditEquipment = EquipmentIsEditable(plan.Status) && actor.Type == OrganizationType.Sirket &&
             plan.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
             await HasActiveResponsibility(plan.ShipId, actor.Id);
@@ -412,13 +442,14 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         {
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
             plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
-            equipment, sources, canEditEquipment,
+            equipment, sources, canEditEquipment, companyName, verifierName,
             availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),
             terminal = MonitoringPlanWorkflow.IsTerminal(plan.Status),
             events = plan.Events.OrderBy(e => e.At).Select(e => new
             {
                 from = e.FromStatus.ToString(), to = e.ToStatus.ToString(), e.Trigger,
                 actorOrgType = e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At,
+                actorUserName = e.ActorUserId != null && userNames.TryGetValue(e.ActorUserId, out var n) ? n : null,
             }),
         };
     }

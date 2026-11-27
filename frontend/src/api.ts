@@ -253,6 +253,7 @@ export interface MpEvent {
   trigger: string
   actorOrgType: string
   actorOrgName?: string
+  actorUserName?: string | null
   rejected: boolean
   note?: string
   at: string
@@ -273,6 +274,8 @@ export interface MpPlan {
   equipment?: MeasuringEquipment[]
   sources?: ReportEmissionSource[]
   canEditEquipment?: boolean
+  companyName?: string | null
+  verifierName?: string | null
 }
 export interface MpListResponse {
   count: number

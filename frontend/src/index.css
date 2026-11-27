@@ -1629,3 +1629,20 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .mp-part-grid .k { color: #555; }
 @media (max-width: 700px) { .mp-part-grid { grid-template-columns: 150px minmax(0, 1fr); } }
 #view > section.detail:first-child { margin-top: 14px; }
+
+/* THETIS v7: onay pencereleri (Submit to Verifier / Assess) + MP revision (belge sürümleri) */
+.mp-confirm { max-width: 360px; line-height: 1.45; }
+.mp-confirm p { margin: 0 0 12px; }
+.mp-confirm p:last-of-type { margin-bottom: 4px; }
+.mp-confirm .vf { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.mp-confirm textarea { width: 100%; box-sizing: border-box; }
+.mp-docv { margin-top: 14px; }
+table.mp-docv-grid { width: 100%; }
+table.mp-docv-grid th, table.mp-docv-grid td { text-align: center; }
+table.mp-docv-grid th.grp { border-bottom: 1px solid #9fb6c1; }
+table.mp-docv-grid td.act { width: 96px; }
+.mp-row-view { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 14px; font-size: 13px; min-width: min(560px, 80vw); }
+.mp-row-view .k { color: #555; }
+.mp-row-view .v { white-space: pre-wrap; }
+.mp-confirm b { font-weight: 700; }
+table.mp-docv-grid thead th { padding-top: 9px; padding-bottom: 9px; }
