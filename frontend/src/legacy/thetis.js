@@ -562,7 +562,7 @@ const LIST_PAGES = {
     ],
     cols: [
       { key: 'imo', label: 'IMO' },
-      { key: 'alert', label: 'Alert' },
+      { key: 'alert', label: 'Alert', html: r => r.alert ? `<span class="ship-alert" data-tip="${esc(r.alert)}" title="${esc(r.alert)}" aria-label="${esc(r.alert)}">⚠</span>` : '' },
       { key: 'name', label: 'Name', tip: true, wide: true },
       { key: 'flag', label: 'Flag', html: r => flag(r.flag) },
       { key: 'type', label: 'Ship Type', tip: true },
@@ -798,12 +798,14 @@ function openShipActions(btn, s) {
   // Gerçek MRV-TR filo işlemleri (yalnız gerçek gemi satırında; backend bağlı)
   // (Doğrulayıcı ata / Atamayı bitir / Sorumluluğu bırak menüden kaldırıldı — kullanıcı isteği)
   const real = '';
+  const blocked = Boolean(s.alert);   // zorunlu gemi bilgisi eksik → MP / ER / Download kullanılamaz (THETIS)
+  const off = label => `<div class="item disabled" aria-disabled="true">${label}</div>`;
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
-    <div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>
-    <div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>
+    ${blocked ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(crud('mp'))}</div>`}
+    ${blocked ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>`}
     <div class="item">FEU Monitoring Plan <span>›</span>${sub(crud('feu'))}</div>
-    <div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`,
+    ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`}`,
   async (go, it) => {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
     if (go === 'mrv-assign') return openAssignVerifier(s);
@@ -849,6 +851,7 @@ function openShipActions(btn, s) {
       return;
     }
     if (go === 'ship-rm-feu') { toast('Fuel EU fleet is not supported yet.'); return; }
+    if (go === 'mp-edit' && s._imo) { openRealPlan(s); return; }
     // MRV Emission Report › Edit → geminin MRV raporunu aç (birden çok dönem varsa seçtir)
     if (go === 'er-edit' && s._imo) {
       let list = [];
@@ -913,7 +916,9 @@ function renderShipEdit(imo, tab) {
   $('#printBtn').onclick = () => window.print();
   $('#dlBtn').onclick = () => toast('Download — ' + s.name);
   $('#histBtn').onclick = () => toast('Data history — ' + s.name);
-  $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => { location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`; }); };
+  $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="mp">MRV Monitoring Plan</div>', () => {
+    if (s._imo) { if (s.alert) toast(s.alert); else openRealPlan(s); return; }
+    location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`; }); };
   $('#erMenu').onclick = e => { e.stopPropagation(); openShipEmissionReportMenu(e.currentTarget, imo); };
   $('#view').querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/${b.dataset.stab}`; });
   renderShipTab(imo, tab);
@@ -3731,6 +3736,161 @@ function renderMonitoringPlan(shipId, mpId, tab) {
   });
 }
 
+
+/* ===================== MRV Monitoring Plan (THETIS) — gerçek plan: My Fleet › Actions › MRV Monitoring Plan › Edit =====================
+   Durum, oluşturma tarihi, ölçüm ekipmanı, emisyon kaynakları ve MP revision sunucudan; gönderim durum makinesiyle. */
+const MP_STATUS_EN = {
+  Taslak: 'Draft', Dogrulayicida: 'Submitted to Verifier', Degerlendirildi: 'Assessed', Revizyonda: 'Under revision',
+  GuncelligiYitirdi: 'Obsolete', IdareyeSunuldu: 'Submitted to Admin Authority',
+};
+const MP_TRIG_EN = {
+  Olusturuldu: 'Created', SurumDegisimi: 'New version created', DogrulayiciyaGonder: 'Submitted to Verifier', Degerlendir: 'Assessed',
+  RevizyonIste: 'Revision requested', RevizyonaAl: 'Plan revised', IdareyeSun: 'Submitted to Admin Authority',
+};
+// MP için zorunlu gemi bilgileri eksikse My Fleet'te ⚠ uyarısı ve MP/ER menüleri pasif (THETIS)
+const shipMissingParticulars = s => [['Name', s.name], ['Ship type', s.type], ['Flag', s.flag]].filter(([, v]) => !String(v || '').trim()).map(([k]) => k);
+const shipAlertText = s => `Monitoring Plan for ${s.name || s.imo} cannot be created due to missing mandatory ship particulars`;
+
+async function openRealPlan(s) {
+  let plans = [];
+  try { plans = ((await api.monitoringPlans()).plans || []).filter(p => String(p.imo) === String(s._imo) && p.regime === 'Mrv' && p.status !== 'GuncelligiYitirdi'); }
+  catch (e) { toast((e && e.message) || 'Could not load monitoring plans.'); return; }
+  plans.sort((a, b) => b.version - a.version);
+  if (plans.length) { location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/mrv-mp/${plans[0].id}/mp-particulars`; return; }
+  const w = modal('Create Monitoring Plan', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">i</span>
+    <p>No MRV monitoring plan exists for ship <b>${esc(s.name)}</b> (IMO ${esc(s.imo)}). Do you want to create a new monitoring plan?</p></div>`,
+    '<button type="button" class="btn" id="mpCreateYes">Create</button><button type="button" class="btn" id="mpCreateNo">Close</button>',
+    { className: 'annual-fill-dialog' });
+  $('#mpCreateNo', w.el).onclick = w.close;
+  $('#mpCreateYes', w.el).onclick = async () => {
+    try {
+      const plan = await api.createPlan(s._imo, 'Mrv');
+      w.close(); toast('Monitoring plan created');
+      location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/mrv-mp/${plan.id}/mp-particulars`;
+    } catch (e) { toast((e && e.message) || 'Could not create the monitoring plan.'); }
+  };
+}
+
+async function renderRealMonitoringPlan(imo, planId, tab) {
+  const view = $('#view');
+  view.innerHTML = messageBoardHtml('mp') + '<section class="detail"><p role="status">Loading monitoring plan…</p></section>';
+  bindMessageBoard('mp');
+  let plan;
+  try { plan = await api.monitoringPlan(planId); }
+  catch (e) { view.innerHTML = messageBoardHtml('mp') + '<div class="placeholder">Monitoring plan not found.</div>'; bindMessageBoard('mp'); return; }
+  const ship = SHIPS.find(x => String(x._imo) === String(imo)) || { imo, _imo: imo, name: plan.shipName, type: '', flag: '', verifier: '', companyName: '' };
+  const mp = monitoringPlan({ ...ship, mpId: 'real-' + planId });   // bölüm metinleri (ship/company/procedures) — bu oturumda
+  tab = MP_TABS.some(([k]) => k === tab) ? tab : 'mp-particulars';
+  const go = t => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/mrv-mp/${planId}/${t}`; };
+  const rerender = () => renderRealMonitoringPlan(imo, planId, tab);
+  const triggers = new Set(plan.availableTriggers || []);
+  const isCompany = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  const status = MP_STATUS_EN[plan.status] || plan.status;
+  const events = (plan.events || []).filter(e => !e.rejected);
+  const firstSubmit = events.find(e => e.trigger === 'DogrulayiciyaGonder');
+  const assessed = events.find(e => e.trigger === 'Degerlendir');
+  const fmtAt = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
+  const can = trig => isCompany && triggers.has(trig);
+
+  const tabBody = () => {
+    switch (tab) {
+      case 'mp-particulars':
+        return `<div class="summary mp mp-part">
+            ${field('Creation date', fmtDMY(plan.createdAt))}${field('Monitoring plan status', status)}
+            ${field('Version', String(plan.version))}${field('Date of first submission to Verifier', firstSubmit ? fmtDMY(firstSubmit.at) : '')}
+            ${field('Date of assessment', assessed ? fmtDMY(assessed.at) : '')}${field('Last update', fmtDMY(plan.updatedAt))}
+          </div>
+          <div class="formbtns"><button class="btn" id="mpPartEdit"${plan.canEditEquipment ? '' : ' disabled'}>Edit</button></div>`;
+      case 'measuring-equipment':
+        return monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment);
+      case 'emission-sources':
+        return monitoringTableHtml(EMISSION_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment);
+      case 'mp-revision':
+        return `<table class="grid cfg-grid mp-rev-grid"><thead><tr><th>Date</th><th>Action</th><th>Status</th><th>Organisation</th><th>Note</th></tr></thead>
+          <tbody>${events.length ? events.slice().reverse().map(e => `<tr><td>${esc(fmtAt(e.at))}</td><td>${esc(MP_TRIG_EN[e.trigger] || e.trigger)}</td>
+            <td>${esc(MP_STATUS_EN[e.to] || e.to)}</td><td>${esc(e.actorOrgName || e.actorOrgType)}</td><td>${esc(e.note || '')}</td></tr>`).join('')
+            : '<tr><td colspan="5">No records found!</td></tr>'}</tbody></table>`;
+      default:
+        return mpTabHtml(tab, mp);
+    }
+  };
+
+  view.innerHTML = `
+  ${messageBoardHtml('mp')}
+  <section class="detail">
+    <div class="bar">
+      <button class="btn" id="toFleet">Back to MyFleet</button>
+      <button class="btn" id="toShip">Ship</button>
+      <span class="right">
+        <button class="btn" id="mpPrint">Print to PDF</button>
+        <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') ? '' : ' disabled'}>Submit to Verifier</button>
+        <button class="btn" id="mpRevise"${can('RevizyonaAl') ? '' : ' disabled'}>Revise plan</button>
+        <button class="btn" id="mpRevalidate" disabled>Revalidate</button>
+        <button class="btn" id="mpClone"${isCompany ? '' : ' disabled'}>Clone</button>
+        <button class="btn" id="mpDelete" disabled title="A monitoring plan cannot be deleted once created; create a new version instead.">Delete</button>
+      </span>
+    </div>
+    <div class="summary mp">
+      ${field('IMO', ship.imo)}${field('Name', ship.name || plan.shipName)}${field('Company', ship.companyName || CURRENT_ME?.organizationName || '')}${field('MP status', status)}
+      ${field('Ship type', ship.type)}${fieldHtml('Flag', flag(ship.flag))}${field('Verifier', ship.verifier || '')}
+    </div>
+    <div class="tabs mp-tabs">${MP_TABS.map(([k, l]) => `<button data-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
+    <div id="tabBody">${tabBody()}</div>
+  </section>`;
+  bindMessageBoard('mp');
+
+  $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
+  $('#toShip').onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
+  view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab));
+  $('#mpPrint').onclick = () => window.print();
+  $('#mpClone').onclick = () => toast('Clone: a new version can be created from Actions › MRV Monitoring Plan once this plan is assessed.');
+
+  // Submit to Verifier / Revise plan → onay → durum makinesi (izinsiz geçiş sunucuda reddedilir)
+  const transition = (ep, title, text) => {
+    const w = modal(title, `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">i</span><p>${text}</p></div>`,
+      '<button type="button" class="btn" id="mpTrYes">Confirm</button><button type="button" class="btn" id="mpTrNo">Close</button>',
+      { className: 'annual-fill-dialog' });
+    $('#mpTrNo', w.el).onclick = w.close;
+    $('#mpTrYes', w.el).onclick = async () => {
+      const b = $('#mpTrYes', w.el); b.disabled = true;
+      try { await api.planAction(planId, ep); w.close(); toast(`${title}: done`); await loadRealShips(CURRENT_ME); rerender(); }
+      catch (e) { b.disabled = false; toast((e && e.message) || 'The action could not be completed.'); }
+    };
+  };
+  $('#mpSubmit').onclick = () => { if (can('DogrulayiciyaGonder')) transition('submit', 'Submit to Verifier',
+    `Monitoring plan status will be changed to <b>Submitted to Verifier</b>. The plan can no longer be edited until the verifier assesses it or requests a revision.`); };
+  $('#mpRevise').onclick = () => { if (can('RevizyonaAl')) transition('revise', 'Revise plan',
+    'The monitoring plan will be reopened for revision. After the changes it must be submitted to the verifier again.'); };
+
+  if (tab === 'mp-particulars') $('#mpPartEdit')?.addEventListener('click', () => toast('Particulars are filled automatically from the plan workflow.'));
+  if (tab === 'measuring-equipment' || tab === 'emission-sources') {
+    const eq = tab === 'measuring-equipment';
+    bindMonitoringTable($('.er-equipment', view), eq ? MEASURING_EQUIPMENT_TABLE : EMISSION_SOURCES_TABLE, (eq ? plan.equipment : plan.sources) || [], {
+      add: value => eq ? api.addPlanEquipment(planId, value) : api.addPlanEmissionSource(planId, value),
+      apply: result => { if (eq) plan.equipment = result.items; else plan.sources = result.items; return result.items; },
+    });
+  }
+  // Diğer bölümler (Ship, Company, prosedürler…): Edit / Save / Cancel — prototip ile aynı davranış
+  $('#mpEdit')?.addEventListener('click', () => { state.mpEdit = tab; rerender(); });
+  view.querySelectorAll('[data-proc-edit]').forEach(b => b.onclick = () => { state.mpEdit = `proc-${b.dataset.procEdit}`; rerender(); });
+  view.querySelectorAll('[data-mp-cancel]').forEach(b => b.onclick = () => { state.mpEdit = null; rerender(); });
+  $('#mpSave')?.addEventListener('click', () => {
+    view.querySelectorAll('#tabBody input[data-o]').forEach(i => { mp[i.dataset.o][i.dataset.k] = i.value.trim(); });
+    state.mpEdit = null; rerender(); toast('Saved.');
+  });
+  view.querySelectorAll('[data-proc-save]').forEach(b => b.onclick = () => {
+    view.querySelectorAll(`textarea[data-proc="${b.dataset.procSave}"]`).forEach(t => { mp.procedures[t.dataset.proc][t.dataset.j] = t.value.trim(); });
+    state.mpEdit = null; rerender(); toast('Saved.');
+  });
+  view.querySelectorAll('[data-gproc-edit]').forEach(b => b.onclick = () => { state.mpEdit = b.dataset.gprocEdit; rerender(); });
+  view.querySelectorAll('[data-gproc-save]').forEach(b => b.onclick = () => {
+    const key = b.dataset.gprocSave;
+    view.querySelectorAll(`textarea[data-gproc="${key}"]`).forEach(t => { mp[key][t.dataset.j] = t.value.trim(); });
+    state.mpEdit = null; rerender(); toast('Saved.');
+  });
+  view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { state.mpSub = b.dataset.sub; state.mpEdit = null; rerender(); });
+}
+
 /* ===================== Public (pre-login) pages ===================== */
 const PUBLIC_TABS = [['eumrv', 'EU MRV'], ['emission-report', 'GHG Emission Report'], ['register', 'Register'], ['faq', 'FAQ']];
 // The real Login button hands off to EU Login (the European Commission's sign-in);
@@ -5428,6 +5588,7 @@ function route() {
   if (section === 'mycompanies' && parts[2] === 'company') renderCompany(parts[3], parts[4]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'edit') renderShipEdit(parts[3], parts[5]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'monitoring-plan') renderMonitoringPlan(parts[3], parts[5], parts[6]);
+  else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'mrv-mp') renderRealMonitoringPlan(decodeURIComponent(parts[3]), parts[5], parts[6]);
   else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
@@ -5471,7 +5632,9 @@ function mapRealShip(s, i, me, assignments, companyName) {
     verifier: (assignments || []).map(a => a.verifierName).join(', '),
     _assignments: assignments || [], _imo: s.imo,
     inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
-    feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '', alert: '',
+    feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '',
+    alert: shipMissingParticulars({ name: s.name, type: s.shipType, flag: s.flag }).length
+      ? shipAlertText({ name: s.name, imo: s.imo }) : '',
   };
 }
 // Gemileri GERÇEK backend'den yükle (sunucu role/kuruma göre süzer):
@@ -5495,6 +5658,16 @@ async function loadRealShips(me) {
 
 // My Fleet: her geminin en son MRV emisyon raporu → Report Status ("MRV: …") + Reporting Period
 async function applyReportStatuses() {
+  try {   // MP Status: geminin güncel MRV izleme planı
+    const { plans } = await api.monitoringPlans();
+    const cur = new Map();
+    for (const p of plans || []) {
+      if (p.regime !== 'Mrv' || p.status === 'GuncelligiYitirdi') continue;
+      const c = cur.get(String(p.imo));
+      if (!c || p.version > c.version) cur.set(String(p.imo), p);
+    }
+    for (const s of SHIPS) if (s._imo) { const p = cur.get(String(s._imo)); s.mp = p ? `MRV: ${MP_STATUS_EN[p.status] || p.status}` : ''; }
+  } catch (e) { /* MP durumu boş kalsın */ }
   try {
     const { reports } = await api.emissionReports();
     const latest = new Map();

@@ -1615,3 +1615,8 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 :is(.cfg-pd-dialog, .cfg-vd-dialog) .modal-x { color: var(--hdr-active); }
 :is(.cfg-pd-dialog, .cfg-vd-dialog) .modal-body { min-height: 0; overflow: auto; padding: 16px 22px; }
 :is(.cfg-pd-dialog, .cfg-vd-dialog) .modal-foot { background: var(--band); flex-shrink: 0; justify-content: space-between; }
+
+/* My Fleet Alert (⚠ eksik zorunlu gemi bilgisi) + MP particulars / revision */
+.ship-alert { display: inline-block; color: #e0a10a; font-size: 18px; line-height: 1; cursor: help; }
+.mp-part { margin-top: 12px; }
+.mp-rev-grid { margin-top: 12px; }
