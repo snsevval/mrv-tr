@@ -3799,8 +3799,13 @@ const FEU_MP_TABS = [
   ['ccs-ccu', 'CCS and CCU'], ['substitute', 'Substitute sources<br>of energy'], ['navigation', 'Navigation'], ['control-activities', 'Control<br>activities'],
   ['further-info', 'Further<br>info.'], ['assessment', 'Assessment'], ['mp-revision', 'MP<br>revision'], ['docs', 'Docs'],
 ];
-// THETIS v7.0.1: MRV MP sekmeleri de ekran görüntülerindeki sırayla birebir aynı
-const MRV_MP_TABS = FEU_MP_TABS;
+// THETIS v7 MRV MP sekmeleri (Non conformities yerine Assessment)
+const MRV_MP_TABS = [
+  ['mp-particulars', 'MP<br>particulars'], ['ship', 'Ship'], ['company', 'Company'], ['measuring-equipment', 'Measuring<br>equipment'],
+  ['emission-sources', 'Emission<br>sources'], ['fuel-tanks', 'Fuel<br>tanks'], ['fuel-types', 'Fuel types<br>and EF'], ['fuel-consumption', 'Fuel<br>consump.'],
+  ['ccs-ccu', 'CCS and CCU'], ['navigation', 'Navigation'], ['cargo', 'Cargo'], ['control-activities', 'Control<br>activities'],
+  ['further-info', 'Further<br>info.'], ['assessment', 'Assessment'], ['mp-revision', 'MP<br>revision'], ['docs', 'Docs'],
+];
 // Fuel consumers tablosu (THETIS v7 sütunları)
 const fuelConsumersTable = () => ({
   label: 'Fuel consumers', singular: 'fuel consumer', variant: 'er-sources-grid',
