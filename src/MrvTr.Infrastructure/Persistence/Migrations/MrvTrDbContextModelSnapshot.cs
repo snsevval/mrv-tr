@@ -866,6 +866,16 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<string>("AccreditationNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CompanyCountry")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
@@ -874,13 +884,28 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("CompanyNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("CompanyRef")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("Nab")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<bool>("NoticeDismissed")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Observation")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<DateTime>("RequestedAt")
                         .HasColumnType("timestamp with time zone");
@@ -921,6 +946,53 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.HasIndex("VerifierId", "Status");
 
                     b.ToTable("VerifierPartnerships");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.VerifierPartnershipEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Observation")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("PartnershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartnershipId", "At");
+
+                    b.ToTable("VerifierPartnershipEvents");
                 });
 
             modelBuilder.Entity("MrvTr.Infrastructure.Identity.ApplicationUser", b =>
@@ -1279,6 +1351,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Verifier");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.VerifierPartnershipEvent", b =>
+                {
+                    b.HasOne("MrvTr.Domain.VerifierPartnership", "Partnership")
+                        .WithMany("Events")
+                        .HasForeignKey("PartnershipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Partnership");
+                });
+
             modelBuilder.Entity("MrvTr.Infrastructure.Identity.ApplicationUser", b =>
                 {
                     b.HasOne("MrvTr.Domain.Organization", "Organization")
@@ -1301,6 +1384,11 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>
+                {
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.VerifierPartnership", b =>
                 {
                     b.Navigation("Events");
                 });

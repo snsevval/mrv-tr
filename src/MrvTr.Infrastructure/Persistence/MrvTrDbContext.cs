@@ -39,6 +39,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<MeasurementEquipment> MeasurementEquipment => Set<MeasurementEquipment>();
     public DbSet<EmissionSource> EmissionSources => Set<EmissionSource>();
     public DbSet<VerifierPartnership> VerifierPartnerships => Set<VerifierPartnership>();
+    public DbSet<VerifierPartnershipEvent> VerifierPartnershipEvents => Set<VerifierPartnershipEvent>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -215,8 +216,24 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.VerifierCountry).HasMaxLength(100);
             e.Property(x => x.Accreditation).HasMaxLength(40);
             e.Property(x => x.RequestedByUserId).HasMaxLength(450);
+            e.Property(x => x.CompanyNumber).HasMaxLength(20);
+            e.Property(x => x.CompanyCountry).HasMaxLength(100);
+            e.Property(x => x.AccreditationNumber).HasMaxLength(40);
+            e.Property(x => x.Nab).HasMaxLength(200);
+            e.Property(x => x.Observation).HasMaxLength(1000);
             e.HasIndex(x => new { x.CompanyId, x.CompanyRef });
             e.HasIndex(x => new { x.VerifierId, x.Status });
+        });
+
+        builder.Entity<VerifierPartnershipEvent>(e =>
+        {
+            e.HasOne(x => x.Partnership).WithMany(p => p.Events).HasForeignKey(x => x.PartnershipId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.Property(x => x.Entity).HasMaxLength(20);
+            e.Property(x => x.Action).HasMaxLength(20);
+            e.Property(x => x.Observation).HasMaxLength(1000);
+            e.HasIndex(x => new { x.PartnershipId, x.At });
         });
 
         builder.Entity<ApplicationUser>(e =>

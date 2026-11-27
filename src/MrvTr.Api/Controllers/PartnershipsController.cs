@@ -9,11 +9,15 @@ using MrvTr.Infrastructure.Persistence;
 namespace MrvTr.Api.Controllers;
 
 public record RequestPartnershipRequest(
-    string CompanyRef, string CompanyName, string VerifierNumber, string VerifierName,
-    string? VerifierCountry, string Accreditation, Guid? VerifierId);
+    string CompanyRef, string? CompanyNumber, string CompanyName, string? CompanyCountry,
+    string VerifierNumber, string VerifierName, string? VerifierCountry, string Accreditation,
+    string? AccreditationNumber, string? Nab, Guid? VerifierId);
+
+public record ObservationRequest(string? Observation);
 
 /// <summary>
-/// Verifiers partnerships (THETIS): şirket ortaklık ister (Pending) → doğrulayıcı kabul/ret eder.
+/// Verifiers partnerships (THETIS): şirket ortaklık ister (Pending) → doğrulayıcı kabul (Established) / ret eder;
+/// şirket bekleyeni geri çekebilir, kurulmuşu sonlandırabilir. Her adım "Partnership history"ye yazılır.
 /// Şirket yalnız kendi isteklerini, doğrulayıcı yalnız kendisine gelenleri görür.
 /// </summary>
 [ApiController]
@@ -29,29 +33,56 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return (me, org);
     }
 
-    private static object Dto(VerifierPartnership p) => new
+    private static object Dto(VerifierPartnership p, bool withHistory = false) => new
     {
-        p.Id, p.CompanyRef, p.CompanyName, p.VerifierId, number = p.VerifierNumber, name = p.VerifierName,
-        country = p.VerifierCountry, accreditation = p.Accreditation, status = p.Status.ToString(),
-        p.RequestedAt, p.RespondedAt, p.NoticeDismissed,
-        companyOrg = p.Company?.Name,
+        p.Id, p.CompanyRef, p.CompanyNumber, p.CompanyName, p.CompanyCountry, p.VerifierId,
+        number = p.VerifierNumber, name = p.VerifierName, country = p.VerifierCountry,
+        accreditation = p.Accreditation, p.AccreditationNumber, p.Nab, status = p.Status.ToString(),
+        p.Observation, p.RequestedAt, p.RespondedAt, p.NoticeDismissed, companyOrg = p.Company?.Name,
+        history = withHistory
+            ? p.Events.OrderByDescending(e => e.At).Select(e => new
+            {
+                e.At, user = e.UserName, entity = e.Entity, action = e.Action, status = e.Status.ToString(), e.Observation,
+            })
+            : null,
     };
+
+    // Olay açıkça Added olarak eklenir (izlenen bir ortaklığın koleksiyonuna, anahtarı dolu yeni nesne eklemek EF'te Update sanılır)
+    private void Log(VerifierPartnership p, ApplicationUser me, string entity, string action, string observation = "") =>
+        db.VerifierPartnershipEvents.Add(new VerifierPartnershipEvent
+        {
+            PartnershipId = p.Id, UserId = me.Id, UserName = string.IsNullOrWhiteSpace(me.FullName) ? me.UserName ?? "" : me.FullName,
+            Entity = entity, Action = action, Status = p.Status, Observation = observation,
+        });
+
+    private IQueryable<VerifierPartnership> Visible(Organization org)
+    {
+        var q = db.VerifierPartnerships.Include(p => p.Company).AsQueryable();
+        return org.Type switch
+        {
+            OrganizationType.Sirket => q.Where(p => p.CompanyId == org.Id),
+            OrganizationType.Dogrulayici => q.Where(p => p.VerifierId == org.Id),
+            _ => q.Where(_ => false),
+        };
+    }
 
     [HttpGet]
     public async Task<IActionResult> List()
     {
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
-        var q = db.VerifierPartnerships.AsNoTracking().Include(p => p.Company)
-            .Where(p => p.Status != PartnershipStatus.Cancelled);
-        q = org.Type switch
-        {
-            OrganizationType.Sirket => q.Where(p => p.CompanyId == org.Id),
-            OrganizationType.Dogrulayici => q.Where(p => p.VerifierId == org.Id),
-            _ => q.Where(_ => false),
-        };
-        var rows = await q.OrderBy(p => p.RequestedAt).ToListAsync();
-        return Ok(rows.Select(Dto));
+        var rows = await Visible(org).AsNoTracking().Where(p => p.Status != PartnershipStatus.Cancelled)
+            .OrderBy(p => p.RequestedAt).ToListAsync();
+        return Ok(rows.Select(p => Dto(p)));
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> Get(Guid id)
+    {
+        var (me, org) = await CurrentAsync();
+        if (me is null || org is null) return Unauthorized();
+        var p = await Visible(org).AsNoTracking().Include(x => x.Events).FirstOrDefaultAsync(x => x.Id == id);
+        return p is null ? NotFound() : Ok(Dto(p, withHistory: true));
     }
 
     [HttpPost]
@@ -66,23 +97,26 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (req.Accreditation is not ("Accredited" or "Pending"))
             return UnprocessableEntity(new { message = "To establish a partnership, verifier accreditation status has to be Accredited or Pending." });
         var exists = await db.VerifierPartnerships.AnyAsync(p => p.CompanyId == org.Id && p.CompanyRef == req.CompanyRef
-            && p.VerifierNumber == req.VerifierNumber && (p.Status == PartnershipStatus.Pending || p.Status == PartnershipStatus.Accepted));
+            && p.VerifierNumber == req.VerifierNumber && (p.Status == PartnershipStatus.Pending || p.Status == PartnershipStatus.Established));
         if (exists) return Conflict(new { message = "A partnership with this verifier already exists." });
         if (req.VerifierId is Guid vid && !await db.Organizations.AnyAsync(o => o.Id == vid && o.Type == OrganizationType.Dogrulayici))
             return BadRequest(new { message = "Unknown verifier." });
 
         var p = new VerifierPartnership
         {
-            CompanyId = org.Id, CompanyRef = req.CompanyRef.Trim(), CompanyName = req.CompanyName.Trim(),
+            CompanyId = org.Id, CompanyRef = req.CompanyRef.Trim(), CompanyNumber = req.CompanyNumber?.Trim() ?? "",
+            CompanyName = req.CompanyName.Trim(), CompanyCountry = req.CompanyCountry?.Trim() ?? "",
             VerifierId = req.VerifierId, VerifierNumber = req.VerifierNumber.Trim(), VerifierName = req.VerifierName.Trim(),
-            VerifierCountry = req.VerifierCountry?.Trim() ?? "", Accreditation = req.Accreditation, RequestedByUserId = me.Id,
+            VerifierCountry = req.VerifierCountry?.Trim() ?? "", Accreditation = req.Accreditation,
+            AccreditationNumber = req.AccreditationNumber?.Trim() ?? "", Nab = req.Nab?.Trim() ?? "", RequestedByUserId = me.Id,
         };
+        Log(p, me, "Company", "Request");
         db.VerifierPartnerships.Add(p);
         await db.SaveChangesAsync();
         return Ok(Dto(p));
     }
 
-    private async Task<IActionResult> RespondAsync(Guid id, PartnershipStatus to)
+    private async Task<IActionResult> RespondAsync(Guid id, bool accept)
     {
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
@@ -90,46 +124,63 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var p = await db.VerifierPartnerships.Include(x => x.Company).FirstOrDefaultAsync(x => x.Id == id && x.VerifierId == org.Id);
         if (p is null) return NotFound();
         if (p.Status != PartnershipStatus.Pending) return Conflict(new { message = "Only pending requests can be answered." });
-        p.Status = to;
+        p.Status = accept ? PartnershipStatus.Established : PartnershipStatus.Rejected;
         p.RespondedAt = DateTime.UtcNow;
+        Log(p, me, "Verifier", accept ? "Accept" : "Reject");
         await db.SaveChangesAsync();
         return Ok(Dto(p));
     }
 
     [HttpPost("{id:guid}/accept")]
-    public Task<IActionResult> Accept(Guid id) => RespondAsync(id, PartnershipStatus.Accepted);
+    public Task<IActionResult> Accept(Guid id) => RespondAsync(id, accept: true);
 
     [HttpPost("{id:guid}/reject")]
-    public Task<IActionResult> Reject(Guid id) => RespondAsync(id, PartnershipStatus.Rejected);
+    public Task<IActionResult> Reject(Guid id) => RespondAsync(id, accept: false);
 
-    private async Task<(VerifierPartnership? p, IActionResult? error)> OwnAsync(Guid id)
-    {
-        var (me, org) = await CurrentAsync();
-        if (me is null || org is null) return (null, Unauthorized());
-        if (org.Type != OrganizationType.Sirket) return (null, Forbid());
-        var p = await db.VerifierPartnerships.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == org.Id);
-        return p is null ? (null, NotFound()) : (p, null);
-    }
-
-    /// <summary>Şirket ortaklığı iptal eder (geçmiş korunur).</summary>
+    /// <summary>Şirket: bekleyen isteği geri çeker (Cancelled) ya da kurulmuş ortaklığı sonlandırır (Terminated).</summary>
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Cancel(Guid id)
     {
-        var (p, error) = await OwnAsync(id);
-        if (error is not null) return error;
-        p!.Status = PartnershipStatus.Cancelled;
-        p.RespondedAt ??= DateTime.UtcNow;
+        var (me, org) = await CurrentAsync();
+        if (me is null || org is null) return Unauthorized();
+        if (org.Type != OrganizationType.Sirket || me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var p = await db.VerifierPartnerships.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == org.Id);
+        if (p is null) return NotFound();
+        if (p.Status is not (PartnershipStatus.Pending or PartnershipStatus.Established))
+            return Conflict(new { message = "This partnership is no longer active." });
+        var pending = p.Status == PartnershipStatus.Pending;
+        p.Status = pending ? PartnershipStatus.Cancelled : PartnershipStatus.Terminated;
+        Log(p, me, "Company", pending ? "Cancel" : "Terminate");
         await db.SaveChangesAsync();
-        return Ok(new { cancelled = true });
+        return Ok(new { status = p.Status.ToString() });
     }
 
-    /// <summary>"Verifier X has accepted your partnership request" bandını kapat.</summary>
+    /// <summary>Ortaklık gözlemi (Observation) — iki taraf da yazabilir, geçmişe işlenir.</summary>
+    [HttpPut("{id:guid}/observation")]
+    public async Task<IActionResult> SetObservation(Guid id, ObservationRequest req)
+    {
+        var (me, org) = await CurrentAsync();
+        if (me is null || org is null) return Unauthorized();
+        if (me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var p = await Visible(org).FirstOrDefaultAsync(x => x.Id == id);
+        if (p is null) return NotFound();
+        var text = (req.Observation ?? "").Trim();
+        if (text.Length > 1000) return BadRequest(new { message = "Observation is too long (max 1000 characters)." });
+        p.Observation = text;
+        Log(p, me, org.Type == OrganizationType.Dogrulayici ? "Verifier" : "Company", "Observation", text);
+        await db.SaveChangesAsync();
+        return Ok(new { saved = true });
+    }
+
+    /// <summary>"Verifier X has accepted your partnership request" bandını kapat (Dismiss message).</summary>
     [HttpPost("{id:guid}/dismiss")]
     public async Task<IActionResult> Dismiss(Guid id)
     {
-        var (p, error) = await OwnAsync(id);
-        if (error is not null) return error;
-        p!.NoticeDismissed = true;
+        var (me, org) = await CurrentAsync();
+        if (me is null || org is null) return Unauthorized();
+        var p = await db.VerifierPartnerships.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == org.Id);
+        if (p is null) return NotFound();
+        p.NoticeDismissed = true;
         await db.SaveChangesAsync();
         return Ok(new { dismissed = true });
     }

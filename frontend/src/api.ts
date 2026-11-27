@@ -52,7 +52,13 @@ export interface Partnership {
   name: string
   country: string
   accreditation: string
-  status: 'Pending' | 'Accepted' | 'Rejected' | 'Cancelled'
+  accreditationNumber: string
+  nab: string
+  companyNumber: string
+  companyCountry: string
+  observation: string
+  status: 'Pending' | 'Established' | 'Rejected' | 'Cancelled' | 'Terminated'
+  history: { at: string; user: string; entity: string; action: string; status: string; observation: string }[] | null
   requestedAt: string
   respondedAt: string | null
   noticeDismissed: boolean
@@ -422,6 +428,12 @@ export const api = {
   // Verifiers partnerships: şirket ister (Pending) → doğrulayıcı kabul/ret eder
   async partnerships(): Promise<Partnership[]> {
     return ok<Partnership[]>(await fetch('/api/partnerships', opts))
+  },
+  async partnership(id: string): Promise<Partnership> {
+    return ok<Partnership>(await fetch(`/api/partnerships/${id}`, opts))
+  },
+  async setPartnershipObservation(id: string, observation: string): Promise<void> {
+    await ok(await fetch(`/api/partnerships/${id}/observation`, { ...jsonPost({ observation }), method: 'PUT' }))
   },
   async requestPartnership(req: Record<string, unknown>): Promise<Partnership> {
     return ok<Partnership>(await fetch('/api/partnerships', jsonPost(req)))
