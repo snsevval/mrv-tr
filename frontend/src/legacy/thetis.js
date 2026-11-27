@@ -712,6 +712,7 @@ function renderListPage(pid) {
   ${P.footer ? P.footer() : ''}`;
 
   if (!P.public) bindMessageBoard(pid);
+  if (pid === 'myfleet') fillPartnerBand();
   const view = $('#view');
   const rerender = () => { readFilters(); renderListPage(pid); };
   // Keep typed-but-not-searched values when the page re-renders (sorting, paging, row selection).
@@ -975,14 +976,15 @@ function cfgCompanies() { try { return JSON.parse(localStorage.getItem(cfgKey())
 function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(list)); } catch (e) { /* depolama yok */ } }
 
 function renderConfig(tab) {
+  if (CURRENT_ME?.workspace === 'Dogrulayici') return renderVerifierConfig();
+  if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
   tab = tab || state.cfgTab || 'users';
   state.cfgTab = tab;
   const me = CURRENT_ME || {};
   const companies = cfgCompanies();
   const band = !companies.length
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
-    : (companies.every(c => !(c.partnerships || []).length)
-      ? '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>' : '');
+    : cfgPartnerBand();
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
     <div class="cfg-summary">
@@ -994,6 +996,7 @@ function renderConfig(tab) {
     <div id="cfgBody"></div>
   </section>`;
   $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
+  if (companies.length && PARTNERSHIPS) fillPartnerBand();
   const body = $('#cfgBody');
   if (tab === 'users') {
     // Kullanıcılar sunucudan (kurumun tüm kullanıcıları); Add User → gerçek giriş yapabilen "created user"
@@ -1045,7 +1048,7 @@ function renderConfig(tab) {
       <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
     <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
       <td><button class="btn split" data-cfg-co="${esc(c.id)}">Actions<i></i></button></td><td>${esc(c.number)}</td><td>${esc(c.name)}</td>
-      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc((c.partnerships || []).length)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
+      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc(cfgPartnersOf(c).filter(p => p.status === 'Accepted').length)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
       : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(companies.length ? 1 : 0, companies.length ? 1 : 0, !companies.length)}<span class="cfg-count">${companies.length
       ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
@@ -1175,33 +1178,65 @@ function openCfgUser(onSaved, user) {
   (edit ? $('#cuName', el) : $('#cuUser', el)).focus();
 }
 
-// ---- Verifiers partnerships (THETIS): şirket doğrulayıcı arar → Request partnership → doğrulayıcı kabul eder ----
+// ---- Verifiers partnerships (THETIS): şirket doğrulayıcı arar → Verifier details → Request partnership → Confirm → Pending
+//      → doğrulayıcı Config'te kabul eder → şirkete "has accepted your partnership request" bandı. Kayıtlar sunucuda. ----
 const CFG_VERIFIER_DIRECTORY = [
-  ['54125', 'VH Veritas Portugal', 'Av. da Liberdade 110', 'Lisbon', 'Portugal', 'Accredited'],
-  ['50311', 'DNV', 'Veritasveien 1', 'Høvik', 'Norway', 'Accredited'],
-  ['50422', 'Bureau Veritas Marine & Offshore', '8 Cours du Triangle', 'Paris', 'France', 'Accredited'],
-  ['50533', 'Türk Loydu Uygunluk Değerlendirme Hizmetleri A.Ş.', 'Tersaneler Cad. 26, Tuzla', 'Istanbul', 'Türkiye', 'Accredited'],
-  ['50644', 'Lloyd\'s Register EMEA', '71 Fenchurch Street', 'London', 'United Kingdom', 'Accredited'],
-  ['50755', 'RINA Services S.p.A.', 'Via Corsica 12', 'Genoa', 'Italy', 'Accredited'],
-  ['50866', 'Hellenic Verification Services', 'Akti Miaouli 85', 'Piraeus', 'Greece', 'Not accredited'],
+  // number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab
+  ['54125', 'VH Veritas Portugal', 'Av. da Liberdade 423, 2 Esq Lisboa', 'Lisbon', 'Portugal', 'Accredited', 'Europa', 'Vitor Helm', '4435DDF', 'Portuguese National Accreditation Body'],
+  ['50311', 'DNV', 'Veritasveien 1', 'Høvik', 'Norway', 'Accredited', 'Europe', '', 'NA-0311', 'Norwegian Accreditation'],
+  ['50422', 'Bureau Veritas Marine & Offshore', '8 Cours du Triangle', 'Paris', 'France', 'Accredited', 'Europe', '', 'FR-4-0422', 'COFRAC'],
+  ['50533', 'Türk Loydu Uygunluk Değerlendirme Hizmetleri A.Ş.', 'Tersaneler Cad. 26, Tuzla', 'Istanbul', 'Türkiye', 'Accredited', 'Europe', '', 'AB-0533-D', 'TÜRKAK'],
+  ['50644', 'Lloyd\'s Register EMEA', '71 Fenchurch Street', 'London', 'United Kingdom', 'Pending', 'Europe', '', '', 'UKAS'],
+  ['50755', 'RINA Services S.p.A.', 'Via Corsica 12', 'Genoa', 'Italy', 'Accredited', 'Europe', '', 'IT-0755', 'ACCREDIA'],
+  ['50866', 'Hellenic Verification Services', 'Akti Miaouli 85', 'Piraeus', 'Greece', 'Not accredited', 'Europe', '', '', ''],
 ];
+let PARTNERSHIPS = null;   // sunucudan: şirket → kendi istekleri, doğrulayıcı → kendisine gelenler
+async function loadPartnerships() {
+  try { PARTNERSHIPS = await api.partnerships(); } catch (e) { PARTNERSHIPS = PARTNERSHIPS || []; }
+  return PARTNERSHIPS;
+}
+const cfgPartnersOf = c => (PARTNERSHIPS || []).filter(p => p.companyRef === String(c.id));
+const PARTNER_STATUS = { Pending: 'Pending', Accepted: 'Accepted', Rejected: 'Rejected' };
+
+// Bilgi bandı (My Fleet + Config): kabul edilmiş + kapatılmamış ortaklık → "has accepted…"; hiç kabul yok → "No verifier partnership…"
+function partnerBandHtml() {
+  const list = PARTNERSHIPS || [];
+  const fresh = list.find(p => p.status === 'Accepted' && !p.noticeDismissed);
+  if (fresh) return `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> Verifier ${esc(fresh.name)} has accepted your partnership request.
+    You can now add ships to your fleet and associate the Verifier to each relevant ship.<button type="button" class="cfg-band-close" data-pdismiss="${esc(fresh.id)}" aria-label="Close">×</button></div>`;
+  return list.some(p => p.status === 'Accepted') ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
+}
 function cfgPartnerBand() {
   if (CURRENT_ME?.workspace !== 'Sirket') return '';
-  const any = cfgCompanies().some(c => (c.partnerships || []).length);
-  return any ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
+  return `<div id="cfgPartnerBand">${PARTNERSHIPS ? partnerBandHtml() : ''}</div>`;
+}
+async function fillPartnerBand() {
+  if (CURRENT_ME?.workspace !== 'Sirket') return;
+  await loadPartnerships();
+  const box = document.getElementById('cfgPartnerBand');
+  if (!box) return;
+  box.innerHTML = partnerBandHtml();
+  box.onclick = async e => {
+    const b = e.target.closest('[data-pdismiss]'); if (!b) return;
+    try { await api.dismissPartnershipNotice(b.dataset.pdismiss); } catch (err) { /* yine de gizle */ }
+    const p = (PARTNERSHIPS || []).find(x => x.id === b.dataset.pdismiss); if (p) p.noticeDismissed = true;
+    box.innerHTML = partnerBandHtml();
+  };
 }
 function cfgPersist(c) {
   const list = cfgCompanies();
   const i = list.findIndex(x => x.id === c.id);
-  if (i >= 0) { list[i] = { ...list[i], partnerships: c.partnerships, documents: c.documents }; cfgSave(list); }
+  if (i >= 0) { list[i] = { ...list[i], documents: c.documents }; cfgSave(list); }
 }
-function cfgDrawPartners(el, c) {
+async function cfgDrawPartners(el, c) {
   const box = $('[data-cc-pane="partners"]', el);
-  const rows = c.partnerships || [];
+  await loadPartnerships();
+  if (!box.isConnected) return;
+  const rows = cfgPartnersOf(c).filter(p => p.status !== 'Rejected');
   box.innerHTML = `<table class="grid cfg-grid cfg-pgrid"><thead><tr><th></th><th>Number</th><th>Name</th><th>Country</th><th>Partnership</th><th>Accreditation status</th></tr></thead>
     <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-cc-prow="${i}">Actions<i></i></button></td>
       <td>${esc(r.number)}</td><td class="cfg-ellipsis" title="${esc(r.name)}">${esc(r.name)}</td><td>${esc(r.country)}</td>
-      <td>${esc(r.status)}</td><td>${esc(r.accreditation)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+      <td>${esc(PARTNER_STATUS[r.status] || r.status)}</td><td>${esc(r.accreditation)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(rows.length ? 1 : 0, rows.length ? 1 : 0, !rows.length)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
       <span class="cfg-count">${rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>
     <div class="pagebtns"><button type="button" class="btn" id="ccAddVerifier">Add verifier</button></div>`;
@@ -1210,17 +1245,58 @@ function cfgDrawPartners(el, c) {
     const b = e.target.closest('[data-cc-prow]'); if (!b) return; e.stopPropagation();
     const r = rows[Number(b.dataset.ccProw)];
     popup(b, '<div class="item" data-go="cancel">Cancel partnership</div>', () => {
-      if (!confirm(`Cancel the partnership with ${r.name}?`)) return;
-      c.partnerships = rows.filter(x => x !== r); cfgPersist(c); cfgDrawPartners(el, c);
+      const w = modal('Confirmation message', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">i</span>
+        <p>The partnership with Verifier ${esc(r.name)} will be cancelled. Do you want to continue?</p></div>`,
+        '<button type="button" class="btn" id="pcYes">Confirm</button><button type="button" class="btn" id="pcNo">Close</button>',
+        { stacked: true, className: 'annual-fill-dialog' });
+      $('#pcNo', w.el).onclick = w.close;
+      $('#pcYes', w.el).onclick = async () => {
+        try { await api.cancelPartnership(r.id); w.close(); cfgDrawPartners(el, c); }
+        catch (err) { toast(err.message || 'Could not cancel the partnership.'); }
+      };
     });
   };
 }
+// Verifier details (THETIS) → Request partnership → Confirmation message → Confirm → Pending
+function cfgVerifierDetails(d, c, onDone) {
+  const taken = cfgPartnersOf(c).some(p => p.number === d.number && (p.status === 'Pending' || p.status === 'Accepted'));
+  const canAsk = (d.accreditation === 'Accredited' || d.accreditation === 'Pending') && !taken;
+  const w = modal('Verifier details', `<div class="cfg-vdetails">
+      ${[['Number', d.number], ['Name', d.name], ['Country', d.country], ['Principal place of business', d.ppb], ['Address', d.address],
+        ['Registered by', d.registeredBy], ['Accreditation status', d.accreditation], ['Accreditation number', d.accNumber], ['NAB', d.nab]]
+        .map(([k, v]) => `<div class="cfg-vd-row"><span>${k}</span><b>${esc(v || '')}</b></div>`).join('')}
+      ${canAsk ? '' : `<p class="cfg-note">${taken ? 'A partnership with this verifier already exists for this company.'
+        : 'To establish a partnership, Verifier accreditation status has to be Accredited or Pending.'}</p>`}</div>`,
+    `<button type="button" class="btn" id="vdAsk"${canAsk ? '' : ' disabled'}>Request partnership</button><button type="button" class="btn" id="vdClose">Close</button>`,
+    { stacked: true, className: 'cfg-vd-dialog' });
+  $('#vdClose', w.el).onclick = w.close;
+  $('#vdAsk', w.el).onclick = () => {
+    if (!canAsk) return;
+    const cm = modal('Confirmation message', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">i</span>
+      <div><p>An email will be sent to Verifier ${esc(d.name)} requesting to establish a partnership to become verifier of ships of the ${esc(c.name)}</p>
+      <p>Selecting ships for which the company will be responsible can only be done once the partnership has been accepted by the verifier.</p>
+      <p>In case support is needed, please contact the THETIS MRV Help Desk through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></p></div></div>`,
+      '<button type="button" class="btn" id="pcConfirm">Confirm</button><button type="button" class="btn" id="pcClose">Close</button>',
+      { stacked: true, className: 'annual-fill-dialog' });
+    $('#pcClose', cm.el).onclick = cm.close;
+    $('#pcConfirm', cm.el).onclick = async () => {
+      const btn = $('#pcConfirm', cm.el); btn.disabled = true;
+      try {
+        await api.requestPartnership({ companyRef: String(c.id), companyName: c.name, verifierNumber: d.number, verifierName: d.name,
+          verifierCountry: d.country, accreditation: d.accreditation, verifierId: d.id || null });
+        cm.close(); w.close(); onDone();
+      } catch (err) { btn.disabled = false; toast(err.message || 'Could not send the partnership request.'); }
+    };
+  };
+}
 async function cfgAddVerifier(el, c) {
-  let directory = CFG_VERIFIER_DIRECTORY.map(([number, name, address, city, country, accreditation]) => ({ number, name, address, city, country, accreditation }));
-  try {   // sistemdeki gerçek (yetkili) doğrulayıcı kuruluşlar da listelenir
+  let directory = CFG_VERIFIER_DIRECTORY.map(([number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab]) =>
+    ({ number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab }));
+  try {   // sistemde kayıtlı (yetkili) doğrulayıcı kuruluşlar — bunların kabulü gerçek doğrulayıcı kullanıcısından gelir
     const real = (await api.authorizedVerifiers()).verifiers || [];
     real.forEach((v, i) => { if (!directory.some(d => d.name === v.name))
-      directory.push({ number: String(60000 + i), name: v.name, address: '', city: '', country: 'Türkiye', accreditation: 'Accredited', id: v.id }); });
+      directory.push({ number: String(60001 + i), name: v.name, address: '', city: '', country: 'Türkiye', accreditation: 'Accredited',
+        ppb: 'Europe', registeredBy: '', accNumber: '', nab: 'TÜRKAK', id: v.id }); });
   } catch (e) { /* örnek liste yeterli */ }
   const w = modal('Add verifier', `<div class="cfg-vsearch"><label for="cvQ">Verifier</label><input id="cvQ"><button type="button" class="btn" id="cvGo">Search</button></div>
     <table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number ↑</th><th>Name</th><th>Address</th><th>City</th><th>Country</th><th>Accreditation<br>status</th></tr></thead>
@@ -1250,17 +1326,42 @@ async function cfgAddVerifier(el, c) {
   $('#cvClose', wel).onclick = w.close;
   $('#cvRows', wel).onclick = e => {
     const b = e.target.closest('[data-cv]'); if (!b) return; e.stopPropagation();
-    const d = found[Number(b.dataset.cv)];
-    const already = (c.partnerships || []).some(r => r.number === d.number);
-    const ok = d.accreditation === 'Accredited' && !already;
-    popup(b, `<div class="item${ok ? '' : ' disabled'}" data-go="request">Request partnership</div>`, () => {
-      if (!ok) { toast(already ? 'A partnership with this verifier already exists.' : 'Only accredited verifiers can be selected.'); return; }
-      c.partnerships = [...(c.partnerships || []), { number: d.number, name: d.name, country: d.country, accreditation: d.accreditation,
-        status: 'Requested', verifierId: d.id || null, requestedAt: new Date().toISOString() }];
-      cfgPersist(c); w.close(); cfgDrawPartners(el, c); toast(`Partnership request sent to ${d.name}`);
-    });
+    cfgVerifierDetails(found[Number(b.dataset.cv)], c, () => { w.close(); cfgDrawPartners(el, c); });
   };
   $('#cvQ', wel).focus();
+}
+
+// Doğrulayıcı Config: kendisine gelen ortaklık istekleri → Accept / Reject
+async function renderVerifierConfig() {
+  const me = CURRENT_ME || {};
+  $('#view').innerHTML = `<div id="vcBand"></div><section class="detail cfg">
+    <div class="cfg-summary">${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('Organisation', me.organizationName || '')}
+      ${field('Entity', 'Verifier')}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('', '')}</div>
+    <div class="tabs"><button class="active" type="button">Companies partnerships</button></div>
+    <div id="vcBody"><p>Loading…</p></div></section>`;
+  const draw = async () => {
+    const rows = (await loadPartnerships()).slice().sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1));
+    const body = $('#vcBody'); if (!body) return;
+    const pending = rows.filter(r => r.status === 'Pending').length;
+    $('#vcBand').innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
+    body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Company</th><th>Registered by</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
+      <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-vc="${i}">Actions<i></i></button></td>
+        <td>${esc(r.companyName)}</td><td>${esc(r.companyOrg || '')}</td><td>${esc(fmtDMY(r.requestedAt))}</td><td>${esc(r.status)}</td>
+        <td>${esc(r.respondedAt ? fmtDMY(r.respondedAt) : '')}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+      <div class="pager">${pagerHtml(rows.length ? 1 : 0, rows.length ? 1 : 0, !rows.length)}<span class="cfg-count">${rows.length
+        ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>`;
+    body.onclick = e => {
+      const b = e.target.closest('[data-vc]'); if (!b) return; e.stopPropagation();
+      const r = rows[Number(b.dataset.vc)], open = r.status === 'Pending';
+      popup(b, `<div class="item${open ? '' : ' disabled'}" data-go="accept">Accept partnership</div><div class="item${open ? '' : ' disabled'}" data-go="reject">Reject partnership</div>`, async go => {
+        if (!open) return;
+        try { await api.answerPartnership(r.id, go === 'accept'); toast(go === 'accept' ? `Partnership with ${r.companyName} accepted` : `Partnership with ${r.companyName} rejected`); }
+        catch (err) { toast(err.message || 'Could not answer the request.'); }
+        draw();
+      });
+    };
+  };
+  draw();
 }
 function cfgDrawDocs(el, c) {
   const box = $('[data-cc-pane="docs"]', el);
@@ -3801,7 +3902,7 @@ const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['verification', 'mplans', 'support'], home: '#private/verification' },
+               nav: ['verification', 'mplans', 'config', 'support'], home: '#private/verification' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
@@ -5330,6 +5431,7 @@ async function applyReportStatuses() {
 
 async function enterPrivate(me) {
   CURRENT_ME = me;
+  PARTNERSHIPS = null;   // önceki oturumun ortaklık önbelleği taşınmasın
   applyUser(me);
   await loadRealShips(me);
   if (!location.hash || location.hash.indexOf('#public') === 0) location.hash = ROLES[state.role].home;

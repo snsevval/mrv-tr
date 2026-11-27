@@ -38,6 +38,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<EmissionReportEvent> EmissionReportEvents => Set<EmissionReportEvent>();
     public DbSet<MeasurementEquipment> MeasurementEquipment => Set<MeasurementEquipment>();
     public DbSet<EmissionSource> EmissionSources => Set<EmissionSource>();
+    public DbSet<VerifierPartnership> VerifierPartnerships => Set<VerifierPartnership>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -201,6 +202,21 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.EquipmentDescription).HasMaxLength(1000);
             e.Property(x => x.Uncertainty).HasMaxLength(100);
             e.Property(x => x.TechnicalDescription).HasMaxLength(2000);
+        });
+
+        builder.Entity<VerifierPartnership>(e =>
+        {
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.CompanyRef).HasMaxLength(64);
+            e.Property(x => x.CompanyName).HasMaxLength(200);
+            e.Property(x => x.VerifierNumber).HasMaxLength(20);
+            e.Property(x => x.VerifierName).HasMaxLength(200);
+            e.Property(x => x.VerifierCountry).HasMaxLength(100);
+            e.Property(x => x.Accreditation).HasMaxLength(40);
+            e.Property(x => x.RequestedByUserId).HasMaxLength(450);
+            e.HasIndex(x => new { x.CompanyId, x.CompanyRef });
+            e.HasIndex(x => new { x.VerifierId, x.Status });
         });
 
         builder.Entity<ApplicationUser>(e =>

@@ -1584,3 +1584,15 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .cfg-vsearch .btn { justify-self: start; }
 .cfg-vgrid th:first-child, .cfg-vgrid td:first-child { width: 140px; }
 .cfg-note { margin: 12px 0 0; font-size: 13px; color: #44525e; }
+
+/* Verifiers partnerships: kapatılabilir bant + Verifier details */
+.cfg-band-x { position: relative; padding-right: 34px; }
+.cfg-band-close { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: #8aa3b8; font-size: 18px; cursor: pointer; line-height: 1; }
+.cfg-band-close:hover { color: #4a6b85; }
+.cfg-vd-dialog { width: min(760px, calc(100vw - 32px)); }
+.cfg-vdetails { padding: 6px 14px; }
+.cfg-vd-row { display: grid; grid-template-columns: 230px 1fr; gap: 12px; padding: 9px 0; font-size: 13px; }
+.cfg-vd-row span { color: #555; }
+.cfg-vd-row b { font-weight: 400; color: #222; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .cfg-vd-row { grid-template-columns: 1fr; gap: 2px; } }
+.annual-fill-message > div p { margin: 0 0 10px; } .annual-fill-message > div p:last-child { margin: 0; }

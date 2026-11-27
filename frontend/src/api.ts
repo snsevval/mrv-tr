@@ -43,6 +43,22 @@ export interface FleetResponse {
   ships: FleetShip[]
 }
 
+export interface Partnership {
+  id: string
+  companyRef: string
+  companyName: string
+  verifierId: string | null
+  number: string
+  name: string
+  country: string
+  accreditation: string
+  status: 'Pending' | 'Accepted' | 'Rejected' | 'Cancelled'
+  requestedAt: string
+  respondedAt: string | null
+  noticeDismissed: boolean
+  companyOrg: string | null
+}
+
 export interface ConfigUser {
   id: string
   userName: string
@@ -402,6 +418,22 @@ export const api = {
   },
   async updateConfigUser(id: string, user: Record<string, unknown>): Promise<void> {
     await ok(await fetch(`/api/config/users/${encodeURIComponent(id)}`, { ...jsonPost(user), method: 'PUT' }))
+  },
+  // Verifiers partnerships: şirket ister (Pending) → doğrulayıcı kabul/ret eder
+  async partnerships(): Promise<Partnership[]> {
+    return ok<Partnership[]>(await fetch('/api/partnerships', opts))
+  },
+  async requestPartnership(req: Record<string, unknown>): Promise<Partnership> {
+    return ok<Partnership>(await fetch('/api/partnerships', jsonPost(req)))
+  },
+  async answerPartnership(id: string, accept: boolean): Promise<Partnership> {
+    return ok<Partnership>(await fetch(`/api/partnerships/${id}/${accept ? 'accept' : 'reject'}`, jsonPost({})))
+  },
+  async cancelPartnership(id: string): Promise<void> {
+    await ok(await fetch(`/api/partnerships/${id}`, { ...opts, method: 'DELETE' }))
+  },
+  async dismissPartnershipNotice(id: string): Promise<void> {
+    await ok(await fetch(`/api/partnerships/${id}/dismiss`, jsonPost({})))
   },
   async lookupShip(imo: string): Promise<ShipLookup> {
     return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
