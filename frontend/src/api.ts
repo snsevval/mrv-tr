@@ -1,7 +1,7 @@
 // MRV-TR backend Web API istemcisi. Çerez tabanlı kimlik → credentials: 'include'.
 
 export type Workspace = 'Sirket' | 'Dogrulayici' | 'YetkiliIdare' | 'SistemYonetimi'
-export type Regime = 'Mrv' | 'Ets' | 'Dcs'
+export type Regime = 'Mrv' | 'Ets' | 'Dcs' | 'FuelEu'
 
 export interface Me {
   userId: string
@@ -246,7 +246,7 @@ export interface AnnualEmissionsResponse {
 
 // M4 — İzleme Planı + durum makinesi (rapor Tablo 26)
 export type MpStatus =
-  | 'Taslak' | 'Dogrulayicida' | 'Degerlendirildi' | 'Revizyonda' | 'GuncelligiYitirdi' | 'IdareyeSunuldu'
+  | 'Taslak' | 'Dogrulayicida' | 'Degerlendirildi' | 'Revizyonda' | 'GuncelligiYitirdi' | 'IdareyeSunuldu' | 'Eskidi' | 'Silindi'
 export interface MpEvent {
   from: MpStatus
   to: MpStatus
@@ -530,10 +530,10 @@ export const api = {
   async addPlanEmissionSource(id: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
     return ok<ReportEmissionSourceUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sources`, jsonPost(source)))
   },
-  async createPlan(imo: string, regime: Regime, title?: string): Promise<MpPlan> {
-    return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title })))
+  async createPlan(imo: string, regime: Regime, title?: string, cloneFromMrv = false): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title, cloneFromMrv })))
   },
-  // action: submit | assess | request-revision | revise | submit-to-authority
+  // action: submit | assess | request-revision | revise | submit-to-authority | revalidate | delete
   async planAction(id: string, action: string, note?: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note })))
   },

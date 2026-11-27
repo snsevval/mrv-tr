@@ -12,7 +12,9 @@ public enum MonitoringPlanStatus
     Degerlendirildi = 3,   // doğrulayıcı değerlendirmesini tamamladı
     Revizyonda = 4,        // revizyon için şirkete döndü
     GuncelligiYitirdi = 5, // yeni sürüm bununla değiştirdi (üstü örtüldü)
-    IdareyeSunuldu = 6     // yetkili idareye sunuldu (son durum)
+    IdareyeSunuldu = 6,    // yetkili idareye sunuldu (son durum)
+    Eskidi = 7,            // THETIS "Outdated": değerlendirmeden 1 yıl sonra (sistem) — yıllık gözden geçirme
+    Silindi = 8            // THETIS "Deleted": şirket taslak / revizyondaki planı sildi (kayıt korunur)
 }
 
 /// <summary>

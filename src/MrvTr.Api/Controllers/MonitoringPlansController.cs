@@ -24,7 +24,10 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record CreatePlanRequest(string Imo, Regime Regime, string? Title);
+    public record CreatePlanRequest(string Imo, Regime Regime, string? Title, bool CloneFromMrv = false);
+
+    /// <summary>THETIS: değerlendirilen plan 1 yıl sonra "Outdated" olur (yıllık gözden geçirme).</summary>
+    private static readonly TimeSpan OutdateAfter = TimeSpan.FromDays(365);
     public record NoteRequest(string? Note);
 
     private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
@@ -69,7 +72,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
 
         var prior = await db.MonitoringPlans
             .Where(p => p.ShipId == period.ShipId && p.Regime == req.Regime
-                && p.Status != MonitoringPlanStatus.GuncelligiYitirdi)
+                && p.Status != MonitoringPlanStatus.GuncelligiYitirdi && p.Status != MonitoringPlanStatus.Silindi)
             .OrderByDescending(p => p.Version).FirstOrDefaultAsync();
         var version = (prior?.Version ?? 0) + 1;
 
@@ -89,7 +92,33 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         };
         db.MonitoringPlans.Add(plan);
         db.MonitoringPlanEvents.Add(Event(plan, MonitoringPlanStatus.Taslak, MonitoringPlanStatus.Taslak,
-            "Olusturuldu", org, user!, false, null));
+            "Olusturuldu", org, user!, false, req.CloneFromMrv ? "Sections cloned from the MRV Monitoring Plan." : null));
+
+        // FEU planı: "Clone sections from MRV Monitoring Plan" → ortak tablolar (ekipman, yakıt tüketicileri) kopyalanır
+        if (req.CloneFromMrv && req.Regime != Regime.Mrv)
+        {
+            var mrvPlanId = await db.MonitoringPlans.AsNoTracking()
+                .Where(p => p.ShipId == period.ShipId && p.CompanyId == org.Id && p.Regime == Regime.Mrv
+                    && p.Status != MonitoringPlanStatus.GuncelligiYitirdi && p.Status != MonitoringPlanStatus.Silindi)
+                .OrderByDescending(p => p.Version).Select(p => (Guid?)p.Id).FirstOrDefaultAsync();
+            if (mrvPlanId is null) return UnprocessableEntity(new { message = "No MRV monitoring plan to clone sections from." });
+            var now = DateTime.UtcNow;
+            var eq = await db.MeasurementEquipment.AsNoTracking().Where(x => x.MonitoringPlanId == mrvPlanId)
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+            var src = await db.EmissionSources.AsNoTracking().Where(x => x.MonitoringPlanId == mrvPlanId)
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+            db.MeasurementEquipment.AddRange(eq.Select((x, i) => new MeasurementEquipment
+            {
+                MonitoringPlanId = plan.Id, Name = x.Name, AppliedTo = x.AppliedTo,
+                TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
+            }));
+            db.EmissionSources.AddRange(src.Select((x, i) => new EmissionSource
+            {
+                MonitoringPlanId = plan.Id, Number = x.Number, Identification = x.Identification, SourceClass = x.SourceClass,
+                FuelTypes = x.FuelTypes, MonitoringMethod = x.MonitoringMethod, EquipmentDescription = x.EquipmentDescription,
+                Uncertainty = x.Uncertainty, TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
+            }));
+        }
         await db.SaveChangesAsync();
         return Created($"/api/monitoring-plans/{plan.Id}", await DetailAsync(plan.Id, user!, org));
     }
@@ -174,6 +203,39 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     [HttpPost("{id:guid}/submit-to-authority")]
     public Task<IActionResult> SubmitToAuthority(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.IdareyeSun, body?.Note);
 
+    /// <summary>THETIS "Revalidate": eskimiş (Outdated) plan değişiklik gerekmeden yeniden Assessed olur.</summary>
+    [HttpPost("{id:guid}/revalidate")]
+    public Task<IActionResult> Revalidate(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.YenidenDogrula, body?.Note);
+
+    /// <summary>THETIS "Delete": taslak / revizyondaki plan silinir (Deleted; olay günlüğü korunur).</summary>
+    [HttpPost("{id:guid}/delete")]
+    public Task<IActionResult> Delete(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.Sil, body?.Note);
+
+    /// <summary>Değerlendirmesinden 1 yıl geçen planları "Eskidi"ye geçirir (sistem eylemi, olay günlüğüne yazılır).</summary>
+    private async Task OutdateExpiredAsync()
+    {
+        var cutoff = DateTime.UtcNow - OutdateAfter;
+        var candidates = await db.MonitoringPlans.Include(p => p.Events)
+            .Where(p => p.Status == MonitoringPlanStatus.Degerlendirildi).ToListAsync();
+        var changed = false;
+        foreach (var plan in candidates)
+        {
+            var assessedAt = plan.Events.Where(e => !e.Rejected && e.ToStatus == MonitoringPlanStatus.Degerlendirildi)
+                .Select(e => (DateTime?)e.At).Max();
+            if (assessedAt is null || assessedAt > cutoff) continue;
+            plan.Status = MonitoringPlanStatus.Eskidi;
+            plan.UpdatedAt = DateTime.UtcNow;
+            db.MonitoringPlanEvents.Add(new MonitoringPlanEvent
+            {
+                MonitoringPlanId = plan.Id, FromStatus = MonitoringPlanStatus.Degerlendirildi, ToStatus = MonitoringPlanStatus.Eskidi,
+                Trigger = nameof(MpTrigger.Eskit), ActorOrgType = OrganizationType.SistemYonetimi, ActorOrgName = "System",
+                Note = "One year after assessment — yearly review required.",
+            });
+            changed = true;
+        }
+        if (changed) await db.SaveChangesAsync();
+    }
+
     private async Task<IActionResult> TransitionAsync(Guid id, MpTrigger trigger, string? note)
     {
         var (user, org, error) = await ActorAsync();
@@ -228,6 +290,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     {
         var (_, org, error) = await ActorAsync();
         if (error is not null) return error;
+        await OutdateExpiredAsync();
 
         var q = Visible(db.MonitoringPlans.Include(p => p.Ship), org!);
         var plans = await q.OrderByDescending(p => p.UpdatedAt).Select(p => new
@@ -243,6 +306,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     {
         var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
+        await OutdateExpiredAsync();
 
         bool visible = await Visible(db.MonitoringPlans, org!).AnyAsync(p => p.Id == id);
         if (!visible) return NotFound(); // görünmüyorsa varlığını sızdırma
@@ -252,6 +316,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     /// <summary>Rol + ilişki + belge durumuna göre görünür plan kümesi (rapor Tablo 41–42).</summary>
     private IQueryable<MonitoringPlan> Visible(IQueryable<MonitoringPlan> q, Organization org)
     {
+        q = q.Where(p => p.Status != MonitoringPlanStatus.Silindi);   // silinen plan listelerde görünmez
         switch (org.Type)
         {
             case OrganizationType.Sirket:

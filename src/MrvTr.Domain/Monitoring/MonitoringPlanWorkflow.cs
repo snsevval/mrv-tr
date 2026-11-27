@@ -7,7 +7,10 @@ public enum MpTrigger
     Degerlendir,         // Doğrulayıcıda → Değerlendirildi        (DOĞRULAYICI)
     RevizyonIste,        // Doğrulayıcıda → Revizyonda             (DOĞRULAYICI)
     RevizyonaAl,         // Değerlendirildi → Revizyonda           (ŞİRKET: yeni yakıt/kaynak → plan revize)
-    IdareyeSun           // Değerlendirildi → İdareye sunuldu      (ŞİRKET)
+    IdareyeSun,          // Değerlendirildi → İdareye sunuldu      (ŞİRKET)
+    YenidenDogrula,      // Eskidi → Değerlendirildi               (ŞİRKET: "Revalidate" — değişiklik gerekmiyor)
+    Sil,                 // Taslak / Revizyonda → Silindi          (ŞİRKET: "Delete")
+    Eskit                // Değerlendirildi → Eskidi               (SİSTEM: değerlendirmeden 1 yıl sonra)
 }
 
 /// <summary>
@@ -27,12 +30,19 @@ public static class MonitoringPlanWorkflow
         { (MonitoringPlanStatus.Dogrulayicida,   MpTrigger.RevizyonIste),        MonitoringPlanStatus.Revizyonda },
         { (MonitoringPlanStatus.Degerlendirildi, MpTrigger.RevizyonaAl),         MonitoringPlanStatus.Revizyonda },
         { (MonitoringPlanStatus.Degerlendirildi, MpTrigger.IdareyeSun),          MonitoringPlanStatus.IdareyeSunuldu },
+        // THETIS izleme planı akışı: yıllık gözden geçirme + silme
+        { (MonitoringPlanStatus.Degerlendirildi, MpTrigger.Eskit),               MonitoringPlanStatus.Eskidi },
+        { (MonitoringPlanStatus.Eskidi,          MpTrigger.YenidenDogrula),      MonitoringPlanStatus.Degerlendirildi },
+        { (MonitoringPlanStatus.Eskidi,          MpTrigger.RevizyonaAl),         MonitoringPlanStatus.Revizyonda },
+        { (MonitoringPlanStatus.Taslak,          MpTrigger.Sil),                 MonitoringPlanStatus.Silindi },
+        { (MonitoringPlanStatus.Revizyonda,      MpTrigger.Sil),                 MonitoringPlanStatus.Silindi },
     };
 
     /// <summary>Bu tetikleyiciyi yalnız bu kurum türü yapabilir.</summary>
     public static OrganizationType ActorFor(MpTrigger trigger) => trigger switch
     {
         MpTrigger.Degerlendir or MpTrigger.RevizyonIste => OrganizationType.Dogrulayici,
+        MpTrigger.Eskit => OrganizationType.SistemYonetimi,   // kullanıcı tetikleyemez; süre dolunca sistem uygular
         _ => OrganizationType.Sirket,
     };
 
@@ -42,9 +52,9 @@ public static class MonitoringPlanWorkflow
 
     /// <summary>Bir durumdan yapılabilecek tüm yetkili tetikleyiciler (arayüz düğmeleri için).</summary>
     public static IEnumerable<MpTrigger> TriggersFrom(MonitoringPlanStatus from)
-        => Map.Keys.Where(k => k.From == from).Select(k => k.Trigger);
+        => Map.Keys.Where(k => k.From == from && ActorFor(k.Trigger) != OrganizationType.SistemYonetimi).Select(k => k.Trigger);
 
     /// <summary>Son durumlar — başka geçiş yok.</summary>
     public static bool IsTerminal(MonitoringPlanStatus s)
-        => s is MonitoringPlanStatus.IdareyeSunuldu or MonitoringPlanStatus.GuncelligiYitirdi;
+        => s is MonitoringPlanStatus.IdareyeSunuldu or MonitoringPlanStatus.GuncelligiYitirdi or MonitoringPlanStatus.Silindi;
 }

@@ -1620,3 +1620,5 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .ship-alert { display: inline-block; color: #e0a10a; font-size: 18px; line-height: 1; cursor: help; }
 .mp-part { margin-top: 12px; }
 .mp-rev-grid { margin-top: 12px; }
+.mp-create-text { margin: 0 0 10px; line-height: 1.45; }
+.mp-create-clone { display: flex; gap: 6px; align-items: center; }

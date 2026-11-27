@@ -194,7 +194,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
     {
         var planId = await db.MonitoringPlans.AsNoTracking()
             .Where(plan => plan.ShipId == report.ShipId && plan.CompanyId == report.CompanyId &&
-                plan.Regime == report.Regime && plan.Status != MonitoringPlanStatus.GuncelligiYitirdi)
+                plan.Regime == report.Regime && plan.Status != MonitoringPlanStatus.GuncelligiYitirdi && plan.Status != MonitoringPlanStatus.Silindi)
             .OrderByDescending(plan => plan.Version).ThenByDescending(plan => plan.CreatedAt).ThenBy(plan => plan.Id)
             .Select(plan => (Guid?)plan.Id).FirstOrDefaultAsync(token);
         if (planId is null)

@@ -26,7 +26,8 @@ public enum Regime
 {
     Mrv = 1,
     Ets = 2,
-    Dcs = 3
+    Dcs = 3,
+    FuelEu = 4    // FuelEU Maritime (AB 2023/1805) — ayrı izleme planı (THETIS "FEU Monitoring Plan")
 }
 
 /// <summary>
