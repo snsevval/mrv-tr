@@ -125,38 +125,97 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
 
     [HttpPost("{id:guid}/equipment")]
     public Task<IActionResult> AddEquipment(Guid id, MeasurementEquipmentInput input, CancellationToken token) =>
+        ChangeEquipmentAsync(id, null, input, token);
+
+    [HttpPut("{id:guid}/equipment/{equipmentId:guid}")]
+    public Task<IActionResult> EditEquipment(Guid id, Guid equipmentId, MeasurementEquipmentInput input, CancellationToken token) =>
+        ChangeEquipmentAsync(id, equipmentId, input, token);
+
+    [HttpDelete("{id:guid}/equipment/{equipmentId:guid}")]
+    public Task<IActionResult> DeleteEquipment(Guid id, Guid equipmentId, CancellationToken token) =>
+        ChangeEquipmentAsync(id, equipmentId, null, token);
+
+    [HttpPost("{id:guid}/sources")]
+    public Task<IActionResult> AddSource(Guid id, EmissionSourceInput input, CancellationToken token) =>
+        ChangeSourcesAsync(id, null, input, token);
+
+    [HttpPut("{id:guid}/sources/{sourceId:guid}")]
+    public Task<IActionResult> EditSource(Guid id, Guid sourceId, EmissionSourceInput input, CancellationToken token) =>
+        ChangeSourcesAsync(id, sourceId, input, token);
+
+    [HttpDelete("{id:guid}/sources/{sourceId:guid}")]
+    public Task<IActionResult> DeleteSource(Guid id, Guid sourceId, CancellationToken token) =>
+        ChangeSourcesAsync(id, sourceId, null, token);
+
+    // Ekle / düzenle / sil (input null = sil). Aynı satır iki kez eklenmez.
+    private Task<IActionResult> ChangeEquipmentAsync(Guid id, Guid? itemId, MeasurementEquipmentInput? input, CancellationToken token) =>
         EditPlanTablesAsync(id, async plan =>
         {
             var items = await db.MeasurementEquipment.Where(item => item.MonitoringPlanId == id)
                 .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
-            var entry = input.ToEquipment();
-            var key = MeasurementEquipmentItem.Key(entry);
-            var duplicate = items.Any(item => MeasurementEquipmentItem.Key(item) == key);
-            if (!duplicate)
+            var target = itemId.HasValue ? items.Find(item => item.Id == itemId.Value) : null;
+            if (itemId.HasValue && target is null) return NotFound();
+            var added = 0;
+            if (input is null)
             {
-                entry.MonitoringPlanId = plan.Id;
-                db.MeasurementEquipment.Add(entry);
-                items.Add(entry);
+                db.MeasurementEquipment.Remove(target!);
+                items.Remove(target!);
             }
-            return Ok(new { items = items.Select(MeasurementEquipmentItem.From), added = duplicate ? 0 : 1 });
+            else
+            {
+                var entry = input.ToEquipment();
+                var key = MeasurementEquipmentItem.Key(entry);
+                var duplicate = items.Any(item => item != target && MeasurementEquipmentItem.Key(item) == key);
+                if (target is not null)
+                {
+                    if (duplicate) return Conflict(new { message = "This equipment is already in the table." });
+                    target.Name = entry.Name;
+                    target.AppliedTo = entry.AppliedTo;
+                    target.TechnicalDescription = entry.TechnicalDescription;
+                }
+                else if (!duplicate)
+                {
+                    entry.MonitoringPlanId = plan.Id;
+                    db.MeasurementEquipment.Add(entry);
+                    items.Add(entry);
+                    added = 1;
+                }
+            }
+            return Ok(new { items = items.Select(MeasurementEquipmentItem.From), added });
         }, token);
 
-    [HttpPost("{id:guid}/sources")]
-    public Task<IActionResult> AddSource(Guid id, EmissionSourceInput input, CancellationToken token) =>
+    private Task<IActionResult> ChangeSourcesAsync(Guid id, Guid? itemId, EmissionSourceInput? input, CancellationToken token) =>
         EditPlanTablesAsync(id, async plan =>
         {
             var items = await db.EmissionSources.Where(item => item.MonitoringPlanId == id)
                 .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToListAsync(token);
-            var entry = input.ToSource();
-            var key = EmissionSourceItem.Key(entry);
-            var duplicate = items.Any(item => EmissionSourceItem.Key(item) == key);
-            if (!duplicate)
+            var target = itemId.HasValue ? items.Find(item => item.Id == itemId.Value) : null;
+            if (itemId.HasValue && target is null) return NotFound();
+            var added = 0;
+            if (input is null)
             {
-                entry.MonitoringPlanId = plan.Id;
-                db.EmissionSources.Add(entry);
-                items.Add(entry);
+                db.EmissionSources.Remove(target!);
+                items.Remove(target!);
             }
-            return Ok(new { items = items.Select(EmissionSourceItem.From), added = duplicate ? 0 : 1 });
+            else
+            {
+                var entry = input.ToSource();
+                var key = EmissionSourceItem.Key(entry);
+                var duplicate = items.Any(item => item != target && EmissionSourceItem.Key(item) == key);
+                if (target is not null)
+                {
+                    if (duplicate) return Conflict(new { message = "This emission source is already in the table." });
+                    input.ApplyTo(target);
+                }
+                else if (!duplicate)
+                {
+                    entry.MonitoringPlanId = plan.Id;
+                    db.EmissionSources.Add(entry);
+                    items.Add(entry);
+                    added = 1;
+                }
+            }
+            return Ok(new { items = items.Select(EmissionSourceItem.From), added });
         }, token);
 
     private async Task<IActionResult> EditPlanTablesAsync(Guid id, Func<MonitoringPlan, Task<IActionResult>> edit, CancellationToken token)

@@ -1622,3 +1622,10 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .mp-rev-grid { margin-top: 12px; }
 .mp-create-text { margin: 0 0 10px; line-height: 1.45; }
 .mp-create-clone { display: flex; gap: 6px; align-items: center; }
+
+/* THETIS v7: My Fleet yalnız "Alert history"; MP particulars iki sütun */
+.mb-lite { display: flex; justify-content: flex-end; margin: 12px 0 10px; }
+.mp-part-grid { display: grid; grid-template-columns: 190px minmax(0, 1fr) 260px minmax(0, 1fr); gap: 10px 16px; margin: 14px 0 6px; font-size: 13px; }
+.mp-part-grid .k { color: #555; }
+@media (max-width: 700px) { .mp-part-grid { grid-template-columns: 150px minmax(0, 1fr); } }
+#view > section.detail:first-child { margin-top: 14px; }

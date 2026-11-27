@@ -511,6 +511,15 @@ function messageBoardHtml(pid) {
     </div>
   </section>`;
 }
+// My Fleet › Alert history: gemi uyarıları (ör. MP için zorunlu gemi bilgisi eksik)
+function openAlertHistory() {
+  const rows = SHIPS.filter(s => s.alert);
+  const w = modal('Alert history', `<table class="grid cfg-grid"><thead><tr><th>IMO</th><th>Name</th><th>Alert</th></tr></thead>
+    <tbody>${rows.length ? rows.map(s => `<tr><td>${esc(s.imo)}</td><td>${esc(s.name)}</td><td>${esc(s.alert)}</td></tr>`).join('')
+      : '<tr><td colspan="3">No records found!</td></tr>'}</tbody></table>`,
+    '<button type="button" class="btn" id="ahClose">Close</button>', { className: 'cfg-dialog' });
+  $('#ahClose', w.el).onclick = w.close;
+}
 function bindMessageBoard(pid) {
   const toggle = () => { mbState.open = !mbState.open; route(); };
   $('#mbToggle').onclick = toggle;
@@ -541,6 +550,16 @@ const prefixed = key => (r, v) => r[key] === 'MRV: ' + v;
 const mrv = v => v ? 'MRV: ' + v : '';
 const imoMatch = (r, v) => r.imo.includes(v.trim());
 
+// My Fleet MP Status filtresi: "MRV: Draft" / "FEU: Draft" / "MRV/FEU: Draft" satırlarından rejime göre durum
+const MP_FLEET_STATUSES = ['Draft', 'Submitted to Verifier', 'Assessed', 'Under Revision', 'Outdated'];
+const mpStatusOf = (r, code) => {
+  for (const line of String(r.mp || '').split('\n')) {
+    const [scope, ...rest] = line.split(': ');
+    if (scope.split('/').includes(code)) return rest.join(': ');
+  }
+  return '';
+};
+
 const LIST_PAGES = {
   myfleet: {
     data: () => SHIPS,
@@ -548,16 +567,16 @@ const LIST_PAGES = {
     selected: -1,
     filters: [
       [fText('imo', 'IMO Number', imoMatch), fSelect('type', 'Ship type', () => SHIP_TYPES, eq('type')),
-       fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')), fSelect('alert', 'Alert', () => [], eq('alert'))],
+       fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],
       [fSelect('name', 'Ship Name', () => uniq(SHIPS.map(s => s.name)), eq('name')), fSelect('flag', 'Flag', () => uniq(SHIPS.map(s => s.flag)), eq('flag')),
+       fSelect('inFleet', 'In Fleet', () => ['Both', 'Yes', 'No'], (r, v) => v === 'Both' || r.inFleet === (v === 'Yes'), 'Yes')],
+      [fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')),
        fSelect('verifier', 'Verifier', () => uniq(SHIPS.map(s => s.verifier)), eq('verifier')),
-       fSelect('inFleet', 'In Fleet', () => ['Both', 'Yes', 'No'], (r, v) => v === 'Both' || r.inFleet === (v === 'Yes'), 'Both')],
-      [fSelect('er', 'MRV ER Status', () => ER_STATUSES, eq('er')), fSelect('vr', 'MRV VR Status', () => VR_STATUSES, prefixed('vr')),
-       fSelect('mp', 'MRV MP Status', () => MP_STATUSES, prefixed('mp')),
-       fRange('gt', 'Gross Tonnage', (r, v) => r.gt != null && (!v.from || r.gt >= +v.from) && (!v.to || r.gt <= +v.to))],
-      [fSelect('feuRp', 'FEU RP Status', () => FEU_STATUSES, eq('feuRp')), fSelect('feuVr', 'FEU VR Status', () => VR_STATUSES, eq('feuVr')),
-       fSelect('feuMp', 'FEU MP Status', () => MP_STATUSES, eq('feuMp'))],
+       fSelect('mp', 'MRV MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'MRV') === v)],
       [fMulti('period', 'Reporting Period', () => PERIODS, (r, v) => v.includes(String(r.period))),
+       fSelect('er', 'ER Status', () => ER_STATUSES, (r, v) => String(r.er || '').toLowerCase() === v.toLowerCase()),
+       fSelect('feuMp', 'Fuel EU MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'FEU') === v)],
+      [fSelect('vr', 'VR Status', () => VR_STATUSES, prefixed('vr')),
        fSelect('doc', 'DoC Status', () => DOC_STATUSES, eq('doc')), fSelect('scope', 'Legal scope', () => SCOPES, (r, v) => r.scope.split(', ').includes(v))],
     ],
     cols: [
@@ -567,7 +586,7 @@ const LIST_PAGES = {
       { key: 'flag', label: 'Flag', html: r => flag(r.flag) },
       { key: 'type', label: 'Ship Type', tip: true },
       { key: 'mp', label: 'MP Status', wide: true, html: r => esc(r.mp).split('\n').join('<br>'), value: r => r.mp },
-      { key: 'report', label: 'Report Status', tip: true, wide: true },
+      { key: 'report', label: 'ER Status', tip: true, wide: true },
       { key: 'vr', label: 'VR Status', tip: true },
       { key: 'period', label: 'Reporting Period', html: r => r.period ? r.period + (r.periodNote ? `<br>(${esc(r.periodNote)})` : '') : '',
         value: r => r.period ? r.period + (r.periodNote ? ` (${r.periodNote})` : '') : '' },
@@ -681,7 +700,7 @@ function renderListPage(pid) {
   const rows = all.slice(from, from + state.pageSize);
 
   $('#view').innerHTML = `
-  ${P.public ? '' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
+  ${P.public ? '' : pid === 'myfleet' && CURRENT_ME ? '<div class="mb-lite"><button class="btn" id="alertHistory">Alert history</button></div>' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
   <section class="search${P.flatSearch ? ' flat' : ''}">
     <div class="grid">${P.filters.map(col => `<div class="col">${col.map(f => filterFieldHtml(f, S.filters[f.id])).join('')}</div>`).join('')}</div>
     <div class="actions">
@@ -711,7 +730,8 @@ function renderListPage(pid) {
   </div>
   ${P.footer ? P.footer() : ''}`;
 
-  if (!P.public) bindMessageBoard(pid);
+  if (pid === 'myfleet' && CURRENT_ME) $('#alertHistory').onclick = () => openAlertHistory();
+  else if (!P.public) bindMessageBoard(pid);
   if (pid === 'myfleet') fillPartnerBand();
   const view = $('#view');
   const rerender = () => { readFilters(); renderListPage(pid); };
@@ -3769,7 +3789,7 @@ const MP_TRIG_EN = {
   YenidenDogrula: 'Revalidated', Sil: 'Deleted', Eskit: 'Outdated (1 year after assessment)',
 };
 const MP_REGIME = {
-  Mrv: { code: 'MRV', title: 'MRV Monitoring Plan', status: 'MRV MP status', company: 'Company', verifier: 'Verifier', planStatus: 'Monitoring plan status' },
+  Mrv: { code: 'MRV', title: 'MRV Monitoring Plan', status: 'MRV MP status', company: 'MRV Company', verifier: 'MRV Verifier', planStatus: 'MRV Monitoring plan status' },
   FuelEu: { code: 'FEU', title: 'Fuel EU Monitoring Plan', status: 'FEU MP status', company: 'FEU Company', verifier: 'FEU Verifier', planStatus: 'Fuel EU Monitoring plan status' },
 };
 // THETIS Fuel EU MP sekmeleri (MRV'den farklı: Fuel consumers, Substitute sources of energy, Assessment)
@@ -3779,7 +3799,40 @@ const FEU_MP_TABS = [
   ['ccs-ccu', 'CCS and CCU'], ['substitute', 'Substitute sources<br>of energy'], ['navigation', 'Navigation'], ['control-activities', 'Control<br>activities'],
   ['further-info', 'Further<br>info.'], ['assessment', 'Assessment'], ['mp-revision', 'MP<br>revision'], ['docs', 'Docs'],
 ];
-const fuelConsumersTable = () => ({ ...EMISSION_SOURCES_TABLE, label: 'Fuel consumers', singular: 'fuel consumer' });
+// THETIS v7 MRV MP sekmeleri (Non conformities yerine Assessment)
+const MRV_MP_TABS = [
+  ['mp-particulars', 'MP<br>particulars'], ['ship', 'Ship'], ['company', 'Company'], ['measuring-equipment', 'Measuring<br>equipment'],
+  ['emission-sources', 'Emission<br>sources'], ['fuel-tanks', 'Fuel<br>tanks'], ['fuel-types', 'Fuel types<br>and EF'], ['fuel-consumption', 'Fuel<br>consump.'],
+  ['ccs-ccu', 'CCS and CCU'], ['navigation', 'Navigation'], ['cargo', 'Cargo'], ['control-activities', 'Control<br>activities'],
+  ['further-info', 'Further<br>info.'], ['assessment', 'Assessment'], ['mp-revision', 'MP<br>revision'], ['docs', 'Docs'],
+];
+// Fuel consumers tablosu (THETIS v7 sütunları)
+const fuelConsumersTable = () => ({
+  label: 'Fuel consumers', singular: 'fuel consumer', variant: 'er-sources-grid',
+  fields: [
+    ['number', 'Number ↑', 100], ['identification', 'Identification', 200, true], ['sourceClass', 'Emission Source Class', 200],
+    ['fuelTypes', 'Slip Defined by user<br>Potential fuel types to be used | Legal Framework', 1000, false, true],
+    ['monitoringMethod', 'Monitoring method', 200], ['equipmentDescription', 'Measuring<br>equipment description', 1000, false, true],
+    ['uncertainty', 'Level of<br>uncertainty +/- [%]', 100],
+  ],
+});
+// Plan tablosu: satır Actions (Edit/Delete) var, "Load table from MP" yok
+const planTableHtml = (table, items, editable) =>
+  monitoringTableHtml(table, items, editable, true).replace(/<button[^>]*data-monitoring-import[^>]*>[^<]*<\/button>/, '');
+// Prosedür / bölüm metinleri (bu oturumda tutulur)
+const MP_EXTRA_PROCS = {
+  'emission-sources': [['srcProc', 'Procedures, systems and responsibilities used to update the completeness of emission sources']],
+  'fuel-consumers': [['consumerProc', 'Procedures, systems and responsibilities used to update the completeness of fuel consumers']],
+  navigation: [['distProc', 'Procedures for determining and recording the distance travelled per voyage'],
+    ['timeProc', 'Procedures for determining and recording the time spent at sea from berth to berth']],
+  cargo: [['cargoProc', 'Procedures for determining and recording the cargo carried and the transport work']],
+  'control-activities': [['qaProc', 'Quality assurance and reliability of information technology'],
+    ['reviewProc', 'Internal reviews and validation of data'], ['correctProc', 'Corrections and corrective actions'],
+    ['outsourceProc', 'Outsourced activities'], ['docProc', 'Documentation']],
+  'further-info': [['furtherProc', 'Further information']],
+  substitute: [['subProc', 'Procedures for monitoring the substitute sources of energy']],
+};
+const mpProcs = (tab, mp) => (MP_EXTRA_PROCS[tab] || []).map(([key, title]) => { mp[key] ||= emptyProc(); return procBlock(title, mp[key], key); }).join('');
 // MP için zorunlu gemi bilgileri eksikse My Fleet'te ⚠ uyarısı ve MP/ER menüleri pasif (THETIS)
 const shipMissingParticulars = s => [['Name', s.name], ['Ship type', s.type], ['Flag', s.flag]].filter(([, v]) => !String(v || '').trim()).map(([k]) => k);
 const shipAlertText = s => `Monitoring Plan for ${s.name || s.imo} cannot be created due to missing mandatory ship particulars`;
@@ -3826,14 +3879,13 @@ async function openRealPlan(s, regime = 'Mrv', mode = 'edit') {
 
 async function renderRealMonitoringPlan(imo, planId, tab) {
   const view = $('#view');
-  view.innerHTML = messageBoardHtml('mp') + '<section class="detail"><p role="status">Loading monitoring plan…</p></section>';
-  bindMessageBoard('mp');
+  view.innerHTML = '<section class="detail"><p role="status">Loading monitoring plan…</p></section>';
   let plan;
   try { plan = await api.monitoringPlan(planId); }
-  catch (e) { view.innerHTML = messageBoardHtml('mp') + '<div class="placeholder">Monitoring plan not found.</div>'; bindMessageBoard('mp'); return; }
+  catch (e) { view.innerHTML = '<div class="placeholder">Monitoring plan not found.</div>'; return; }
   const R = MP_REGIME[plan.regime] || MP_REGIME.Mrv;
   const feu = plan.regime === 'FuelEu';
-  const TABS = feu ? FEU_MP_TABS : MP_TABS;
+  const TABS = feu ? FEU_MP_TABS : MRV_MP_TABS;
   const ship = SHIPS.find(x => String(x._imo) === String(imo)) || { imo, _imo: imo, name: plan.shipName, type: '', flag: '', verifier: '', companyName: '' };
   const verifier = (ship._assignments || []).filter(a => a.regime === plan.regime).map(a => a.verifierName).join(', ')
     || (feu ? '' : ship.verifier || '');
@@ -3857,22 +3909,28 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   const tabBody = () => {
     switch (tab) {
       case 'mp-particulars':
-        return `<div class="summary mp mp-part">
+        return `<div class="mp-part-grid">
             ${field('Creation date', fmtDMY(plan.createdAt))}${field(R.planStatus, status)}
-            ${field('Version', mpVersionLabel(plan))}${field('Date of first submission to Verifier', firstSubmit ? fmtDMY(firstSubmit.at) : '')}
-            ${field('Date of assessment', assessed ? fmtDMY(assessed.at) : '')}${field('Last update', fmtDMY(plan.updatedAt))}
+            ${field('Version', mpVersionLabel(plan))}
           </div>
           <div class="formbtns"><button class="btn" id="mpPartEdit"${plan.canEditEquipment ? '' : ' disabled'}>Edit</button></div>`;
       case 'measuring-equipment':
-        return monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment);
+        return planTableHtml(MEASURING_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment) + mp.procedures.map(procedureHtml).join('');
       case 'emission-sources':
-        return monitoringTableHtml(EMISSION_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment);
+        return planTableHtml(EMISSION_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'fuel-consumers':
-        return monitoringTableHtml(fuelConsumersTable(), plan.sources || [], plan.canEditEquipment);
+        return planTableHtml(fuelConsumersTable(), plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'substitute':
-        return `<p class="mp-note">On-board sources of renewable and substitute energy (wind-assisted propulsion, on-shore power supply, etc.) used by the ship are declared here.</p>
-          <table class="grid cfg-grid"><thead><tr><th>Type of energy source</th><th>Identification</th><th>Monitoring method</th><th>Measuring equipment</th></tr></thead>
-          <tbody><tr><td colspan="4">No records found!</td></tr></tbody></table>`;
+        return `<table class="grid cfg-grid"><thead><tr><th>Number</th><th>Type of energy source</th><th>Identification</th><th>Monitoring method</th><th>Measuring equipment description</th></tr></thead>
+          <tbody><tr><td colspan="5">No records found!</td></tr></tbody></table>
+          <div class="formbtns"><button class="btn" id="mpAddSubstitute">Add substitute source of energy</button></div>` + mpProcs(tab, mp);
+      case 'navigation': case 'cargo': case 'control-activities': case 'further-info':
+        return mpProcs(tab, mp);
+      case 'docs':
+        return `<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
+          <tbody>${(mp.docs || []).length ? mp.docs.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('')
+            : '<tr><td colspan="3">No records found!</td></tr>'}</tbody></table>
+          <div class="formbtns"><button class="btn" id="mpUpDoc">Upload document</button><input type="file" id="mpDocFile" hidden></div>`;
       case 'assessment':
         return `<div class="summary mp mp-part">
             ${field('Assessment status', plan.status === 'Degerlendirildi' ? 'Assessed' : plan.status === 'Eskidi' ? 'Outdated' : 'Not assessed')}
@@ -3888,7 +3946,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   };
 
   view.innerHTML = `
-  ${messageBoardHtml('mp')}
+  
   <section class="detail">
     <div class="bar">
       <button class="btn" id="toFleet">MyFleet</button>
@@ -3910,7 +3968,6 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     <div class="tabs mp-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
     <div id="tabBody">${tabBody()}</div>
   </section>`;
-  bindMessageBoard('mp');
 
   $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
   $('#toShip').onclick = () => { location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
@@ -3954,8 +4011,19 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     const table = eq ? MEASURING_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : EMISSION_SOURCES_TABLE;
     bindMonitoringTable($('.er-equipment', view), table, (eq ? plan.equipment : plan.sources) || [], {
       add: value => eq ? api.addPlanEquipment(planId, value) : api.addPlanEmissionSource(planId, value),
+      edit: (rowId, value) => eq ? api.updatePlanEquipment(planId, rowId, value) : api.updatePlanEmissionSource(planId, rowId, value),
+      remove: rowId => eq ? api.deletePlanEquipment(planId, rowId) : api.deletePlanEmissionSource(planId, rowId),
       apply: result => { if (eq) plan.equipment = result.items; else plan.sources = result.items; return result.items; },
     });
+  }
+  $('#mpAddSubstitute')?.addEventListener('click', () => toast('This ship has no substitute sources of energy to declare.'));
+  if (tab === 'docs') {
+    $('#mpUpDoc').onclick = () => $('#mpDocFile').click();
+    $('#mpDocFile').onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      mp.docs = [...(mp.docs || []), { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
+      rerender();
+    };
   }
   // Diğer bölümler (Ship, Company, prosedürler…): Edit / Save / Cancel — prototip ile aynı davranış
   $('#mpEdit')?.addEventListener('click', () => { state.mpEdit = tab; rerender(); });

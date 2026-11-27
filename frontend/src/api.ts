@@ -530,6 +530,22 @@ export const api = {
   async addPlanEmissionSource(id: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
     return ok<ReportEmissionSourceUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sources`, jsonPost(source)))
   },
+  async updatePlanEquipment(id: string, rowId: string, equipment: MeasuringEquipmentInput): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/equipment/${encodeURIComponent(rowId)}`,
+      { ...jsonPost(equipment), method: 'PUT' }))
+  },
+  async deletePlanEquipment(id: string, rowId: string): Promise<MeasuringEquipmentUpdate> {
+    return ok<MeasuringEquipmentUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/equipment/${encodeURIComponent(rowId)}`,
+      { ...opts, method: 'DELETE' }))
+  },
+  async updatePlanEmissionSource(id: string, rowId: string, source: ReportEmissionSourceInput): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sources/${encodeURIComponent(rowId)}`,
+      { ...jsonPost(source), method: 'PUT' }))
+  },
+  async deletePlanEmissionSource(id: string, rowId: string): Promise<ReportEmissionSourceUpdate> {
+    return ok<ReportEmissionSourceUpdate>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sources/${encodeURIComponent(rowId)}`,
+      { ...opts, method: 'DELETE' }))
+  },
   async createPlan(imo: string, regime: Regime, title?: string, cloneFromMrv = false): Promise<MpPlan> {
     return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title, cloneFromMrv })))
   },
