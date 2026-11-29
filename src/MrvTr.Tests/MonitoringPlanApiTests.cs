@@ -120,27 +120,35 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task Clone_copies_plan_to_another_ship_as_draft_without_ship_sections()
+    public async Task Clone_writes_selected_sections_to_other_ships_and_discards_ineligible()
     {
         var sirket = await LoginAsync("sirket");
         var created = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9308182", regime = "FuelEu", title = "src" });
         var src = await created.Content.ReadFromJsonAsync<PlanDto>(J);
         (await sirket.PutAsJsonAsync($"/api/monitoring-plans/{src!.Id}/sections/cargoGap", new[] { "Gap method" })).EnsureSuccessStatusCode();
+        (await sirket.PutAsJsonAsync($"/api/monitoring-plans/{src.Id}/sections/furtherProc", new[] { "Further" })).EnsureSuccessStatusCode();
         (await sirket.PutAsJsonAsync($"/api/monitoring-plans/{src.Id}/sections/ship", new { name = "SRC" })).EnsureSuccessStatusCode();
 
-        // aynı gemiye klon reddedilir
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/monitoring-plans",
-            new { imo = "9308182", regime = "FuelEu", cloneFromPlanId = src.Id })).StatusCode);
+        // CO2 kaynakları ölçüm ekipmanı olmadan klonlanamaz
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/monitoring-plans/{src.Id}/clone",
+            new { imos = new[] { "9126742" }, sections = new[] { "emissionSources" } })).StatusCode);
 
-        // hedef: başka gemi (FEU rejimi — diğer testlerin MRV planlarına dokunmaz)
-        var resp = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9126742", regime = "FuelEu", cloneFromPlanId = src.Id });
-        if (resp.StatusCode == HttpStatusCode.Conflict) return;   // hedef gemide zaten plan var (test sırası)
-        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
-        var json = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
-        Assert.Equal("Taslak", json.GetProperty("status").GetString());
-        var sections = json.GetProperty("sections");
+        // yalnız Cargo › Data gaps; kaynak gemi ve filo dışı gemi atlanır
+        var resp = await sirket.PostAsJsonAsync($"/api/monitoring-plans/{src.Id}/clone",
+            new { imos = new[] { "9126742", "9308182", "9238064" }, sections = new[] { "cargoGaps" }, generateVersion = true });
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var result = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2, result.GetProperty("discarded").GetArrayLength());
+        var cloned = result.GetProperty("cloned");
+        if (cloned.GetArrayLength() == 0) return;   // hedefin FEU planı kilitli (diğer test sırası)
+        var planId = cloned[0].GetProperty("planId").GetString();
+        var target = JsonDocument.Parse(await sirket.GetStringAsync($"/api/monitoring-plans/{planId}")).RootElement;
+        var sections = target.GetProperty("sections");
         Assert.Equal("Gap method", sections.GetProperty("cargoGap")[0].GetString());
+        Assert.False(sections.TryGetProperty("furtherProc", out _));   // seçilmeyen bölüm kopyalanmaz
         Assert.False(sections.TryGetProperty("ship", out _));
+        var versions = target.GetProperty("documentVersions");
+        Assert.StartsWith("Cloned from MP not versioned from ship", versions[versions.GetArrayLength() - 1].GetProperty("observations").GetString());
     }
 
     [Fact]

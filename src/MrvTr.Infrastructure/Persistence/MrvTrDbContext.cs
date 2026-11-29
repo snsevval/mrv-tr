@@ -158,6 +158,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.UserName).HasMaxLength(200);
             e.Property(x => x.EntityName).HasMaxLength(200);
             e.Property(x => x.Observations).HasMaxLength(1000);
+            e.Property(x => x.ContentJson).HasColumnType("jsonb");
             e.HasIndex(x => new { x.MonitoringPlanId, x.Number }).IsUnique();
         });
 

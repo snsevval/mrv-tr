@@ -24,7 +24,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record CreatePlanRequest(string Imo, Regime Regime, string? Title, bool CloneFromMrv = false, Guid? CloneFromPlanId = null);
+    public record CreatePlanRequest(string Imo, Regime Regime, string? Title, bool CloneFromMrv = false);
 
     /// <summary>THETIS: değerlendirilen plan 1 yıl sonra "Outdated" olur (yıllık gözden geçirme).</summary>
     private static readonly TimeSpan OutdateAfter = TimeSpan.FromDays(365);
@@ -77,18 +77,6 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
             .OrderByDescending(p => p.Version).FirstOrDefaultAsync();
         var version = (prior?.Version ?? 0) + 1;
 
-        // THETIS "Clone": planın içeriği filodaki başka bir geminin yeni taslak planına kopyalanır
-        MonitoringPlan? cloneSource = null;
-        if (req.CloneFromPlanId is Guid sourceId)
-        {
-            cloneSource = await db.MonitoringPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == sourceId && p.CompanyId == org.Id
-                && p.Status != MonitoringPlanStatus.Silindi);
-            if (cloneSource is null) return NotFound(new { message = "Monitoring plan to clone not found." });
-            if (cloneSource.Regime != req.Regime) return UnprocessableEntity(new { message = "The cloned plan must be of the same regime." });
-            if (cloneSource.ShipId == period.ShipId) return UnprocessableEntity(new { message = "Select another ship to clone the monitoring plan to." });
-            if (prior is not null) return Conflict(new { message = "The selected ship already has a monitoring plan." });
-        }
-
         if (prior is not null)
         {
             var from = prior.Status;
@@ -105,30 +93,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         };
         db.MonitoringPlans.Add(plan);
         db.MonitoringPlanEvents.Add(Event(plan, MonitoringPlanStatus.Taslak, MonitoringPlanStatus.Taslak,
-            "Olusturuldu", org, user!, false, req.CloneFromMrv ? "Sections cloned from the MRV Monitoring Plan."
-                : cloneSource is not null ? "Cloned from another ship's monitoring plan." : null));
-
-        if (cloneSource is not null)
-        {
-            // gemiye özgü bölümler (Ship, Owner) kopyalanmaz; hedef geminin bilgileri kullanılır
-            if (!string.IsNullOrEmpty(cloneSource.SectionsJson))
-            {
-                var sections = System.Text.Json.Nodes.JsonNode.Parse(cloneSource.SectionsJson)!.AsObject();
-                sections.Remove("ship"); sections.Remove("owner");
-                plan.SectionsJson = sections.ToJsonString();
-            }
-            var now = DateTime.UtcNow;
-            var eq = await db.MeasurementEquipment.AsNoTracking().Where(x => x.MonitoringPlanId == cloneSource.Id)
-                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
-            var src = await db.EmissionSources.AsNoTracking().Where(x => x.MonitoringPlanId == cloneSource.Id)
-                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
-            db.MeasurementEquipment.AddRange(eq.Select((x, i) => new MeasurementEquipment
-            {
-                MonitoringPlanId = plan.Id, Name = x.Name, AppliedTo = x.AppliedTo,
-                TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
-            }));
-            db.EmissionSources.AddRange(src.Select((x, i) => x.CopyFor(plan.Id, null, now.AddMilliseconds(i))));
-        }
+            "Olusturuldu", org, user!, false, req.CloneFromMrv ? "Sections cloned from the MRV Monitoring Plan." : null));
 
         // FEU planı: "Clone sections from MRV Monitoring Plan" → ortak tablolar (ekipman, yakıt tüketicileri) kopyalanır
         if (req.CloneFromMrv && req.Regime != Regime.Mrv)
@@ -322,6 +287,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
             MonitoringPlanId = plan.Id, Number = last + 1, Status = plan.Status,
             UserId = user.Id, UserName = user.UserName, EntityType = org.Type, EntityName = org.Name,
             Observations = string.IsNullOrWhiteSpace(observations) ? null : observations.Trim(),
+            ContentJson = await ContentSnapshotAsync(plan),   // eski sürümden Clone için
         };
         db.MonitoringPlanDocumentVersions.Add(version);
         return version;
@@ -381,6 +347,162 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         version.Deleted = true;
         await db.SaveChangesAsync();
         return Ok(await DetailAsync(id, user!, org));
+    }
+
+
+    // ===================== Clone (THETIS: bölümler → gemiler → onay) =====================
+    /// <summary>Plan içeriğinin değişmez kopyası: bölümler + ölçüm ekipmanı + emisyon kaynakları.</summary>
+    private sealed record PlanContent(System.Text.Json.Nodes.JsonObject? Sections, List<MeasurementEquipment> Equipment, List<EmissionSource> Sources);
+
+    private async Task<string> ContentSnapshotAsync(MonitoringPlan plan)
+    {
+        var eq = await db.MeasurementEquipment.AsNoTracking().Where(x => x.MonitoringPlanId == plan.Id)
+            .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+        var src = await db.EmissionSources.AsNoTracking().Where(x => x.MonitoringPlanId == plan.Id)
+            .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+        var sections = string.IsNullOrEmpty(plan.SectionsJson) ? null : System.Text.Json.Nodes.JsonNode.Parse(plan.SectionsJson)!.AsObject();
+        return System.Text.Json.JsonSerializer.Serialize(new PlanContent(sections, eq, src));
+    }
+
+    /// <summary>Pencerede seçilen bölüm → plan bölüm anahtarları (Ship / Owner gemiye özgüdür, klonlanmaz).</summary>
+    private static readonly Dictionary<string, string[]> CloneSectionKeys = new()
+    {
+        ["company"] = ["company", "contact"],
+        ["measuringEquipment"] = ["procedures"],
+        ["emissionSources"] = ["srcProc", "consumerProc"],
+        ["fuelTanks"] = ["tanks"],
+        ["fuelTypes"] = ["fuelTypes", "efProcedure"],
+        ["fuelConsumption"] = ["fcProcedure", "fcCross", "fcDiff", "fcGaps"],
+        ["navExemptions"] = ["navExempt"],
+        ["navVoyages"] = ["navVoyages"],
+        ["navDistance"] = ["navDistance"],
+        ["navTime"] = ["navTime"],
+        ["navGaps"] = ["navGapDist", "navGapTime"],
+        ["cargoMain"] = ["cargoAmount"],
+        ["cargoGaps"] = ["cargoGap"],
+        ["controlActivities"] = ["qaProc", "reviewProc", "correctProc", "outsourceProc", "docProc"],
+        ["furtherInfo"] = ["furtherProc"],
+    };
+
+    public record CloneRequest(string[] Imos, string[] Sections, bool GenerateVersion = false, Guid? VersionId = null);
+
+    /// <summary>
+    /// THETIS "Clone": seçilen bölümler filodaki seçilen gemilerin planına yazılır (plan yoksa yeni taslak açılır).
+    /// Assessed / Submitted to Verifier (ve kilitli) planlar ile MP açılamayan gemiler atlanır; seçilmeyen bölümler değişmez.
+    /// </summary>
+    [HttpPost("{id:guid}/clone")]
+    public async Task<IActionResult> Clone(Guid id, CloneRequest req)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var source = await db.MonitoringPlans.Include(p => p.Ship).AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id && p.Status != MonitoringPlanStatus.Silindi);
+        if (source is null) return NotFound();
+        if (!await HasActiveResponsibility(source.ShipId, org.Id)) return Forbid();
+
+        var sections = (req.Sections ?? []).Distinct().ToArray();
+        var imos = (req.Imos ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToArray();
+        if (sections.Length == 0 || sections.Any(x => !CloneSectionKeys.ContainsKey(x)))
+            return UnprocessableEntity(new { message = "Select the sections to clone." });
+        if (imos.Length == 0 || imos.Length > 500) return UnprocessableEntity(new { message = "Select the ships to clone the monitoring plan to." });
+        bool copyEquipment = sections.Contains("measuringEquipment"), copySources = sections.Contains("emissionSources");
+        if ((copySources || sections.Contains("fuelTanks")) && !copyEquipment)
+            return UnprocessableEntity(new { message = "Measuring equipment must be cloned together with CO2 emission sources and fuel tanks." });
+
+        // kaynak içerik: güncel plan ya da seçilen belge sürümünün anlık görüntüsü
+        string contentJson, origin;
+        if (req.VersionId is Guid versionId)
+        {
+            var version = await db.MonitoringPlanDocumentVersions.AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == versionId && v.MonitoringPlanId == id && !v.Deleted);
+            if (version is null) return NotFound(new { message = "Document version not found." });
+            if (string.IsNullOrEmpty(version.ContentJson))
+                return UnprocessableEntity(new { message = "This document version has no stored content to clone." });
+            contentJson = version.ContentJson;
+            origin = $"Cloned from MP version {source.Version}.{version.Number:00} from ship {source.Ship.Name}, IMO {source.Ship.Imo}";
+        }
+        else
+        {
+            contentJson = await ContentSnapshotAsync(source);
+            origin = $"Cloned from MP not versioned from ship {source.Ship.Name}, IMO {source.Ship.Imo}";
+        }
+        var content = System.Text.Json.JsonSerializer.Deserialize<PlanContent>(contentJson)!;
+        var keys = sections.SelectMany(x => CloneSectionKeys[x]).ToArray();
+
+        var cloned = new List<object>();
+        var discarded = new List<object>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        foreach (var imo in imos)
+        {
+            var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
+                .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org.Id
+                    && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+            if (period is null) { discarded.Add(new { imo, name = (string?)null, reason = "Ship is not in your fleet." }); continue; }
+            var ship = period.Ship;
+            if (ship.Id == source.ShipId) { discarded.Add(new { imo, name = ship.Name, reason = "Source ship." }); continue; }
+            if (string.IsNullOrWhiteSpace(ship.Name) || string.IsNullOrWhiteSpace(ship.ShipType) || string.IsNullOrWhiteSpace(ship.Flag))
+            { discarded.Add(new { imo, name = ship.Name, reason = "Ship is not eligible for creating a Monitoring Plan." }); continue; }
+
+            var target = await db.MonitoringPlans
+                .Where(p => p.ShipId == ship.Id && p.Regime == source.Regime
+                    && p.Status != MonitoringPlanStatus.GuncelligiYitirdi && p.Status != MonitoringPlanStatus.Silindi)
+                .OrderByDescending(p => p.Version).FirstOrDefaultAsync();
+            if (target is not null && !EquipmentIsEditable(target.Status))
+            { discarded.Add(new { imo, name = ship.Name, reason = $"MP status {target.Status} cannot be overwritten." }); continue; }
+
+            if (target is null)
+            {
+                var lastVersion = await db.MonitoringPlans.Where(p => p.ShipId == ship.Id && p.Regime == source.Regime)
+                    .Select(p => (int?)p.Version).MaxAsync() ?? 0;
+                target = new MonitoringPlan
+                {
+                    ShipId = ship.Id, CompanyId = org.Id, Regime = source.Regime,
+                    Version = lastVersion + 1, Status = MonitoringPlanStatus.Taslak, Title = source.Title,
+                };
+                db.MonitoringPlans.Add(target);
+                db.MonitoringPlanEvents.Add(Event(target, MonitoringPlanStatus.Taslak, MonitoringPlanStatus.Taslak, "Olusturuldu", org, user, false, origin + "."));
+            }
+            else
+                db.MonitoringPlanEvents.Add(Event(target, target.Status, target.Status, "Klonlandi", org, user, false, origin + "."));
+
+            // seçilen bölümler kaynağınkiyle değişir (kaynakta yoksa varsayılana döner); seçilmeyenler aynı kalır
+            var targetSections = string.IsNullOrEmpty(target.SectionsJson)
+                ? new System.Text.Json.Nodes.JsonObject()
+                : System.Text.Json.Nodes.JsonNode.Parse(target.SectionsJson)!.AsObject();
+            foreach (var key in keys)
+            {
+                var value = content.Sections?[key];
+                if (value is null) targetSections.Remove(key); else targetSections[key] = value.DeepClone();
+            }
+            target.SectionsJson = targetSections.Count == 0 ? null : targetSections.ToJsonString();
+            target.UpdatedAt = DateTime.UtcNow;
+
+            var now = DateTime.UtcNow;
+            if (copyEquipment)
+            {
+                db.MeasurementEquipment.RemoveRange(await db.MeasurementEquipment.Where(x => x.MonitoringPlanId == target.Id).ToListAsync());
+                db.MeasurementEquipment.AddRange(content.Equipment.Select((x, i) => new MeasurementEquipment
+                {
+                    MonitoringPlanId = target.Id, Name = x.Name, AppliedTo = x.AppliedTo,
+                    TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
+                }));
+            }
+            if (copySources)
+            {
+                db.EmissionSources.RemoveRange(await db.EmissionSources.Where(x => x.MonitoringPlanId == target.Id).ToListAsync());
+                db.EmissionSources.AddRange(content.Sources.Select((x, i) => x.CopyFor(target.Id, null, now.AddMilliseconds(i))));
+            }
+            await db.SaveChangesAsync();
+            if (req.GenerateVersion)
+            {
+                await AddDocumentVersionAsync(target, org, user, origin);
+                await db.SaveChangesAsync();
+            }
+            cloned.Add(new { imo, name = ship.Name, planId = target.Id });
+        }
+        await transaction.CommitAsync();
+        return Ok(new { cloned, discarded });
     }
 
     private static readonly System.Text.RegularExpressions.Regex SectionKey = new("^[A-Za-z][A-Za-z0-9]{0,39}$");
@@ -587,7 +709,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
                 {
                     v.Id, v.Number, version = $"{plan.Version}.{v.Number:00}", v.At, status = v.Status.ToString(),
                     v.UserName, entityType = v.EntityType.ToString(), v.EntityName, v.Observations,
-                    canEdit = v.EntityType == actor.Type,
+                    canEdit = v.EntityType == actor.Type, hasContent = v.ContentJson != null,
                 }),
             equipment, sources, canEditEquipment, companyName, verifierName,
             availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),

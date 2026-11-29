@@ -1831,3 +1831,51 @@ textarea { resize: none !important; }
 .mp-tr-body .mp-src-form { padding: 0; }
 .mp-info-band { margin: 10px 0 4px; }
 .mp-tr-body b { font-weight: 700; }
+
+/* MRV MP › Clone penceresi (THETIS): 3 adım, geniş pencere */
+.overlay:has(> .mp-clone-dialog) { align-items: center; padding: 16px; background: rgba(255,255,255,.6); }
+.modal.mp-clone-dialog { position: relative; width: min(1240px, 96vw); max-height: 96vh; display: flex; flex-direction: column; box-shadow: 0 2px 12px rgba(0,0,0,.25); }
+.mp-clone-dialog .modal-head { padding: 8px 12px; background: var(--tab-bg); color: var(--grid-text); font: 400 14px/1.3 Verdana, sans-serif; }
+.mp-clone-dialog .modal-x { color: var(--hdr-active); font-size: 16px; }
+.mp-clone-dialog .modal-body { padding: 6px 20px 10px; overflow: auto; }
+.mp-clone-dialog .modal-foot { display: flex; justify-content: space-between; padding: 9px 20px; background: var(--band); }
+.mpc { font-size: 12.5px; color: #222; }
+.mpc-h { margin: 16px 0 12px; padding-bottom: 7px; border-bottom: 1px solid #333; font: 400 14px/1.3 Verdana, sans-serif; }
+.mpc-secs { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 18px; }
+.mpc-it { display: flex; align-items: center; justify-content: space-between; min-height: 25px; }
+.mpc-it.grp { border-bottom: 1px dashed #c9c9c9; }
+.mpc-it label, .mpc-kids label, .mpc-chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.mpc input[type=checkbox] { margin: 0; }
+.mpc-exp { border: 0; background: none; color: #777; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.mpc-kids { display: flex; flex-direction: column; padding: 2px 0 4px 20px; }
+.mpc-kids label { min-height: 22px; }
+.mpc-filter { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.mpc-filter > label { color: #777; }
+.mpc-filter #mpcQ { width: 245px; height: 24px; padding: 2px 7px; border: 1px solid #b9c7ce; }
+.mpc-filter .mp-ms { width: 225px; }
+.mpc-filter .mp-ms-btn { height: 24px; }
+.mpc-filter .mp-ms-list { left: 0; right: auto; }
+.mpc-filter #mpcSearch { margin-left: auto; height: 26px; padding: 3px 22px; }
+.mpc-grid { width: 100%; table-layout: fixed; }
+.mpc-grid th { background: #dde4e8; font-weight: 400; color: #333; padding: 11px 8px; text-align: center; }
+.mpc-grid th:first-child { width: 42px; }
+.mpc-grid td { text-align: center; padding: 9px 8px; border-right: 1px solid #e3e3e3; vertical-align: middle; }
+.mpc-grid tbody tr:nth-child(even) { background: #f4f4f4; }
+.mpc-grid tbody tr.sel { background: #b9d5e0; }
+.mpc-flag .flag { display: block; margin: 0 auto 2px; }
+.mpc-al span + span { margin-left: 6px; }
+.mpc-warn { color: #e0a100; font-size: 15px; }
+.mpc-info { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #1f6fb2; color: #fff; font: italic 700 11px/1 Georgia, serif; }
+.mpc-ell { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mpc-ships .pager { margin: 0; }
+.mpc-chk { display: flex !important; margin: 4px 0 8px; }
+.mpc-loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255,255,255,.55); z-index: 5; }
+.mpc-loading > div { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 16px; background: #f2f2f2; border: 1px solid #ddd; font-size: 12px; }
+.mpc-spin { width: 16px; height: 16px; border: 2px solid #bbb; border-top-color: #555; border-radius: 50%; animation: mpcspin .8s linear infinite; }
+@keyframes mpcspin { to { transform: rotate(360deg); } }
+.cfg-band.ok { background: #e7f4e4; color: #3c763d; }
+.mpc-flash { position: fixed; top: 112px; left: 50%; transform: translateX(-50%); z-index: 1200; min-width: 420px; max-width: 80vw; margin: 0; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.mp-docv-grid .mp-obs { max-width: 210px; margin: 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mpc-kids[hidden] { display: none; }
+.mp-proc-dialog .annual-fill-message b { font-weight: 700; }
+.mpc-flash { top: 40px; }

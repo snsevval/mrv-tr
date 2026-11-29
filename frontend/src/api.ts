@@ -580,9 +580,10 @@ export const api = {
   async planAction(id: string, action: string, note?: string, generateVersion = false): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note, generateVersion })))
   },
-  // Clone: planı başka bir geminin yeni taslak planına kopyalar
-  async clonePlan(id: string, imo: string, regime: Regime): Promise<MpPlan> {
-    return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, cloneFromPlanId: id })))
+  // THETIS Clone: seçilen bölümleri seçilen gemilerin planına yazar (versionId → o sürümün içeriği)
+  async clonePlanTo(id: string, body: { imos: string[], sections: string[], generateVersion: boolean, versionId?: string | null }):
+    Promise<{ cloned: { imo: string, name: string, planId: string }[], discarded: { imo: string, name: string | null, reason: string }[] }> {
+    return ok(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/clone`, jsonPost(body)))
   },
   // MP revision: belge sürümleri + MP particulars
   async generateMpDocVersion(id: string, observations?: string): Promise<MpPlan> {

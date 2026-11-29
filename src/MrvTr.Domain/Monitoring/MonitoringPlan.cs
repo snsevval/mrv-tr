@@ -74,6 +74,8 @@ public class MonitoringPlanDocumentVersion
     public string? EntityName { get; set; }
     public string? Observations { get; set; }
     public bool Deleted { get; set; }
+    /// <summary>Sürüm anındaki plan içeriği (bölümler + ekipman + kaynaklar; JSON) — eski sürümden Clone için.</summary>
+    public string? ContentJson { get; set; }
 }
 
 /// <summary>

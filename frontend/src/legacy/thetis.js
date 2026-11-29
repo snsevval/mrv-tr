@@ -822,7 +822,7 @@ function openShipActions(btn, s) {
   const off = label => `<div class="item disabled" aria-disabled="true">${label}</div>`;
   // gerçek gemide plan varsa Edit / Delete, yoksa Create (THETIS); prototip satırda eski menü
   const planItems = (p, regime) => !s._imo ? crud(p)
-    : (s._mpPlans || {})[regime] ? [[`${p}-edit`, 'Edit'], [`${p}-delete`, 'Delete']] : [[`${p}-create`, 'Create']];
+    : (s._mpPlans || {})[regime] ? [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']] : [[`${p}-create`, 'Create']];
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
     ${blocked ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
@@ -875,8 +875,13 @@ function openShipActions(btn, s) {
       return;
     }
     if (go === 'ship-rm-feu') { toast('Fuel EU fleet is not supported yet.'); return; }
-    if (s._imo && /^(mp|feu)-(edit|create|delete)$/.test(go)) {
+    if (s._imo && /^(mp|feu)-(edit|create|delete|clone)$/.test(go)) {
       const [p, act] = go.split('-'), regime = p === 'mp' ? 'Mrv' : 'FuelEu';
+      if (act === 'clone') {
+        const src = (s._mpPlans || {})[regime];
+        if (src) openMpCloneDialog({ planId: src.id, regime, imo: s._imo, after: () => route() });
+        return;
+      }
       if (act !== 'delete') { openRealPlan(s, regime, act); return; }
       const plan = (s._mpPlans || {})[regime];
       if (!plan) return;
@@ -3784,6 +3789,7 @@ const MP_STATUS_EN = {
   GuncelligiYitirdi: 'Superseded', IdareyeSunuldu: 'Submitted to Admin Authority', Eskidi: 'Outdated', Silindi: 'Deleted',
 };
 const MP_TRIG_EN = {
+  Klonlandi: 'Cloned',
   Olusturuldu: 'Created', SurumDegisimi: 'New version created', DogrulayiciyaGonder: 'Submitted to Verifier', Degerlendir: 'Assessed',
   RevizyonIste: 'Sent back for revision', RevizyonaAl: 'Plan revised', IdareyeSun: 'Submitted to Admin Authority',
   YenidenDogrula: 'Revalidated', Sil: 'Deleted', Eskit: 'Outdated (1 year after assessment)',
@@ -3877,6 +3883,147 @@ function mpSubTabsHtml(tab, mp) {
     + cur[2].map(key => { const [title, rows, , cls] = MP_BLOCKS[key];
       const html = procBlock(title, mpBlockValues(mp, key), key, rows);
       return cls ? html.replace('<table class="kv">', `<table class="kv ${cls}">`) : html; }).join('');
+}
+// MRV MP › Clone (THETIS): 1. Select sections to Clone · 2. Select ships · 3. Confirmation
+const MP_CLONE_COLS = feu => [
+  [['company', 'Company'], ['fuelTanks', 'Fuel tanks'],
+    ['grpNav', 'Navigation', [['navExemptions', 'Exemptions'], ['navVoyages', 'Voyages'], ['navDistance', 'Distance'], ['navTime', 'Time at sea'], ['navGaps', 'Data Gaps']]],
+    ['furtherInfo', 'Further information']],
+  [['emissionSources', feu ? 'Fuel consumers' : 'CO<sub>2</sub> emission sources'], ['fuelTypes', 'Fuel type and emission fact.'],
+    ...(feu ? [] : [['grpCargo', 'Cargo', [['cargoMain', 'Cargo (main)'], ['cargoGaps', 'Data gaps']]]])],
+  [['measuringEquipment', 'Measuring equipment'], ['grpFc', 'Fuel consumption', [['fuelConsumption', 'Fuel consumption (main)']]],
+    ['controlActivities', 'Control activities']],
+];
+const MP_CLONE_STATUSES = ['Assessed', 'Draft', 'Outdated', 'Submitted to Verifier', 'Under Revision'];
+// Kısa süreli "Success!" mesajı (sayfa yeniden çizilse de görünür kalır)
+function mpFlash(html) {
+  document.querySelectorAll('.mpc-flash').forEach(x => x.remove());
+  const el = document.createElement('div');
+  el.className = 'cfg-band ok cfg-band-x mpc-flash'; el.setAttribute('role', 'status');
+  el.innerHTML = `${html}<button type="button" class="cfg-band-close" aria-label="Close">×</button>`;
+  document.body.appendChild(el);
+  el.querySelector('button').onclick = () => el.remove();
+  setTimeout(() => el.remove(), 12000);
+}
+function openMpCloneDialog({ planId, regime, imo, versionId = null, after }) {
+  const feu = regime === 'FuelEu';
+  const item = ([key, label, kids]) => kids
+    ? `<div class="mpc-it grp"><label><input type="checkbox" data-grp="${key}"><span>${label}</span></label><button type="button" class="mpc-exp" data-exp="${key}" title="Expand panel" aria-label="Expand panel">+</button></div>
+       <div class="mpc-kids" data-kids="${key}" hidden>${kids.map(([k, l]) => `<label><input type="checkbox" data-sec="${k}" data-parent="${key}"><span>${l}</span></label>`).join('')}</div>`
+    : `<div class="mpc-it"><label><input type="checkbox" data-sec="${key}"><span>${label}</span></label></div>`;
+  const body = `<div class="mpc">
+    <div class="mpc-h">1. Select sections to Clone</div>
+    <div class="mpc-secs">${MP_CLONE_COLS(feu).map(col => `<div class="mpc-col">${col.map(item).join('')}</div>`).join('')}</div>
+    <div class="mpc-h">2. Select ships</div>
+    <div class="mpc-filter"><label for="mpcQ">Ship</label><input id="mpcQ" placeholder="Smart search on IMO &amp; Name" autocomplete="off">
+      <label>Exclude ships with MP status</label>${msHtml('mpcEx', MP_CLONE_STATUSES, ['Submitted to Verifier', 'Assessed'])}
+      <button type="button" class="btn" id="mpcSearch">Search</button></div>
+    <div class="mpc-ships"><table class="grid mpc-grid"><thead><tr><th class="c"><input type="checkbox" id="mpcAll" aria-label="Select all ships"></th>
+      <th>IMO</th><th>Alert</th><th>Name <span class="arrow">↑</span></th><th>Flag</th><th>Ship type</th><th>MP status</th></tr></thead><tbody id="mpcRows"></tbody></table>
+      <div class="pager">${pagerHtml(1, 1, true)}<span class="right" id="mpcCount"></span></div></div>
+    <div class="mpc-h">3. Confirmation</div>
+    <label class="mpc-chk"><input type="checkbox" id="mpcAck"> I acknowledge that Clone action will overwrite selected sections of the MP of the selected ships.</label>
+    <label class="mpc-chk"><input type="checkbox" id="mpcVer"> Generate new version of the MP document for the cloned ship(s)</label>
+    <p class="er-create-error" id="mpcErr" role="alert" hidden></p></div>`;
+  const w = modal('Clone', body, '<button type="button" class="btn" id="mpcGo" disabled>Clone</button><button type="button" class="btn" id="mpcNo">Cancel</button>',
+    { className: 'mp-clone-dialog' });
+  const root = w.el, go = $('#mpcGo', root);
+  $('#mpcNo', root).onclick = w.close;
+  const ex = $('#mpcEx', root); bindMs(ex);
+  root.addEventListener('click', () => root.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; }));
+  const secs = () => [...root.querySelectorAll('[data-sec]:checked')].map(x => x.dataset.sec);
+  const selected = new Set();
+  const valid = () => { go.disabled = !(secs().length && selected.size && $('#mpcAck', root).checked); };
+  // 1. bölümler: grup ↔ alt bölümler, CO2 kaynakları / yakıt tankları → ölçüm ekipmanı zorunlu
+  const eqBox = $('[data-sec="measuringEquipment"]', root);
+  const syncSecs = () => {
+    root.querySelectorAll('[data-grp]').forEach(g => {
+      const kids = [...root.querySelectorAll(`[data-parent="${g.dataset.grp}"]`)], on = kids.filter(k => k.checked).length;
+      g.checked = on === kids.length; g.indeterminate = on > 0 && on < kids.length;
+    });
+    const forced = ['emissionSources', 'fuelTanks'].some(k => $(`[data-sec="${k}"]`, root)?.checked);
+    if (forced) eqBox.checked = true;
+    eqBox.disabled = forced;
+    valid();
+  };
+  root.querySelectorAll('[data-grp]').forEach(g => g.onchange = () => {
+    root.querySelectorAll(`[data-parent="${g.dataset.grp}"]`).forEach(k => { k.checked = g.checked; });
+    syncSecs();
+  });
+  root.querySelectorAll('[data-sec]').forEach(x => { x.onchange = syncSecs; });
+  root.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => {
+    const kids = $(`[data-kids="${b.dataset.exp}"]`, root);
+    kids.hidden = !kids.hidden; b.textContent = kids.hidden ? '+' : '−';
+    b.title = kids.hidden ? 'Expand panel' : 'Collapse panel';
+  });
+  // 2. gemiler: filodaki diğer gemiler; MP durum filtresi + akıllı arama (Search ile uygulanır)
+  const statusOf = x => { const p = (x._mpPlans || {})[regime]; return p ? (MP_STATUS_EN[p.status] || p.status) : ''; };
+  const pool = SHIPS.filter(x => (x._imo || x.imo) && String(x._imo || x.imo) !== String(imo))
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  let rows = [];
+  const drawRows = () => {
+    $('#mpcRows', root).innerHTML = rows.length ? rows.map(x => {
+      const id = String(x._imo || x.imo), on = selected.has(id);
+      const noVer = !(x._assignments || []).some(a => a.regime === regime);
+      const alerts = (x.alert ? `<span class="mpc-warn" data-tip="${esc(x.alert)}" title="${esc(x.alert)}">⚠</span>` : '')
+        + (noVer ? `<span class="mpc-info" title="Ship ${esc(x.name)} has no ${feu ? 'FEU' : 'MRV'} verifier assigned">i</span>` : '');
+      return `<tr${on ? ' class="sel"' : ''}><td class="c"><input type="checkbox" data-imo="${esc(id)}"${on ? ' checked' : ''} aria-label="Select ${esc(x.name)}"></td>
+        <td>${esc(id)}</td><td class="mpc-al">${alerts}</td><td>${esc(x.name)}</td><td class="mpc-flag">${flag(x.flag)}</td>
+        <td><div class="mpc-ell" data-tip="${esc(x.type)}">${esc(x.type)}</div></td><td>${esc(statusOf(x))}</td></tr>`;
+    }).join('') : '<tr class="empty"><td colspan="7" class="none">No records found!</td></tr>';
+    $('#mpcCount', root).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
+    $('#mpcAll', root).checked = rows.length > 0 && rows.every(x => selected.has(String(x._imo || x.imo)));
+    root.querySelectorAll('[data-imo]').forEach(c => c.onchange = () => {
+      if (c.checked) selected.add(c.dataset.imo); else selected.delete(c.dataset.imo);
+      c.closest('tr').classList.toggle('sel', c.checked);
+      $('#mpcAll', root).checked = rows.every(x => selected.has(String(x._imo || x.imo)));
+      valid();
+    });
+  };
+  const search = () => {
+    const q = $('#mpcQ', root).value.trim().toLowerCase(), skip = msValues(ex);
+    rows = pool.filter(x => !skip.includes(statusOf(x))
+      && (!q || String(x._imo || x.imo).includes(q) || String(x.name || '').toLowerCase().includes(q)));
+    drawRows();
+  };
+  $('#mpcSearch', root).onclick = search;
+  $('#mpcQ', root).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+  $('#mpcAll', root).onchange = e => {
+    rows.forEach(x => { const id = String(x._imo || x.imo); if (e.target.checked) selected.add(id); else selected.delete(id); });
+    drawRows(); valid();
+  };
+  $('#mpcAck', root).onchange = valid;
+  search();
+  // Clone → uygun olmayan gemilerin atılacağı uyarısı → Confirm → Loading… → Success
+  go.onclick = () => {
+    if (go.disabled) return;
+    const warn = modal('Warning message on discarding ships not eligible for cloning', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+      <p>Ships with MP status <b>Assessed</b> or <b>Submitted to Verifier</b> cannot be overwritten and will be discarded.</p>
+      <p>Ships that are not eligible for creating a Monitoring Plan will be discarded.</p>
+      <p>Please confirm the operation or revise your selection</p></div>`,
+      '<button type="button" class="btn" id="mpcWYes">Confirm</button><button type="button" class="btn" id="mpcWNo">Cancel</button>',
+      { stacked: true, className: 'mp-proc-dialog' });
+    $('#mpcWNo', warn.el).onclick = warn.close;
+    $('#mpcWYes', warn.el).onclick = async () => {
+      warn.close();
+      const modalEl = $('.modal', root), err = $('#mpcErr', root);
+      modalEl.insertAdjacentHTML('beforeend', '<div class="mpc-loading" role="status"><div><span class="mpc-spin"></span>Loading...</div></div>');
+      err.hidden = true; go.disabled = true;
+      try {
+        const r = await api.clonePlanTo(planId, { imos: [...selected], sections: secs(), generateVersion: $('#mpcVer', root).checked, versionId });
+        w.close();
+        await loadRealShips(CURRENT_ME);
+        const names = list => list.map(x => esc(`${x.name || ''} (${x.imo})`)).join(', ');
+        mpFlash(r.cloned.length
+          ? `<b>✓ Success!</b> Monitoring Plan cloned to ${names(r.cloned)}.${r.discarded.length ? ` Discarded: ${names(r.discarded)}.` : ''}`
+          : `<b>Info!</b> No ship was cloned. Discarded: ${names(r.discarded)}.`);
+        after?.();
+      } catch (e) {
+        $('.mpc-loading', root)?.remove(); valid();
+        err.textContent = (e && e.message) || 'Could not clone the monitoring plan.'; err.hidden = false;
+      }
+    };
+  };
 }
 // THETIS prosedür "Edit" penceresi: alt alta etiket + kutu; Save / Reset / Clear … Cancel
 function openMpProcDialog(labels, values, save) {
@@ -4524,7 +4671,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         <td class="act"><button class="actbtn split" data-docv="${i}">Actions<i></i></button></td>
         <td>${esc(fmtDMY(d.at))}<br>${esc(new Date(d.at).toTimeString().slice(0, 5))}</td><td>${esc(d.version)}</td>
         <td>${esc(MP_STATUS_EN[d.status] || d.status)}</td><td>${esc(d.userName || '')}</td>
-        <td>${esc(MP_ENTITY_EN[d.entityType] || d.entityType)}</td><td>${esc(d.entityName || '')}</td><td>${esc(d.observations || '')}</td></tr>`).join('')
+        <td>${esc(MP_ENTITY_EN[d.entityType] || d.entityType)}</td><td>${esc(d.entityName || '')}</td><td><div class="mp-obs" data-tip="${esc(d.observations || '')}">${esc(d.observations || '')}</div></td></tr>`).join('')
         : '<tr class="empty"><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table>
       <div class="pager">${pagerHtml(1, 1, true)}<a class="exp" data-docv-export="pdf">PDF</a><a class="exp" data-docv-export="xls">XLS</a><a class="exp" data-docv-export="csv">CSV</a>
         <span class="right">${docs.length ? `Displaying 1 - ${docs.length} of ${docs.length}` : 'No data to display'}</span></div></div>
@@ -4681,28 +4828,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     `Company acknowledges no changes in the ${MPN}: status will be changed back to <b>Assessed</b>.`); });
   $('#mpDelete')?.addEventListener('click', () => { if (can('Sil')) transition('delete', 'Delete',
     `The ${MPN} of ${esc(ship.name || plan.shipName)} will be deleted. Do you want to continue?`, () => { location.hash = '#private/myfleet'; }, false); });
-  // Clone: planın içeriği filodaki başka bir gemi için yeni taslak plana kopyalanır
-  $('#mpClone')?.addEventListener('click', () => {
-    const others = SHIPS.filter(x => String(x._imo || x.imo) !== String(imo) && (x._imo || x.imo));
-    const w = modal(`Clone ${MPN}`, `<div class="mp-tr-body"><p>The content of this ${MPN} will be copied to a new ${MPN} in <b>Draft</b> status for the selected ship.</p>
-      <form class="mp-src-form" id="mpCloneForm" novalidate><label class="k full" for="mpCloneShip">Ship *</label>
-      <select id="mpCloneShip" class="full"><option value=""></option>${others.map(x => `<option value="${esc(x._imo || x.imo)}">${esc(`${x.name || ''} (${x._imo || x.imo})`)}</option>`).join('')}</select></form>
-      <p class="er-create-error" id="mpCloneErr" role="alert" hidden></p></div>`,
-      '<button type="button" class="btn" id="mpCloneYes">Confirm</button><button type="button" class="btn" id="mpCloneNo">Cancel</button>',
-      { className: 'mp-src-dialog' });
-    const close = () => { mpReqTip(null); w.close(); };
-    $('#mpCloneNo', w.el).onclick = close;
-    w.el.querySelector('.modal-x').onclick = close;
-    $('#mpCloneYes', w.el).onclick = async () => {
-      const sel = $('#mpCloneShip', w.el), err = $('#mpCloneErr', w.el);
-      if (!sel.value) { sel.classList.add('invalid'); mpReqTip(sel); return; }
-      const b = $('#mpCloneYes', w.el); b.disabled = true; err.hidden = true;
-      try {
-        const created = await api.clonePlan(planId, sel.value, plan.regime);
-        close(); await loadRealShips(CURRENT_ME); location.hash = mpPath(sel.value, created.id, 'mp-particulars');
-      } catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not clone the monitoring plan.'; err.hidden = false; }
-    };
-  });
+  // Clone: THETIS 3 adımlı pencere (güncel plan)
+  $('#mpClone')?.addEventListener('click', () => openMpCloneDialog({ planId, regime: plan.regime, imo, after: rerender }));
   // MP revision: belge sürümleri
   $('#mpPrint')?.addEventListener('click', () => printMpAllTabs(plan, ship, R, verifier, mp));
   // Generate MP document version / Edit: THETIS penceresi (Date, Version, Status, User, Entity, Entity name, Observations)
@@ -4735,8 +4862,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     const doc = docs[Number(btn.dataset.docv)];
     const editable = doc.canEdit && (isCompany || isVerifier);
     popup(btn, `<div class="item" data-go="download">Download</div>
-      <div class="item${editable ? '' : ' disabled'}" data-go="edit">Edit</div><div class="item${editable ? '' : ' disabled'}" data-go="delete">Delete</div>`, go => {
+      <div class="item${editable ? '' : ' disabled'}" data-go="edit">Edit</div><div class="item${editable ? '' : ' disabled'}" data-go="delete">Delete</div>
+      ${isCompany ? `<div class="item${doc.hasContent ? '' : ' disabled'}" data-go="clone">Clone</div>` : ''}`, go => {
       if (go === 'download') return openMpDocument(plan, ship, R, doc, verifier, mp);
+      if (go === 'clone') return doc.hasContent && openMpCloneDialog({ planId, regime: plan.regime, imo, versionId: doc.id, after: rerender });
       if (!editable) return;
       if (go === 'edit') return docVersionDialog(doc);
       const w = modal('Delete', `<div class="mp-confirm"><p>MP document version <b>${esc(doc.version)}</b> will be deleted. Do you want to continue?</p></div>`,
