@@ -270,28 +270,97 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
     [HttpPost("{id:guid}/delete")]
     public Task<IActionResult> Delete(Guid id, NoteRequest? body) => TransitionAsync(id, MpTrigger.Sil, body?.Note);
 
-    /// <summary>THETIS "Generate MP document version": durum değişmeden yeni belge sürümü (MP revision tablosu).
-    /// Planın şirketi (aktif sorumluluk) ya da o rejimde atanmış doğrulayıcı üretebilir.</summary>
-    [HttpPost("{id:guid}/document-version")]
-    public async Task<IActionResult> GenerateDocumentVersion(Guid id, NoteRequest? body)
+    public record DocumentVersionRequest(string? Observations);
+    public record ParticularsRequest(DateOnly CreationDate);
+
+    /// <summary>Yeni belge sürümü kaydı (numara plan içinde artar).</summary>
+    private async Task<MonitoringPlanDocumentVersion> AddDocumentVersionAsync(MonitoringPlan plan, Organization org, ApplicationUser user, string? observations)
+    {
+        var last = await db.MonitoringPlanDocumentVersions.Where(v => v.MonitoringPlanId == plan.Id)
+            .Select(v => (int?)v.Number).MaxAsync() ?? 0;
+        var version = new MonitoringPlanDocumentVersion
+        {
+            MonitoringPlanId = plan.Id, Number = last + 1, Status = plan.Status,
+            UserId = user.Id, UserName = user.UserName, EntityType = org.Type, EntityName = org.Name,
+            Observations = string.IsNullOrWhiteSpace(observations) ? null : observations.Trim(),
+        };
+        db.MonitoringPlanDocumentVersions.Add(version);
+        return version;
+    }
+
+    /// <summary>Belge sürümü işlemlerinde yetki: planın şirketi (aktif sorumluluk) ya da atanmış doğrulayıcı.</summary>
+    private async Task<(ApplicationUser? user, Organization? org, MonitoringPlan? plan, IActionResult? error)> DocumentActorAsync(Guid id)
     {
         var (user, org, error) = await ActorAsync();
-        if (error is not null) return error;
-        if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (error is not null) return (null, null, null, error);
+        if (user!.Role == OrgRole.SaltOkuyucu) return (null, null, null, Forbid());
         var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.Status != MonitoringPlanStatus.Silindi);
-        if (plan is null) return NotFound();
+        if (plan is null) return (null, null, null, NotFound());
         bool allowed = org!.Type switch
         {
             OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id),
             OrganizationType.Dogrulayici => plan.Status != MonitoringPlanStatus.Taslak && await HasActiveAssignment(plan.ShipId, plan.Regime, org.Id),
             _ => false,
         };
-        if (!allowed) return Forbid();
-        db.MonitoringPlanEvents.Add(Event(plan, plan.Status, plan.Status, DocumentVersionTrigger, org, user, false, body?.Note));
-        await db.SaveChangesAsync();
-        return Ok(await DetailAsync(plan.Id, user, org));
+        return allowed ? (user, org, plan, null) : (null, null, null, Forbid());
     }
-    private const string DocumentVersionTrigger = "BelgeSurumu";
+
+    /// <summary>THETIS "Generate MP document version": durum değişmeden planın anlık görüntüsü.</summary>
+    [HttpPost("{id:guid}/document-versions")]
+    public async Task<IActionResult> GenerateDocumentVersion(Guid id, DocumentVersionRequest? body)
+    {
+        var (user, org, plan, error) = await DocumentActorAsync(id);
+        if (error is not null) return error;
+        await AddDocumentVersionAsync(plan!, org!, user!, body?.Observations);
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(id, user!, org!));
+    }
+
+    /// <summary>MP revision › Actions › Edit: yalnız gözlem metni değişir.</summary>
+    [HttpPut("{id:guid}/document-versions/{versionId:guid}")]
+    public async Task<IActionResult> EditDocumentVersion(Guid id, Guid versionId, DocumentVersionRequest body)
+    {
+        var (user, org, _, error) = await DocumentActorAsync(id);
+        if (error is not null) return error;
+        var version = await db.MonitoringPlanDocumentVersions.FirstOrDefaultAsync(v => v.Id == versionId && v.MonitoringPlanId == id && !v.Deleted);
+        if (version is null) return NotFound();
+        if (version.EntityType != org!.Type) return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the entity that generated this version can edit it." });
+        version.Observations = string.IsNullOrWhiteSpace(body.Observations) ? null : body.Observations.Trim();
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(id, user!, org));
+    }
+
+    /// <summary>MP revision › Actions › Delete: sürüm listeden kalkar (kayıt korunur).</summary>
+    [HttpDelete("{id:guid}/document-versions/{versionId:guid}")]
+    public async Task<IActionResult> DeleteDocumentVersion(Guid id, Guid versionId)
+    {
+        var (user, org, _, error) = await DocumentActorAsync(id);
+        if (error is not null) return error;
+        var version = await db.MonitoringPlanDocumentVersions.FirstOrDefaultAsync(v => v.Id == versionId && v.MonitoringPlanId == id && !v.Deleted);
+        if (version is null) return NotFound();
+        if (version.EntityType != org!.Type) return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the entity that generated this version can delete it." });
+        version.Deleted = true;
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(id, user!, org));
+    }
+
+    /// <summary>MP particulars › Edit: oluşturma tarihi (yalnız taslak / revizyonda, şirket).</summary>
+    [HttpPut("{id:guid}/particulars")]
+    public async Task<IActionResult> EditParticulars(Guid id, ParticularsRequest body)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
+        if (plan is null) return NotFound();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!EquipmentIsEditable(plan.Status)) return Conflict(new { message = "Only a plan in Draft or Under Revision status can be edited." });
+        if (body.CreationDate > DateOnly.FromDateTime(DateTime.UtcNow)) return UnprocessableEntity(new { message = "Creation date cannot be in the future." });
+        plan.CreationDate = body.CreationDate;
+        plan.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(id, user, org));
+    }
 
     /// <summary>Değerlendirmesinden 1 yıl geçen planları "Eskidi"ye geçirir (sistem eylemi, olay günlüğüne yazılır).</summary>
     private async Task OutdateExpiredAsync()
@@ -302,7 +371,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         var changed = false;
         foreach (var plan in candidates)
         {
-            var assessedAt = plan.Events.Where(e => !e.Rejected && e.FromStatus != e.ToStatus && e.ToStatus == MonitoringPlanStatus.Degerlendirildi)
+            var assessedAt = plan.Events.Where(e => !e.Rejected && e.ToStatus == MonitoringPlanStatus.Degerlendirildi)
                 .Select(e => (DateTime?)e.At).Max();
             if (assessedAt is null || assessedAt > cutoff) continue;
             plan.Status = MonitoringPlanStatus.Eskidi;
@@ -353,6 +422,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         plan.Status = to;
         plan.UpdatedAt = DateTime.UtcNow;
         db.MonitoringPlanEvents.Add(Event(plan, fromStatus, to, trigger.ToString(), org, user, false, note));
+        if (to != MonitoringPlanStatus.Silindi) await AddDocumentVersionAsync(plan, org, user, note);
         await db.SaveChangesAsync();
         return Ok(await DetailAsync(plan.Id, user, org));
     }
@@ -442,6 +512,15 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         {
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
             plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
+            creationDate = plan.CreationDate ?? DateOnly.FromDateTime(plan.CreatedAt),
+            documentVersions = (await db.MonitoringPlanDocumentVersions.AsNoTracking()
+                .Where(v => v.MonitoringPlanId == id && !v.Deleted).OrderBy(v => v.Number).ToListAsync())
+                .Select(v => new
+                {
+                    v.Id, v.Number, version = $"{plan.Version}.{v.Number:00}", v.At, status = v.Status.ToString(),
+                    v.UserName, entityType = v.EntityType.ToString(), v.EntityName, v.Observations,
+                    canEdit = v.EntityType == actor.Type,
+                }),
             equipment, sources, canEditEquipment, companyName, verifierName,
             availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),
             terminal = MonitoringPlanWorkflow.IsTerminal(plan.Status),

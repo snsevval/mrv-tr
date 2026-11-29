@@ -1646,3 +1646,9 @@ table.mp-docv-grid td.act { width: 96px; }
 .mp-row-view .v { white-space: pre-wrap; }
 .mp-confirm b { font-weight: 700; }
 table.mp-docv-grid thead th { padding-top: 9px; padding-bottom: 9px; }
+/* Generate MP document version / Monitoring Plan particulars pencereleri (THETIS) */
+.mp-docv-form { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px 18px; align-items: center; width: min(520px, 76vw); font-size: 13px; }
+.mp-docv-form .k { color: #555; }
+.mp-docv-form textarea { width: 100%; box-sizing: border-box; min-height: 64px; align-self: stretch; }
+.mp-docv-form input[type="date"] { max-width: 330px; }
+.mp-docv-form .er-create-error { grid-column: 1 / -1; margin: 0; }

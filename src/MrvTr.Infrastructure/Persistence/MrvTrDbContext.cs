@@ -34,6 +34,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<AnnualEmission> AnnualEmissions => Set<AnnualEmission>();
     public DbSet<MonitoringPlan> MonitoringPlans => Set<MonitoringPlan>();
     public DbSet<MonitoringPlanEvent> MonitoringPlanEvents => Set<MonitoringPlanEvent>();
+    public DbSet<MonitoringPlanDocumentVersion> MonitoringPlanDocumentVersions => Set<MonitoringPlanDocumentVersion>();
     public DbSet<EmissionReport> EmissionReports => Set<EmissionReport>();
     public DbSet<EmissionReportEvent> EmissionReportEvents => Set<EmissionReportEvent>();
     public DbSet<MeasurementEquipment> MeasurementEquipment => Set<MeasurementEquipment>();
@@ -146,6 +147,16 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Title).HasMaxLength(200);
             e.HasIndex(x => new { x.ShipId, x.Regime, x.Version });
+        });
+
+        builder.Entity<MonitoringPlanDocumentVersion>(e =>
+        {
+            e.HasOne(x => x.MonitoringPlan).WithMany(p => p.DocumentVersions).HasForeignKey(x => x.MonitoringPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.Property(x => x.EntityName).HasMaxLength(200);
+            e.Property(x => x.Observations).HasMaxLength(1000);
+            e.HasIndex(x => new { x.MonitoringPlanId, x.Number }).IsUnique();
         });
 
         builder.Entity<MonitoringPlanEvent>(e =>

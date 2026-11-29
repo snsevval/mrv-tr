@@ -537,6 +537,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("CreationDate")
+                        .HasColumnType("date");
+
                     b.Property<int>("Regime")
                         .HasColumnType("integer");
 
@@ -563,6 +566,54 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.HasIndex("ShipId", "Regime", "Version");
 
                     b.ToTable("MonitoringPlans");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanDocumentVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("EntityName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("EntityType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("MonitoringPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Observations")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("UserName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoringPlanId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("MonitoringPlanDocumentVersions");
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanEvent", b =>
@@ -1243,6 +1294,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Ship");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanDocumentVersion", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Monitoring.MonitoringPlan", "MonitoringPlan")
+                        .WithMany("DocumentVersions")
+                        .HasForeignKey("MonitoringPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MonitoringPlan");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlanEvent", b =>
                 {
                     b.HasOne("MrvTr.Domain.Monitoring.MonitoringPlan", "MonitoringPlan")
@@ -1380,6 +1442,8 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MrvTr.Domain.Monitoring.MonitoringPlan", b =>
                 {
+                    b.Navigation("DocumentVersions");
+
                     b.Navigation("Events");
                 });
 

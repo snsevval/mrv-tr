@@ -3841,10 +3841,8 @@ const shipAlertText = s => `Monitoring Plan for ${s.name || s.imo} cannot be cre
 // Sürüm: ana sürüm (yeni plan) + her durum değişikliği bir alt sürüm → "0.00", "0.01" …
 const MP_ENTITY_EN = { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Competent authority', SistemYonetimi: 'System' };
 // THETIS: her durum değişikliği (Submit, Assess, Revise…) ve "Generate MP document version" bir belge sürümü üretir → 1.01, 1.02 …
-const mpDocVersions = plan => (plan.events || [])
-  .filter(e => !e.rejected && (e.trigger === 'BelgeSurumu' || (e.trigger !== 'Olusturuldu' && e.from !== e.to)))
-  .map((e, i) => ({ ...e, version: `${plan.version || 1}.${String(i + 1).padStart(2, '0')}` }));
-const mpVersionLabel = plan => mpDocVersions(plan).pop()?.version || '0.00';
+const mpDocVersions = plan => plan.documentVersions || [];
+const mpVersionLabel = plan => mpDocVersions(plan).slice(-1)[0]?.version || '0.00';
 // Plan tablosu satırı — salt okunur görünüm (plan doğrulayıcıdayken / değerlendirildiğinde)
 function viewMonitoringRow(table, item) {
   const w = modal(`View ${table.singular}`, `<div class="mp-row-view">${table.fields.map(([key, label]) =>
@@ -3852,33 +3850,78 @@ function viewMonitoringRow(table, item) {
     '<button type="button" class="btn" data-row-close>Close</button>', { className: 'er-equipment-dialog' });
   $('[data-row-close]', w.el).onclick = w.close;
 }
-// MP belge sürümü (Actions › View): planın o sürümdeki içeriğinin yazdırılabilir belgesi
-function openMpDocument(plan, ship, R, doc) {
-  const win = window.open('', '_blank');
-  if (!win) { toast('Allow pop-ups to view the MP document.'); return; }
-  const table = (t, items) => `<h2>${t.label}</h2><table><thead><tr>${t.fields.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead>
-    <tbody>${items.length ? items.map(it => `<tr>${t.fields.map(([k]) => `<td>${esc(it[k] ?? '')}</td>`).join('')}</tr>`).join('')
-      : `<tr><td colspan="${t.fields.length}">No records found!</td></tr>`}</tbody></table>`;
+// THETIS belge çıktıları: Actions › Download = resmi MP belgesi (o sürüm); Print to PDF = tüm sekmeler (resmi değil)
+const MP_DOC_CSS = `body{font:12px "Open Sans",Verdana,Arial,sans-serif;margin:0;color:#222;background:#f2f2f2}
+  .page{background:#fff;max-width:900px;margin:18px auto;padding:34px 40px 40px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .hdr{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.hdr .org{font-size:22px;font-weight:700;color:#0b6f8a}
+  .hdr .meta{font-size:11px;line-height:1.55;text-align:left}.top{display:flex;justify-content:space-between;font-size:11px;color:#444}
+  h1{text-align:center;font-size:18px;font-weight:400;margin:28px 0 6px}.sub{text-align:center;font-size:15px;margin:0 0 30px}
+  .disc{text-align:center;font-size:15px;margin:22px 40px}
+  h2{font-size:12px;font-weight:400;text-transform:uppercase;border-bottom:1.5px solid #333;padding-bottom:5px;margin:30px 0 10px}
+  .kv{display:grid;grid-template-columns:130px 1fr 150px 1fr;gap:6px 14px;font-size:12px}.kv .k{color:#555;font-size:10.5px;padding-top:1px}
+  .kv.one{grid-template-columns:260px 1fr}.kv3{display:grid;grid-template-columns:repeat(3,60px 1fr);gap:6px 12px;font-size:12px}.kv3 .k{color:#555;font-size:10.5px}
+  .mb{border:1px solid #333;padding:7px;font-size:10px;margin:14px 0}
+  table{border-collapse:collapse;width:100%;margin-top:6px;font-size:11px}th,td{border:1px solid #c9d6dd;padding:4px 6px;text-align:left;vertical-align:top}th{background:#e8eff2;font-weight:400}
+  @media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none}}`;
+const kvHtml = (pairs, cls = 'kv') => `<div class="${cls}">${pairs.map(([k, v]) => `<span class="k">${esc(k)}</span><span>${esc(v ?? '').replace(/\n/g, '<br>')}</span>`).join('')}</div>`;
+function mpDocSections(plan, ship, mp) {
+  const sh = mp.ship || {}, co = mp.company || {}, ct = mp.contact || {};
+  return `<h2>Ship particulars</h2>${kvHtml([
+      ['IMO', ship.imo || plan.imo], ['Flag', sh.flag || ship.flag], ['Name', sh.name || ship.name || plan.shipName], ['Ship type', sh.type || ship.type],
+      ['Gross Tonnage', sh.gt], ['PSC Ship type', sh.psc], ['Deadweight', sh.dwt], ['Port of registry', sh.registry], ['Ice Class', sh.ice], ['Home port', sh.home],
+      ['Technical efficiency', sh.eff], ['Classification Society', sh.classSoc], ['Other characteristics', sh.other], ['Shipowner', (mp.owner || {}).name || '-']])}
+    <h2>Company</h2>${kvHtml([['Nature', co.nature], ['Name', co.name || plan.companyName], ['Number', co.number], ['Principal place of business', co.ppb],
+      ['Address', co.address], ['City, Country', [co.city, co.country].filter(Boolean).join(', ')]])}
+    <h2>Company contact person</h2>${kvHtml([['Title', ct.title], ['Job title', ct.jobTitle], ['Name', ct.name], ['Email', ct.email],
+      ['Address', ct.address], ['Telephone', ct.phone]])}`;
+}
+function mpDocTables(plan, mp) {
   const feu = plan.regime === 'FuelEu';
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(R.title)} ${esc(doc.version)} — ${esc(ship.name || plan.shipName)}</title>
-    <style>body{font:13px Verdana,Arial,sans-serif;margin:28px;color:#222}h1{font-size:18px;color:#0b4a6b}h2{font-size:14px;margin-top:22px;color:#0b4a6b}
-    table{border-collapse:collapse;width:100%;margin-top:6px}th,td{border:1px solid #c9d6dd;padding:5px 7px;text-align:left;vertical-align:top}th{background:#e3edf1}
-    .meta td:first-child{width:220px;color:#555}</style></head><body>
-    <h1>${esc(R.title)}</h1>
-    <table class="meta"><tbody>
-      <tr><td>Document version</td><td>${esc(doc.version)}</td></tr>
-      <tr><td>Status</td><td>${esc(MP_STATUS_EN[doc.to] || doc.to)}</td></tr>
-      <tr><td>Generated</td><td>${esc(fmtDMY(doc.at))} ${esc(new Date(doc.at).toTimeString().slice(0, 5))}</td></tr>
-      <tr><td>Generated by</td><td>${esc(doc.actorUserName || '')} — ${esc(MP_ENTITY_EN[doc.actorOrgType] || doc.actorOrgType)} (${esc(doc.actorOrgName || '')})</td></tr>
-      <tr><td>IMO</td><td>${esc(ship.imo || plan.imo)}</td></tr>
-      <tr><td>Ship name</td><td>${esc(ship.name || plan.shipName)}</td></tr>
-      <tr><td>Ship type</td><td>${esc(ship.type || '')}</td></tr>
-      <tr><td>Flag</td><td>${esc(ship.flag || '')}</td></tr>
-    </tbody></table>
-    ${table(MEASURING_EQUIPMENT_TABLE, plan.equipment || [])}
-    ${table(feu ? fuelConsumersTable() : EMISSION_SOURCES_TABLE, plan.sources || [])}
-    </body></html>`);
+  const table = (title, t, items) => `<h2>${esc(title)}</h2><table><thead><tr>${t.fields.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead>
+    <tbody>${items.length ? items.map(it => `<tr>${t.fields.map(([k]) => `<td>${esc(it[k] ?? '').replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${t.fields.length}">No records found!</td></tr>`}</tbody></table>`;
+  const procs = (mp.procedures || []).map((p, i) => `<h2>${esc(PROCEDURE_TITLES[i])}</h2>${kvHtml(PROCEDURE_ROWS.map((l, j) => [l, p[j]]), 'kv one')}`).join('');
+  return table('Measuring equipment', MEASURING_EQUIPMENT_TABLE, plan.equipment || [])
+    + table(feu ? 'Fuel consumers' : 'Emission sources and fuel types used', feu ? fuelConsumersTable() : EMISSION_SOURCES_TABLE, plan.sources || [])
+    + procs;
+}
+function openMpWindow(title, body) {
+  const win = window.open('', '_blank');
+  if (!win) { toast('Allow pop-ups to open the document.'); return; }
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${MP_DOC_CSS}</style></head><body>${body}</body></html>`);
   win.document.close();
+}
+// Actions › Download: resmi izleme planı belgesi (o sürümün anlık görüntüsü)
+function openMpDocument(plan, ship, R, doc, verifier, mp) {
+  const feu = plan.regime === 'FuelEu';
+  const name = ship.name || plan.shipName;
+  const at = new Date(doc.at).toLocaleDateString('en-GB');
+  openMpWindow(`${name} ${R.title} ${doc.version}`, `<div class="page">
+    <div class="hdr"><div class="org">${esc(doc.entityType === 'Sirket' ? doc.entityName : plan.companyName || '')}</div>
+      <div class="meta">${esc(plan.companyName || '')}<br>${verifier ? `Assessed by ${esc(verifier)}<br>` : ''}Version ${esc(doc.version)}, ${esc(at)}<br>MP Status <b>${esc(MP_STATUS_EN[doc.status] || doc.status)}</b></div></div>
+    <h1>${esc(String(name).toUpperCase())} ${feu ? 'FUEL EU ' : ''}MONITORING PLAN</h1>
+    <p class="sub">${feu ? 'In accordance with Regulation (EU) 2023/1805' : 'In accordance with EU Regulation 2015/757 as amended'}</p>
+    <div class="kv3"><span class="k">Version No</span><span>${esc(doc.version)}</span><span class="k">Date</span><span>${esc(at)}</span>
+      <span class="k">Status</span><span>${esc(MP_STATUS_EN[doc.status] || doc.status)}</span></div>
+    <div class="kv" style="margin-top:10px"><span class="k">Observations</span><span style="grid-column:span 3">${esc(doc.observations || '')}</span></div>
+    ${mpDocSections(plan, ship, mp)}${mpDocTables(plan, mp)}</div>`);
+}
+// Print to PDF: ekrandaki tüm sekmeler (resmi izleme planı DEĞİLDİR)
+function printMpAllTabs(plan, ship, R, verifier, mp) {
+  const name = ship.name || plan.shipName;
+  const today = new Date().toLocaleDateString('en-GB');
+  const status = MP_STATUS_EN[plan.status] || plan.status;
+  openMpWindow(`${name} — ${R.title} (all tabs)`, `<div class="page">
+    <div class="top"><span>${esc(name)} (${esc(ship.imo || plan.imo)})</span><span>${esc(today)}, MP Status <b>${esc(status)}</b></span></div>
+    <p class="disc">This document may contain confidential information and shall not replace a ${plan.regime === 'FuelEu'
+      ? 'Fuel EU Monitoring Plan in accordance with Regulation (EU) 2023/1805' : 'Monitoring Plan in accordance with the EU MRV Regulation 2015/757, as amended'}</p>
+    <div class="kv3"><span class="k">IMO</span><span>${esc(ship.imo || plan.imo)}</span><span class="k">Name</span><span>${esc(name)}</span>
+      <span class="k">Company</span><span>${esc(plan.companyName || '')}</span><span class="k">Ship type</span><span>${esc(ship.type || '')}</span>
+      <span class="k">Flag</span><span>${esc(ship.flag || '')}</span><span class="k">Verifier</span><span>${esc(verifier || '')}</span></div>
+    <div class="mb">Message board (Listing current active messages)</div>
+    <h2>Monitoring plan particulars</h2>${kvHtml([['Creation date', plan.creationDate ? new Date(plan.creationDate).toLocaleDateString('en-GB') : ''],
+      ['Monitoring plan status', status], ['Version', mpVersionLabel(plan)], ['', '']])}
+    ${mpDocSections(plan, ship, mp)}${mpDocTables(plan, mp)}</div>`);
 }
 const mpPath = (imo, plan, tab = 'mp-particulars') => `#private/myfleet/ship/${encodeURIComponent(imo)}/mrv-mp/${plan.id || plan}/${tab}`;
 
@@ -3951,8 +3994,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       <tbody>${docs.length ? docs.map((d, i) => ({ d, i })).reverse().map(({ d, i }) => `<tr>
         <td class="act"><button class="actbtn split" data-docv="${i}">Actions<i></i></button></td>
         <td>${esc(fmtDMY(d.at))}<br>${esc(new Date(d.at).toTimeString().slice(0, 5))}</td><td>${esc(d.version)}</td>
-        <td>${esc(MP_STATUS_EN[d.to] || d.to)}</td><td>${esc(d.actorUserName || '')}</td>
-        <td>${esc(MP_ENTITY_EN[d.actorOrgType] || d.actorOrgType)}</td><td>${esc(d.actorOrgName || '')}</td><td>${esc(d.note || '')}</td></tr>`).join('')
+        <td>${esc(MP_STATUS_EN[d.status] || d.status)}</td><td>${esc(d.userName || '')}</td>
+        <td>${esc(MP_ENTITY_EN[d.entityType] || d.entityType)}</td><td>${esc(d.entityName || '')}</td><td>${esc(d.observations || '')}</td></tr>`).join('')
         : '<tr class="empty"><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table>
       <div class="pager">${pagerHtml(1, 1, true)}<a class="exp" data-docv-export="pdf">PDF</a><a class="exp" data-docv-export="xls">XLS</a><a class="exp" data-docv-export="csv">CSV</a>
         <span class="right">${docs.length ? `Displaying 1 - ${docs.length} of ${docs.length}` : 'No data to display'}</span></div></div>
@@ -3967,7 +4010,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     switch (tab) {
       case 'mp-particulars':
         return `<div class="mp-part-grid">
-            ${field('Creation date', fmtDMY(plan.createdAt))}${field(R.planStatus, status)}
+            ${field('Creation date', fmtDMY(plan.creationDate || plan.createdAt))}${field(R.planStatus, status)}
             ${field('Version', mpVersionLabel(plan))}
           </div>
           <div class="formbtns"><button class="btn" id="mpPartEdit"${plan.canEditEquipment ? '' : ' disabled'}>Edit</button></div>`;
@@ -4014,6 +4057,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         <button class="btn" id="mpAssess"${canV('Degerlendir') ? '' : ' disabled'}>Assess</button>
         <button class="btn" id="mpReqRevision"${canV('RevizyonIste') ? '' : ' disabled'}>Request revision</button>
         <button class="btn" id="mpHistory">Data history</button>` : `
+        ${feu ? '' : '<button class="btn" id="mpPrint">Print to PDF</button>'}
         <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button class="btn" id="mpRevise"${can('RevizyonaAl') ? '' : ' disabled'}>Revise plan</button>
         <button class="btn" id="mpRevalidate"${can('YenidenDogrula') ? '' : ' disabled'}>Revalidate</button>
@@ -4072,33 +4116,75 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   $('#mpDelete')?.addEventListener('click', () => { if (can('Sil')) transition('delete', 'Delete',
     `The ${R.title} of ${esc(ship.name || plan.shipName)} will be deleted. Do you want to continue?`, () => { location.hash = '#private/myfleet'; }); });
   // MP revision: belge sürümleri
-  $('#mpGenDoc')?.addEventListener('click', () => {
-    const w = modal('Generate MP document version', `<div class="mp-confirm"><p>A new ${feu ? 'Fuel EU' : 'MRV'} MP document version will be generated
-      with the current content of the plan (status <b>${esc(status)}</b>).</p>
-      <label class="vf">Observations<textarea id="mpGenNote" rows="3" maxlength="500"></textarea></label></div>`,
-      '<button type="button" class="btn" id="mpGenYes">Confirm</button><button type="button" class="btn" id="mpGenNo">Cancel</button>',
+  $('#mpPrint')?.addEventListener('click', () => printMpAllTabs(plan, ship, R, verifier, mp));
+  // Generate MP document version / Edit: THETIS penceresi (Date, Version, Status, User, Entity, Entity name, Observations)
+  const docVersionDialog = (doc) => {
+    const nextNo = docs.length ? Math.max(...docs.map(d => d.number)) + 1 : 1;
+    const vals = doc ? [fmtAt(doc.at), doc.version, MP_STATUS_EN[doc.status] || doc.status, doc.userName || '', MP_ENTITY_EN[doc.entityType] || doc.entityType, doc.entityName || '']
+      : [fmtAt(new Date().toISOString()), `${plan.version || 1}.${String(nextNo).padStart(2, '0')}`, status, CURRENT_ME?.userName || '',
+        isVerifier ? 'Verifier' : 'Company', CURRENT_ME?.organizationName || ''];
+    const labels = ['Date', 'Version', 'Status', 'User', 'Entity', 'Entity name'];
+    const w = modal(doc ? 'Edit MP document version' : 'Generate MP document version', `<div class="mp-docv-form">
+        ${labels.map((l, i) => `<span class="k">${l}</span><span class="v">${esc(vals[i])}</span>`).join('')}
+        <label class="k" for="mpGenNote">Observations</label><textarea id="mpGenNote" rows="3" maxlength="1000">${esc(doc?.observations || '')}</textarea>
+        <p class="er-create-error" id="mpGenErr" role="alert" hidden></p></div>`,
+      '<button type="button" class="btn" id="mpGenYes">Save</button><button type="button" class="btn" id="mpGenNo">Close</button>',
       { className: 'annual-fill-dialog' });
     $('#mpGenNo', w.el).onclick = w.close;
+    $('#mpGenNote', w.el).focus();
     $('#mpGenYes', w.el).onclick = async () => {
       const b = $('#mpGenYes', w.el); b.disabled = true;
-      try { await api.planAction(planId, 'document-version', $('#mpGenNote', w.el).value.trim() || undefined); w.close(); toast('MP document version generated'); rerender(); }
-      catch (e) { b.disabled = false; toast((e && e.message) || 'Could not generate the document version.'); }
+      const obs = $('#mpGenNote', w.el).value.trim() || undefined;
+      try {
+        if (doc) await api.editMpDocVersion(planId, doc.id, obs); else await api.generateMpDocVersion(planId, obs);
+        w.close(); toast(doc ? 'MP document version saved' : 'MP document version generated'); rerender();
+      } catch (e) { b.disabled = false; const err = $('#mpGenErr', w.el); err.textContent = (e && e.message) || 'Could not save the document version.'; err.hidden = false; }
     };
-  });
+  };
+  $('#mpGenDoc')?.addEventListener('click', () => docVersionDialog(null));
   view.querySelectorAll('[data-docv]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
     const doc = docs[Number(btn.dataset.docv)];
-    popup(btn, '<div class="item" data-go="view">View</div><div class="item" data-go="download">Download</div>', () => openMpDocument(plan, ship, R, doc));
+    const editable = doc.canEdit && (isCompany || isVerifier);
+    popup(btn, `<div class="item" data-go="download">Download</div>
+      <div class="item${editable ? '' : ' disabled'}" data-go="edit">Edit</div><div class="item${editable ? '' : ' disabled'}" data-go="delete">Delete</div>`, go => {
+      if (go === 'download') return openMpDocument(plan, ship, R, doc, verifier, mp);
+      if (!editable) return;
+      if (go === 'edit') return docVersionDialog(doc);
+      const w = modal('Delete', `<div class="mp-confirm"><p>MP document version <b>${esc(doc.version)}</b> will be deleted. Do you want to continue?</p></div>`,
+        '<button type="button" class="btn" id="mpDvYes">Confirm</button><button type="button" class="btn" id="mpDvNo">Cancel</button>', { className: 'annual-fill-dialog' });
+      $('#mpDvNo', w.el).onclick = w.close;
+      $('#mpDvYes', w.el).onclick = async () => {
+        try { await api.deleteMpDocVersion(planId, doc.id); w.close(); toast('MP document version deleted'); rerender(); }
+        catch (err) { toast((err && err.message) || 'Could not delete the document version.'); }
+      };
+    });
   });
   view.querySelectorAll('[data-docv-export]').forEach(a => a.onclick = () => {
     const rows = [['Date', 'Version', 'Status', 'User', 'Entity', 'Entity name', 'Observations'],
-      ...docs.slice().reverse().map(d => [fmtAt(d.at), d.version, MP_STATUS_EN[d.to] || d.to, d.actorUserName || '', MP_ENTITY_EN[d.actorOrgType] || d.actorOrgType, d.actorOrgName || '', d.note || ''])];
+      ...docs.slice().reverse().map(d => [fmtAt(d.at), d.version, MP_STATUS_EN[d.status] || d.status, d.userName || '', MP_ENTITY_EN[d.entityType] || d.entityType, d.entityName || '', d.observations || ''])];
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const a2 = document.createElement('a'); a2.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a2.download = `mp-revision-${imo}.csv`; a2.click();
   });
 
-  if (tab === 'mp-particulars') $('#mpPartEdit')?.addEventListener('click', () => toast('Particulars are filled automatically from the plan workflow.'));
+  if (tab === 'mp-particulars') $('#mpPartEdit')?.addEventListener('click', () => {
+    const w = modal('Monitoring Plan particulars', `<div class="mp-docv-form">
+        <label class="k" for="mpCreDate">Creation date *</label><input type="date" id="mpCreDate" required max="${new Date().toISOString().slice(0, 10)}"
+          value="${esc(String(plan.creationDate || plan.createdAt || '').slice(0, 10))}">
+        <span class="k">${esc(R.planStatus)}</span><span class="v">${esc(status)}</span>
+        <p class="er-create-error" id="mpCreErr" role="alert" hidden></p></div>`,
+      '<button type="button" class="btn" id="mpCreYes">Save</button><button type="button" class="btn" id="mpCreNo">Cancel</button>',
+      { className: 'annual-fill-dialog' });
+    $('#mpCreNo', w.el).onclick = w.close;
+    $('#mpCreYes', w.el).onclick = async () => {
+      const input = $('#mpCreDate', w.el), err = $('#mpCreErr', w.el);
+      if (!input.value) { input.setCustomValidity('Enter the creation date.'); input.reportValidity(); return; }
+      const b = $('#mpCreYes', w.el); b.disabled = true;
+      try { await api.setPlanParticulars(planId, input.value); w.close(); toast('Saved.'); rerender(); }
+      catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+    };
+  });
   if (['measuring-equipment', 'emission-sources', 'fuel-consumers'].includes(tab)) {
     const eq = tab === 'measuring-equipment';
     const table = eq ? MEASURING_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : EMISSION_SOURCES_TABLE;

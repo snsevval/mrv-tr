@@ -39,11 +39,38 @@ public class MonitoringPlan
 
     public string? Title { get; set; }
 
+    /// <summary>THETIS "MP particulars › Creation date" (şirket düzeltebilir; boşsa oluşturma anı).</summary>
+    public DateOnly? CreationDate { get; set; }
+
+    /// <summary>THETIS "MP revision": belge sürümleri (durum değişikliğinde otomatik + "Generate MP document version").</summary>
+    public List<MonitoringPlanDocumentVersion> DocumentVersions { get; set; } = new();
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Değişmez durum-olayı günlüğü (geçişler + reddedilen izinsiz denemeler).</summary>
     public List<MonitoringPlanEvent> Events { get; set; } = new();
+}
+
+/// <summary>
+/// İzleme planı BELGE sürümü (THETIS "MP revision" tablosu): planın o anki içeriğinin anlık görüntüsü.
+/// Numara plan içinde artar (1, 2, …; arayüzde "plan sürümü.numara" → 1.01). Gözlem düzenlenebilir,
+/// sürüm silinebilir (Deleted=true; kayıt korunur). Durum olaylarından (değişmez) AYRI tutulur.
+/// </summary>
+public class MonitoringPlanDocumentVersion
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid MonitoringPlanId { get; set; }
+    public MonitoringPlan MonitoringPlan { get; set; } = null!;
+    public int Number { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public MonitoringPlanStatus Status { get; set; }
+    public string? UserId { get; set; }
+    public string? UserName { get; set; }
+    public OrganizationType EntityType { get; set; }
+    public string? EntityName { get; set; }
+    public string? Observations { get; set; }
+    public bool Deleted { get; set; }
 }
 
 /// <summary>

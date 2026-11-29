@@ -276,6 +276,20 @@ export interface MpPlan {
   canEditEquipment?: boolean
   companyName?: string | null
   verifierName?: string | null
+  creationDate?: string
+  documentVersions?: MpDocumentVersion[]
+}
+export interface MpDocumentVersion {
+  id: string
+  number: number
+  version: string
+  at: string
+  status: MpStatus
+  userName?: string | null
+  entityType: string
+  entityName?: string | null
+  observations?: string | null
+  canEdit: boolean
 }
 export interface MpListResponse {
   count: number
@@ -555,6 +569,22 @@ export const api = {
   // action: submit | assess | request-revision | revise | submit-to-authority | revalidate | delete
   async planAction(id: string, action: string, note?: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note })))
+  },
+  // MP revision: belge sürümleri + MP particulars
+  async generateMpDocVersion(id: string, observations?: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/document-versions`, jsonPost({ observations })))
+  },
+  async editMpDocVersion(id: string, versionId: string, observations?: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/document-versions/${encodeURIComponent(versionId)}`,
+      { ...jsonPost({ observations }), method: 'PUT' }))
+  },
+  async deleteMpDocVersion(id: string, versionId: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/document-versions/${encodeURIComponent(versionId)}`,
+      { ...opts, method: 'DELETE' }))
+  },
+  async setPlanParticulars(id: string, creationDate: string): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/particulars`,
+      { ...jsonPost({ creationDate }), method: 'PUT' }))
   },
 
   // Emisyon Raporları (S1–S14 durum makinesi)
