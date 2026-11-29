@@ -2002,3 +2002,17 @@ textarea { resize: none !important; }
 .feu-form .er-create-error { grid-column: 1 / -1; }
 .feu-dlg .modal-foot > span { display: flex; gap: 6px; }
 .feu-form .feu-inp small { white-space: nowrap; }
+.feu-help { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 3px; border-radius: 50%; background: #1f8fb3; color: #fff; font-size: 10px; font-weight: 700; cursor: help; vertical-align: top; }
+.feu-note { margin: 10px 0 6px; font-size: 12px; }
+.feu-aec { font-size: 11.5px; }
+.feu-aec tfoot td { background: #fff; font-weight: 400; vertical-align: top; }
+.feu-sum { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-bottom: 1px solid #e2e8eb; font-size: 11px; }
+.feu-sum:last-child { border-bottom: 0; }
+.feu-sum b { font-weight: 400; }
+.feu-totals td:first-child { text-align: center; }
+.modal.feu-totedit-dialog { width: 1100px; max-width: 96vw; }
+.feu-totedit { max-height: 66vh; overflow: auto; }
+.feu-totedit input { width: 100%; min-width: 70px; padding: 2px 4px; border: 1px solid var(--input-border); font: inherit; text-align: right; }
+.feu-foot { display: flex; gap: 6px; }
+.feu-aec td, .feu-aec th { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.feu-totedit td:first-child { white-space: normal; min-width: 260px; }

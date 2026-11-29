@@ -6405,7 +6405,7 @@ const feuFactor = key => {
 };
 const feuShort = label => String(label).replace(/\s*\([^)]*\)$/, '');
 const feuTarget = y => 91.16 * (1 - (y >= 2050 ? 0.8 : y >= 2045 ? 0.62 : y >= 2040 ? 0.31 : y >= 2035 ? 0.145 : y >= 2030 ? 0.06 : 0.02));
-const feuFwind = r => r >= 0.3 ? 0.95 : r >= 0.2 ? 0.97 : r >= 0.1 ? 0.99 : 1;   // Ek I rüzgâr ödül faktörü
+const feuFwind = r => r >= 0.15 ? 0.95 : r >= 0.1 ? 0.97 : r >= 0.05 ? 0.99 : 1;   // Ek I rüzgâr ödül faktörü (Pwind/Pprop)
 const feuSlip = machine => CALC_MACHINES[machine] ?? CALC_MACHINES[(VOYAGE_EMISSION_CLASSES.find(([a]) => a === machine) || [])[1]] ?? 0;
 const feuNum = (v, d = 2) => v == null || v === '' || !isFinite(v) ? '' : String(+(+v).toFixed(d));
 const feuDT = (date, time) => date ? `${String(date).slice(8, 10)}-${String(date).slice(5, 7)}-${String(date).slice(0, 4)}<br>${esc(String(time || '00:00').slice(0, 5))}` : '';
@@ -6414,44 +6414,90 @@ const feuHours = v => { const a = feuStamp(v.departureDate, v.departureTime), b 
 const FEU_RES_SUBTABS = [['voyages', 'Voyages'], ['ports', 'Port Calls'], ['factors', 'Emission Factors'], ['windice', 'Wind / Ice<br>parameters'],
   ['energy', 'Annual Energy<br>Consumption'], ['totals', 'Totals'], ['figures', 'Figures'], ['distance', 'Distance and time'], ['voluntary', 'Voluntary<br>Reporting']];
 let feuResSub = 'voyages';
-const FEU_TOTALS = [
-  ['energy', 'Energy used on board in scope', 'MJ', 0], ['rfnbo', 'Of which energy from RFNBO', 'MJ', 0],
-  ['fwind', 'Wind reward factor (f<sub>wind</sub>)', '', 2], ['ghgie', 'GHG intensity of energy used on board', 'gCO<sub>2eq</sub>/MJ', 2],
-  ['target', 'GHG intensity target', 'gCO<sub>2eq</sub>/MJ', 2], ['cb', 'Compliance balance', 't CO<sub>2eq</sub>', 2], ['penalty', 'FuelEU penalty', 'EUR', 2],
+const FEU_ACTIVITY = { 'EU–EU': 'Intra EEA voyage', 'EU→non-EU': 'EEA Outgoing voyage', 'non-EU→EU': 'EEA Incoming voyage', 'Within port': 'EEA Port call' };
+// THETIS Totals: sütunlar [anahtar, başlık, yardım] ve satırlar [anahtar, başlık, yalnız bu sütunlar]
+const FEU_TOT_COLS = [
+  ['fuelC', 'Fuel<br>amount<br>considered<br>[m tonnes]', 'Fuel amount accounted for in the GHG intensity calculation (fuels with the lowest GHG intensity first, up to the energy in scope)'],
+  ['fuel', 'Fuel<br>amount<br>[m tonnes]', 'Fuel amount reported in the voyages and port calls of the reporting period'],
+  ['elec', 'Electricity<br>amount<br>[MWh]'],
+  ['energyC', 'Energy<br>amount<br>considered<br>[GJ]', 'Energy accounted for in the GHG intensity calculation (energy in scope with ice derogations)'],
+  ['energy', 'Energy<br>amount<br>[GJ]', 'Energy of all fuels reported in the voyages and port calls of the reporting period'],
+  ['wtt', 'WtT CO<sub>2eq</sub><br>[m tonnes]'], ['ttw', 'TtW CO<sub>2eq</sub><br>[m tonnes]'],
+  ['wttI', 'WtT GHG<br>Intensity<br>[gCO<sub>2eq</sub>/MJ]'], ['ttwI', 'TtW GHG<br>Intensity<br>[gCO<sub>2eq</sub>/MJ]'], ['ghgI', 'GHG Intensity<br>[gCO<sub>2eq</sub>/MJ]'],
+];
+const FEU_TOT_EDIT = ['fuelC', 'fuel', 'elec', 'energyC', 'energy', 'wtt', 'ttw'];
+const FEU_TOT_DIGITS = { fuelC: 6, fuel: 2, elec: 2, energyC: 2, energy: 2, wtt: 5, ttw: 5, wttI: 2, ttwI: 2, ghgI: 2 };
+const FEU_TOT_ROWS = [
+  ['total', 'Total'], ['EU–EU', 'From Voyages between ports under a MS jurisdiction'], ['EU→non-EU', 'From Voyages which departed from ports under a MS jurisdiction'],
+  ['non-EU→EU', 'From Voyages to ports under a MS jurisdiction'], ['Within port', 'Occurred within ports under a MS jurisdiction'],
+  ['or21c', 'Assigned to outermost regions Art. 2.1 (c)'], ['si23p', 'Assigned to Port Calls in national small islands Art. 2.3'],
+  ['si23v', 'Assigned to voyages under national small islands Art. 2.3'], ['or24p', 'Assigned to Port Calls in national outermost regions Art. 2.4'],
+  ['or24v', 'Assigned to voyages under national outermost regions Art. 2.4'], ['pso25', 'Assigned to transnational PSC/PSO Art. 2.5'],
+  ['pso26', 'Assigned to national PSC/PSO Art. 2.6'], ['rfnbo', 'From RFNBO'],
+  ['ops', 'Assigned to OPS', ['elec', 'energyC']], ['sse', 'Assigned to SSE', ['elec', 'energyC']], ['zet', 'Assigned to ZET', ['elec', 'energyC']],
+  ['iceCond', 'Additional energy due to ice conditions', ['energyC']], ['iceClass', 'Additional energy due to ice class', ['energyC']],
 ];
 
-// Dönemin sefer + liman kayıtlarından FuelEU yakıt satırları
+// Dönemin sefer + liman kayıtlarından FuelEU yakıt satırları (AEA dışı "Out of scope" hariç)
 function feuLines(voyages) {
-  return voyages.flatMap(v => (v.fuels || []).map(f => {
+  return voyages.flatMap(v => (v.fuels || []).filter(f => f.category !== 'Out of scope').map(f => {
     const F = feuFactor(f.fuelKey), mass = +f.mass || 0, cs = F.methane ? feuSlip(f.machine) / 100 : 0;
     const ttwG = (1 - cs) * (F.co2 + F.ch4 * FEU_GWP.ch4 + F.n2o * FEU_GWP.n2o) + cs * FEU_GWP.ch4;   // gCO2eq / g yakıt
-    const mj = mass * 1e6 * F.lcv, scope = FEU_SCOPE[f.category] ?? 1;
-    return { voyage: v, key: f.fuelKey, F, mass, mj, mjScope: mj * scope, ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port' };
+    const gj = mass * F.lcv * 1000;
+    return { voyage: v, key: f.fuelKey, F, mass, gj, gjScope: gj * (FEU_SCOPE[f.category] ?? 1), category: f.category, machine: f.machine || '',
+      ice: Boolean(v.iceClass), ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port' };
   }));
 }
+// THETIS FuelEU hesabı: kapsam içi enerji − buz muafiyetleri kadar enerji, GHG yoğunluğu en düşük yakıttan başlanarak "considered" sayılır
 function feuCalc(lines, content, period) {
   const sum = (a, fn) => a.reduce((s, x) => s + fn(x), 0);
   const d = content.derog || {}, w = content.wind || {};
-  const ratio = +w.pprop > 0 ? (+w.pwind || 0) / +w.pprop : 0;
-  const den = sum(lines, l => l.mjScope * (l.F.rfnbo && period <= 2033 ? 2 : 1));
-  const calc = {
-    energy: sum(lines, l => l.mjScope), rfnbo: sum(lines.filter(l => l.F.rfnbo), l => l.mjScope),
-    fwind: d.wind ? feuFwind(ratio) : 1, target: feuTarget(period), ratio,
-  };
-  calc.ghgie = den > 0 ? calc.fwind * sum(lines, l => l.mjScope * l.wtw) / den : 0;
-  const ovr = content.totals || {};
-  const eff = Object.fromEntries(FEU_TOTALS.map(([k]) => [k, ovr[k] != null && ovr[k] !== '' ? +ovr[k] : calc[k]]));
-  if (ovr.cb == null || ovr.cb === '') eff.cb = (eff.target - eff.ghgie) * eff.energy / 1e6;
-  if (ovr.penalty == null || ovr.penalty === '') eff.penalty = eff.cb < 0 && eff.ghgie > 0 ? (-eff.cb * 1e6) / (eff.ghgie * 41000) * 2400 : 0;
-  // Ek V buz muafiyeti parametreleri (yalnız seferler)
-  const sea = lines.filter(l => !l.port), seaVoy = [...new Set(sea.map(l => l.voyage))];
-  const iceVoy = seaVoy.filter(v => v.iceClass);
-  const eTot = sum(sea, l => l.mj) / 1000, eIce = sum(sea.filter(l => l.voyage.iceClass), l => l.mj) / 1000;
+  const ratio = +w.pprop > 0 ? (+w.pwind || 0) / +w.pprop : null;
+  const fwind = d.wind && ratio != null ? feuFwind(ratio) : 1;
+  // Ek V buz muafiyeti (yalnız seferler)
+  const sea = lines.filter(l => !l.port), seaVoy = [...new Set(sea.map(l => l.voyage))], iceVoy = seaVoy.filter(v => v.iceClass);
+  const eTot = sum(sea, l => l.gj), eIce = sum(sea.filter(l => l.ice), l => l.gj);
   const dTot = sum(seaVoy, v => +v.distanceNm || 0), dIce = sum(iceVoy, v => +v.distanceNm || 0);
   const edOpen = dTot - dIce > 0 ? (eTot - eIce) / (dTot - dIce) : 0;
-  const ice = { eTot, eIce, edOpen, addIce: d.sailingIce ? Math.max(0, eIce - edOpen * dIce) : 0, addClass: d.iceClass ? eTot * 0.05 : 0 };
+  const addIce = d.sailingIce ? Math.max(0, eIce - edOpen * dIce) : 0;
+  const addClass = d.iceClass ? 0.05 * (eTot - addIce) : 0;
+  const ice = { eTot, eIce, edOpen, addIce, addClass };
   const time = { dTot, dIce, sea: sum(seaVoy, v => +v.seaHours || feuHours(v)), berth: sum([...new Set(lines.filter(l => l.port).map(l => l.voyage))], feuHours) };
-  return { calc, eff, ovr, ice, time };
+  // Annual Energy Consumption satırları: yakıt × kaynak × faaliyet × buz
+  const groups = new Map();
+  for (const l of lines) {
+    const k = [l.key, l.machine, l.category, l.ice].join('|');
+    const g = groups.get(k) || { key: l.key, F: l.F, machine: l.machine, category: l.category, activity: FEU_ACTIVITY[l.category] || l.category, ice: l.ice, mass: 0, gj: 0, gjScope: 0, ttwSum: 0 };
+    g.mass += l.mass; g.gj += l.gj; g.gjScope += l.gjScope; g.ttwSum += l.ttw * l.gj;
+    groups.set(k, g);
+  }
+  const rows = [...groups.values()].map(g => { const ttw = g.gj ? g.ttwSum / g.gj : 0; return { ...g, ttw, ghg: g.F.wtt + ttw, wtwT: g.gj * (g.F.wtt + ttw) / 1000 }; })
+    .sort((a, b) => a.ghg - b.ghg);
+  const scopeGJ = sum(rows, r => r.gjScope), considered = Math.max(0, scopeGJ - addIce - addClass);
+  let left = considered;
+  rows.forEach(r => { r.cons = Math.max(0, Math.min(left, r.gj)); left -= r.cons; r.consT = r.cons * r.ghg / 1000; r.consMass = r.gj ? r.mass * r.cons / r.gj : 0; });
+  const agg = rs => ({ fuelC: sum(rs, r => r.consMass), fuel: sum(rs, r => r.mass), elec: 0, energyC: sum(rs, r => r.cons), energy: sum(rs, r => r.gj),
+    wtt: sum(rs, r => r.cons * r.F.wtt / 1000), ttw: sum(rs, r => r.cons * r.ttw / 1000) });
+  const calc = { total: agg(rows), rfnbo: agg(rows.filter(r => r.F.rfnbo)), ops: { elec: 0, energyC: 0 }, sse: { elec: 0, energyC: 0 }, zet: { elec: 0, energyC: 0 },
+    iceCond: { energyC: addIce }, iceClass: { energyC: addClass } };
+  for (const c of ['EU–EU', 'EU→non-EU', 'non-EU→EU', 'Within port']) calc[c] = agg(rows.filter(r => r.category === c));
+  for (const k of ['or21c', 'si23p', 'si23v', 'or24p', 'or24v', 'pso25', 'pso26']) calc[k] = agg([]);
+  // Edit ile girilen değerler (mavi kalın); yoğunluklar etkin değerlerden yeniden hesaplanır
+  const ovr = content.totals && typeof content.totals === 'object' ? content.totals : {};
+  const eff = {};
+  for (const [rk] of FEU_TOT_ROWS) {
+    const e = {};
+    for (const [k, v] of Object.entries(calc[rk])) { const o = ovr[`${rk}.${k}`]; e[k] = o != null && o !== '' && isFinite(o) ? +o : v; }
+    if ('wtt' in e) {
+      const den = e.energyC;
+      e.wttI = den ? e.wtt * 1000 / den : 0; e.ttwI = den ? e.ttw * 1000 / den : 0; e.ghgI = den ? fwind * (e.wtt + e.ttw) * 1000 / den : 0;
+    }
+    eff[rk] = e;
+  }
+  const target = feuTarget(period), ghgie = eff.total.ghgI, energyC = eff.total.energyC;
+  const cb = (target - ghgie) * energyC / 1000;   // t CO2eq  (gCO2eq/MJ × GJ)
+  const penalty = cb < 0 && ghgie > 0 ? (-cb * 1e6) / (ghgie * 41000) * 2400 : 0;
+  return { rows, calc, eff, ovr, ice, time, fwind, ratio, scopeGJ, considered, target, ghgie, cb, penalty, consT: sum(rows, r => r.consT) };
 }
 
 // Ship, Company and Verifier details — gemi verisinden anlık görüntü
@@ -6610,7 +6656,6 @@ function feuResultsHtml(ctx) {
         <tbody>${rows || none(6)}</tbody></table></div>`;
   } else if (sub === 'windice') {
     const d = content.derog || {}, w = content.wind || {}, ice = res.ice;
-    const ratio = +w.pprop > 0 ? (+w.pwind || 0) / +w.pprop : null;
     body = `<div class="er-res"><table class="grid compact feu-kv">
           <thead><tr><th class="nosort">Ice/Wind derogations</th><th class="nosort">Applied</th></tr></thead>
           <tbody><tr><td>Benefit from the Ice Class (FuelEU Annex V)</td><td>${d.iceClass ? check : ''}</td></tr>
@@ -6619,46 +6664,59 @@ function feuResultsHtml(ctx) {
         <button type="button" class="btn feu-edit" data-feu-derog${canEdit ? '' : ' disabled'}>Edit</button></div>
       <div class="er-res"><table class="grid compact feu-kv feu-wind">
           <thead><tr><th class="nosort">P<sub>wind</sub> [KW]</th><th class="nosort">P<sub>prop</sub> [KW]</th><th class="nosort">P<sub>wind</sub>/P<sub>prop</sub></th><th class="nosort">f<sub>wind</sub></th></tr></thead>
-          <tbody><tr><td>${feuNum(w.pwind)}</td><td>${feuNum(w.pprop)}</td><td>${ratio == null ? '' : feuNum(ratio, 3)}</td><td>${ratio == null ? '' : feuFwind(ratio)}</td></tr></tbody></table>
+          <tbody><tr><td>${feuNum(w.pwind)}</td><td>${feuNum(w.pprop)}</td><td>${res.ratio == null ? '' : feuNum(res.ratio, 2)}</td><td>${res.ratio == null ? '' : feuFwind(res.ratio)}</td></tr></tbody></table>
         <button type="button" class="btn feu-edit" data-feu-wind${canEdit ? '' : ' disabled'}>Edit</button></div>
       <div class="er-res"><table class="grid compact feu-kv feu-param">
           <thead><tr><th class="nosort">Parameters to calculate ice derogations</th><th class="nosort">Value</th></tr></thead>
-          <tbody>${[['E<sub>voyages Total</sub>', ice.eTot, 'GJ'], ['E<sub>voyages ice conditions</sub>', ice.eIce, 'GJ'], ['E/D <sub>open water</sub>', ice.edOpen, 'GJ/n mile'],
-            ['E<sub>additional due to ice conditions</sub>', ice.addIce, 'GJ'], ['E<sub>additional due to ice class</sub>', ice.addClass, 'GJ']]
-            .map(([k, v, u]) => `<tr><td>${k}</td><td>${feuNum(v)} ${u}</td></tr>`).join('')}</tbody></table></div>`;
+          <tbody>${[['Evoyages Total', ice.eTot, 'GJ'], ['Evoyages ice conditions', ice.eIce, 'GJ'], ['E/D open water', ice.edOpen, 'GJ/n mile'],
+            ['Eadditional due to ice conditions', ice.addIce, 'GJ'], ['Eadditional due to ice class', ice.addClass, 'GJ']]
+            .map(([k, v, u]) => `<tr><td>${k}</td><td>${feuNum(v)}&nbsp; ${u}</td></tr>`).join('')}</tbody></table></div>`;
   } else if (sub === 'energy') {
-    const by = new Map();
-    L.forEach(l => {
-      const a = by.get(l.key) || { F: l.F, mass: 0, mj: 0, ttw: 0 };
-      a.mass += l.mass; a.mj += l.mjScope; a.ttw += l.ttw * l.mjScope; by.set(l.key, a);
-    });
-    const rows = [...by.values()].map(a => ({ ...a, ttw: a.mj ? a.ttw / a.mj : a.F.wtt })).map(a => ({ ...a, wtw: a.F.wtt + a.ttw })).sort((a, b) => a.wtw - b.wtw);
-    body = `<div class="er-res"><table class="grid compact feu-tbl">
-        <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">Energy in scope<br>[MJ]</th>
-          <th class="nosort">WtT<br>[gCO<sub>2eq</sub>/MJ]</th><th class="nosort">TtW<br>[gCO<sub>2eq</sub>/MJ]</th><th class="nosort">GHG intensity (WtW) <span class="arrow">↑</span><br>[gCO<sub>2eq</sub>/MJ]</th></tr></thead>
-        <tbody>${rows.map(a => `<tr><td>${esc(a.F.label)}</td><td>${feuNum(a.mass)}</td><td>${feuNum(a.mj, 0)}</td><td>${feuNum(a.F.wtt)}</td><td>${feuNum(a.ttw)}</td><td>${feuNum(a.wtw)}</td></tr>`).join('') || none(6)}</tbody>
-        ${rows.length ? `<tfoot><tr><td class="k">Total</td><td>${feuNum(rows.reduce((s, a) => s + a.mass, 0))}</td><td>${feuNum(res.calc.energy, 0)}</td><td></td><td></td><td>${feuNum(res.calc.ghgie)}</td></tr></tfoot>` : ''}</table></div>`;
+    const company = esc(ctx.company || '');
+    const cut = (v, n = 9) => { const t = String(v ?? ''); return t.length > n ? `<span title="${esc(t)}">${esc(t.slice(0, n))}...</span>` : esc(t); };
+    const rows = res.rows.map(r => `<tr><td>${cut(feuShort(r.F.label))}</td><td>${esc(r.machine)}</td><td>${esc(r.activity)}</td><td>${r.ice ? check : ''}</td><td></td>
+        <td>${feuNum(r.gj)}</td><td>${feuNum(r.gjScope)}</td><td>${feuNum(r.wtwT, 5)}</td><td>${r.F.lcv}</td><td>${r.F.wtt}</td><td>Default</td>
+        <td>${feuNum(r.ghg)}</td><td>${feuNum(r.cons)}</td><td>${feuNum(r.consT, 5)}</td><td>${company}</td></tr>`).join('');
+    const stack = items => items.map(([k, v]) => `<div class="feu-sum"><span>${k}</span><b>${v}</b></div>`).join('');
+    body = `<div class="er-res"><table class="grid compact feu-tbl feu-aec">
+        <thead><tr><th class="nosort">Fuel or<br>Energy<br>Type</th><th class="nosort">Emission Source</th><th class="nosort">Activity</th><th class="nosort">Through<br>Ice</th>
+          <th class="nosort">Differenti...<br>Criteria</th><th class="nosort">Amount<br>[GJ]</th><th class="nosort">Amount of Energy in Scope FEU<br>[GJ]</th>
+          <th class="nosort">WtW<br>CO<sub>2</sub>eq<br>emissions<br>[m<br>tonnes]</th><th class="nosort">LCV</th><th class="nosort">WTT<br>Emission<br>Factor</th>
+          <th class="nosort">Emission<br>Factors</th><th class="nosort">GHG Int of<br>the<br>fuel/ener...<br>[gCO2eq...</th>
+          <th class="nosort">Amount of energy<br>considered for the<br>calculations<br>[GJ]</th><th class="nosort">WtW CO2eq emissions<br>GHG considered for the<br>calculations<br>[m tonnes]</th><th class="nosort">Company</th></tr></thead>
+        <tbody>${rows || none(15)}</tbody>
+        ${rows ? `<tfoot><tr><td colspan="6"></td><td>${stack([['Amount energy in scope [GJ]', feuNum(res.scopeGJ)], ['E additional ice [GJ]', feuNum(res.ice.addIce + res.ice.addClass)],
+          ['Amount energy in scope with ice derogation [GJ]', feuNum(res.considered)]])}</td><td colspan="5"></td>
+          <td>${stack([['Amount energy considered [GJ]', feuNum(res.rows.reduce((s, r) => s + r.cons, 0))]])}</td>
+          <td>${stack([['CO<sub>2</sub> emissions [m tonnes]', feuNum(res.consT, 5)]])}</td><td></td></tr></tfoot>` : ''}</table></div>`;
   } else if (sub === 'totals') {
-    body = `<div class="er-res"><table class="grid compact feu-kv">
-        <thead><tr><th class="nosort">Parameter</th><th class="nosort">Value</th></tr></thead>
-        <tbody>${FEU_TOTALS.map(([k, l, u, dg]) => {
-          const o = res.ovr[k] != null && res.ovr[k] !== '';
-          const v = `${feuNum(res.eff[k], dg)}${u ? ` ${u}` : ''}`;
-          return `<tr><td>${l}</td><td>${o ? `<b class="feu-ovr">${v}</b>` : v}</td></tr>`;
-        }).join('')}</tbody></table>
+    const cell = (rk, k, only) => {
+      if (only && !only.includes(k)) return '<td></td>';
+      if (rk === 'rfnbo' && k === 'elec') return '<td></td>';
+      const v = res.eff[rk]?.[k];
+      if (v == null) return '<td></td>';
+      const o = FEU_TOT_EDIT.includes(k) && res.ovr[`${rk}.${k}`] != null && res.ovr[`${rk}.${k}`] !== '';
+      const t = feuNum(v, FEU_TOT_DIGITS[k]) || '0';
+      return `<td>${o ? `<b class="feu-ovr">${t}</b>` : t}</td>`;
+    };
+    body = `<div class="er-res"><table class="grid compact feu-tbl feu-totals">
+        <colgroup><col style="width:33%">${FEU_TOT_COLS.map(() => '<col>').join('')}</colgroup>
+        <thead><tr><th class="nosort">Energy consumption</th>${FEU_TOT_COLS.map(([, l, h]) => `<th class="nosort">${l}${h ? ` <span class="feu-help" title="${esc(h)}">?</span>` : ''}</th>`).join('')}</tr></thead>
+        <tbody>${FEU_TOT_ROWS.map(([rk, l, only]) => `<tr><td>${esc(l)}</td>${FEU_TOT_COLS.map(([k]) => cell(rk, k, only)).join('')}</tr>`).join('')}</tbody></table>
+        <p class="feu-note">Note: Values marked in <b class="feu-ovr">blue bold</b> do not match (or are different from) current calculated values from the respective Ship Port and Voyage emissions</p>
         <button type="button" class="btn feu-edit" data-feu-totals${canEdit ? '' : ' disabled'}>Edit</button></div>`;
   } else if (sub === 'figures') {
     const by = new Map();
-    L.forEach(l => by.set(l.F.label, (by.get(l.F.label) || 0) + l.mjScope));
-    const items = [...by].sort((a, b) => b[1] - a[1]), max = Math.max(1, ...items.map(x => x[1]));
-    const gMax = Math.max(1, res.eff.ghgie, res.eff.target) * 1.1;
+    res.rows.forEach(r => by.set(r.F.label, (by.get(r.F.label) || 0) + r.cons));
+    const items = [...by].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...items.map(x => x[1]));
+    const gMax = Math.max(1, res.ghgie, res.target) * 1.1;
     const bar = (label, v, m, txt, cls = '') => `<div class="feu-bar"><span class="l">${label}</span><span class="t"><i class="${cls}" style="width:${Math.max(0, v / m * 100)}%"></i></span><span class="n">${txt}</span></div>`;
     body = `<div class="er-res feu-figs">
-        <figure><figcaption>Energy consumption in scope per fuel type [MJ]</figcaption>
-          ${items.map(([l, v]) => bar(esc(feuShort(l)), v, max, feuNum(v, 0))).join('') || '<p class="none">No records found!</p>'}</figure>
+        <figure><figcaption>Energy considered per fuel type [GJ]</figcaption>
+          ${items.map(([l, v]) => bar(esc(feuShort(l)), v, max, feuNum(v))).join('') || '<p class="none">No records found!</p>'}</figure>
         <figure><figcaption>GHG intensity of energy used on board [gCO<sub>2eq</sub>/MJ]</figcaption>
-          ${bar('Reporting period ' + esc(period), res.eff.ghgie, gMax, feuNum(res.eff.ghgie), res.eff.ghgie > res.eff.target ? 'over' : '')}
-          ${bar('Target', res.eff.target, gMax, feuNum(res.eff.target), 'target')}</figure></div>`;
+          ${bar('Reporting period ' + esc(period), res.ghgie, gMax, feuNum(res.ghgie), res.ghgie > res.target ? 'over' : '')}
+          ${bar('Target', res.target, gMax, feuNum(res.target), 'target')}</figure></div>`;
   } else if (sub === 'distance') {
     const t = res.time;
     body = `<div class="er-res"><table class="grid compact feu-kv">
@@ -6675,16 +6733,45 @@ function feuResultsHtml(ctx) {
   return bar + body;
 }
 function feuGhgHtml(res, period) {
-  const e = res.eff;
   return `<div class="er-res"><table class="grid compact feu-kv">
       <thead><tr><th class="nosort">Energy GHG intensity</th><th class="nosort">Value</th></tr></thead>
       <tbody><tr><td>Reporting period</td><td>${esc(period)}</td></tr>
-        <tr><td>Energy used on board in scope</td><td>${feuNum(e.energy, 0)} MJ</td></tr>
-        <tr><td>GHG intensity of energy used on board</td><td>${feuNum(e.ghgie)} gCO<sub>2eq</sub>/MJ</td></tr>
-        <tr><td>GHG intensity target</td><td>${feuNum(e.target)} gCO<sub>2eq</sub>/MJ</td></tr>
-        <tr><td>Compliance balance</td><td>${feuNum(e.cb)} t CO<sub>2eq</sub></td></tr></tbody></table></div>`;
+        <tr><td>Energy amount considered</td><td>${feuNum(res.eff.total.energyC)} GJ</td></tr>
+        <tr><td>GHG intensity of energy used on board</td><td>${feuNum(res.ghgie)} gCO<sub>2eq</sub>/MJ</td></tr>
+        <tr><td>GHG intensity target</td><td>${feuNum(res.target)} gCO<sub>2eq</sub>/MJ</td></tr>
+        <tr><td>Compliance balance</td><td>${feuNum(res.cb, 5)} t CO<sub>2eq</sub></td></tr>
+        <tr><td>FuelEU penalty</td><td>${feuNum(res.penalty)} EUR</td></tr></tbody></table></div>`;
 }
-// Küçük düzenleme pencereleri (Wind / Ice, Totals, Voluntary)
+// Totals › Edit: hesaplanan değerler düzeltilebilir; farklı girilen değerler mavi kalın gösterilir, Reset hesaplanana döner
+function openFeuTotalsEdit(res, save) {
+  const editable = (rk, k, only) => FEU_TOT_EDIT.includes(k) && (!only || only.includes(k)) && !(rk === 'rfnbo' && k === 'elec');
+  const cols = FEU_TOT_COLS.filter(([k]) => FEU_TOT_EDIT.includes(k));
+  const w = modal('Edit Totals', `<div class="feu-totedit"><table class="grid compact feu-tbl">
+      <thead><tr><th class="nosort">Energy consumption</th>${cols.map(([, l]) => `<th class="nosort">${l}</th>`).join('')}</tr></thead>
+      <tbody>${FEU_TOT_ROWS.map(([rk, l, only]) => `<tr><td>${esc(l)}</td>${cols.map(([k]) => editable(rk, k, only)
+        ? `<td><input type="number" step="any" data-tk="${esc(rk)}.${k}" value="${esc(feuNum(res.eff[rk]?.[k], FEU_TOT_DIGITS[k]) || '0')}"></td>` : '<td></td>').join('')}</tr>`).join('')}</tbody></table>
+      <p class="er-create-error" id="feuTotErr" role="alert" hidden></p></div>`,
+    '<span class="feu-foot"><button type="button" class="btn" id="feuTotSave">Save</button><button type="button" class="btn" id="feuTotReset">Reset</button></span><button type="button" class="btn" id="feuTotClose">Close</button>',
+    { className: 'mp-xml-dialog feu-totedit-dialog' });
+  const q = x => $(x, w.el), err = q('#feuTotErr');
+  q('#feuTotClose').onclick = w.close;
+  const run = async totals => {
+    q('#feuTotSave').disabled = q('#feuTotReset').disabled = true;
+    try { await save({ totals }); w.close(); }
+    catch (e) { q('#feuTotSave').disabled = q('#feuTotReset').disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+  q('#feuTotReset').onclick = () => run({});
+  q('#feuTotSave').onclick = () => {
+    const totals = {};
+    for (const i of w.el.querySelectorAll('[data-tk]')) {
+      const [rk, k] = [i.dataset.tk.slice(0, i.dataset.tk.lastIndexOf('.')), i.dataset.tk.slice(i.dataset.tk.lastIndexOf('.') + 1)];
+      const calc = feuNum(res.calc[rk]?.[k], FEU_TOT_DIGITS[k]) || '0';
+      if (i.value.trim() !== '' && +i.value !== +calc) totals[i.dataset.tk] = +i.value;
+    }
+    run(totals);
+  };
+}
+// Küçük düzenleme pencereleri (Wind / Ice, Voluntary)
 function feuFormDialog(title, fields, onSave, extraFoot = '') {
   const w = modal(title, `<form id="feuDlgForm" class="feu-form" novalidate>${fields.map(f => f.type === 'checkbox'
       ? `<label class="feu-chk"><input type="checkbox" data-f="${f.key}"${f.value ? ' checked' : ''}${f.disabled ? ' disabled' : ''}> ${f.label}</label>`
@@ -6796,7 +6883,7 @@ async function renderEmissionReportDetail(id, tab) {
       </div>`;
       if (tab === 'ship') return feuShipTabHtml(feuSnap(), feuVerifiers.find(v => v.name === verifier) || (verifier ? { name: verifier } : null), feuCanEdit());
       if (tab === 'consumers') return feuConsumersHtml(report.sources || [], feuCanEdit());
-      if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period });
+      if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period, company });
       if (tab === 'ghg') return feuGhgHtml(feuRes(), report.period);
       if (tab === 'noncompliant') return `<div class="er-res"><table class="grid compact feu-tbl">
           <thead><tr><th class="nosort">Port</th><th class="nosort">ATA / From Date</th><th class="nosort">ATD / To Date</th><th class="nosort">Time at Berth</th><th class="nosort">Reason</th></tr></thead>
@@ -7075,7 +7162,7 @@ async function renderEmissionReportDetail(id, tab) {
     }
     if ('feuDerog' in d) {
       const g = feuContent().derog || {}, ice = String(feuSnap().ship?.ice || '');
-      feuFormDialog('Ice/Wind derogations', [
+      feuFormDialog('Edit ice/wind derogations', [
         { type: 'checkbox', key: 'iceClass', label: 'Benefit from the Ice Class (FuelEU Annex V)', value: g.iceClass, disabled: !ice || ice === 'No Ice Class' },
         { type: 'checkbox', key: 'sailingIce', label: 'Benefit from sailing in ice (FuelEU Annex V)', value: g.sailingIce },
         { type: 'checkbox', key: 'wind', label: 'Benefit from wind factor (FuelEU Annex I)', value: g.wind },
@@ -7084,18 +7171,12 @@ async function renderEmissionReportDetail(id, tab) {
     }
     if ('feuWind' in d) {
       const w = feuContent().wind || {};
-      feuFormDialog('Wind parameters', [
-        { key: 'pwind', label: 'P<sub>wind</sub>', unit: 'KW', value: w.pwind }, { key: 'pprop', label: 'P<sub>prop</sub>', unit: 'KW', value: w.pprop },
+      feuFormDialog('Edit Benefit from wind factor', [
+        { key: 'pwind', label: 'P<sub>wind</sub> [KW]', value: w.pwind }, { key: 'pprop', label: 'P<sub>prop</sub> [KW]', value: w.pprop },
       ], v => feuSave({ wind: v }));
       return true;
     }
-    if ('feuTotals' in d) {
-      const res = feuRes();
-      const dlg = feuFormDialog('Totals', FEU_TOTALS.map(([k, l, u, dg]) => ({ key: k, label: l, unit: u, value: res.ovr[k] ?? '', placeholder: feuNum(k === 'cb' || k === 'penalty' ? res.eff[k] : res.calc[k], dg) })),
-        v => feuSave({ totals: Object.fromEntries(Object.entries(v).filter(([, x]) => x !== '')) }), '<button type="button" class="btn" id="feuDlgReset">Reset</button>');
-      $('#feuDlgReset', dlg.el).onclick = async () => { await feuSave({ totals: {} }); dlg.close(); };
-      return true;
-    }
+    if ('feuTotals' in d) { openFeuTotalsEdit(feuRes(), feuSave); return true; }
     if ('feuVol' in d) {
       feuFormDialog('Voluntary Reporting', [{ type: 'textarea', key: 'info', label: 'Additional information to facilitate the understanding of the reported data', value: feuContent().voluntary?.info }],
         v => feuSave({ voluntary: v }));
