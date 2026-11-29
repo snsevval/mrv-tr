@@ -80,7 +80,14 @@ public partial class FleetController : ControllerBase
                 .Select(a => new { a.Id, a.VerifierId, a.VerifierName, regime = a.Regime, startDate = a.StartDate })
         });
 
-        return Ok(new { count = ships.Count, ships = result });
+        // THETIS: filodan çıkarılan gemiler "In Fleet = No" ile görüntülenmeye devam eder (işlenmiş veriler)
+        var formerIds = await db.ResponsibilityPeriods
+            .Where(rp => rp.CompanyId == org!.Id && rp.EndDate != null && rp.EndDate <= Today && !shipIds.Contains(rp.ShipId))
+            .Select(rp => rp.ShipId).Distinct().ToListAsync();
+        var formerShips = await db.Ships.Where(s => formerIds.Contains(s.Id)).OrderBy(s => s.Imo)
+            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag }).ToListAsync();
+
+        return Ok(new { count = ships.Count, ships = result, formerShips });
     }
 
     // --- Atanabilir doğrulayıcılar: o an AKTİF 'Yetkili' kuruluşlar (+ hangi rejimlerde) ---

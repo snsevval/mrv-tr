@@ -327,7 +327,7 @@ function modal(title, bodyHtml, footerHtml, { stacked = false, className = '' } 
     <div class="modal-head"><span>${esc(title)}</span><button class="modal-x" aria-label="Close">⊗</button></div>
     <div class="modal-body">${bodyHtml}</div>
     <div class="modal-foot">${footerHtml}</div></div>`;
-  if (className) o.firstElementChild.classList.add(className);
+  if (className) o.firstElementChild.classList.add(...String(className).split(' ').filter(Boolean));
   document.body.appendChild(o);
   const dialog = { el: o, close };
   openModals.push(dialog);
@@ -827,6 +827,12 @@ function openShipActions(btn, s) {
   const blocked = Boolean(s.alert);   // zorunlu gemi bilgisi eksik → MP / ER / Download kullanılamaz (THETIS)
   const off = label => `<div class="item disabled" aria-disabled="true">${label}</div>`;
   // gerçek gemide plan varsa Edit / Delete, yoksa Create (THETIS); prototip satırda eski menü
+  if (s._imo && s.inFleet === false) {
+    popup(btn, `<div class="item disabled" aria-disabled="true">Ship</div>
+      ${s._er ? `<div class="item">MRV Emission Report <span>›</span>${sub([['er-view', 'View']])}</div>` : off('MRV Emission Report')}`,
+      go => { if (go === 'er-view') showShipEmissionReport(s._er.id); });
+    return;
+  }
   const planItems = (p, regime) => !s._imo ? crud(p)
     : (s._mpPlans || {})[regime] ? [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']] : [[`${p}-create`, 'Create']];
   popup(btn, `${real}
@@ -856,26 +862,35 @@ function openShipActions(btn, s) {
     // Ship › Remove from MRV/ETS fleet → sorumluluk dönemini kapatır (gerçek backend)
     if (go === 'ship-rm-mrv') {
       if (!s._imo) { toast(`Remove from MRV/ETS fleet — ${s.name}`); return; }
-      // THETIS: önce bilgilendirme mesajı → Remove → ikinci onay → filodan düşer
-      const info = modal('Remove from MRV/ETS fleet', `<div class="annual-fill-message">
-        <span class="annual-fill-icon" aria-hidden="true">!</span>
-        <p>Ship <b>${esc(s.name)}</b> (IMO ${esc(s.imo)}) will be removed from your MRV/ETS fleet.</p>
-        <p>Please make sure that your reporting obligations for the period under your responsibility are fulfilled
-          (partial emission report submitted to Commission) before releasing the ship. Active verifier assignments will be closed
-          and the new company will be able to take over the ship.</p></div>`,
-        '<button type="button" class="btn" id="rmGo">Remove</button><button type="button" class="btn" id="rmNo">Close</button>',
-        { className: 'annual-fill-dialog' });
+      // THETIS: "Remove ship" bilgilendirmesi → Remove → "Confirm removing ship" → Confirm Removal → filodan düşer (In Fleet = No)
+      const ver = (s._assignments || []).filter(a => /mrv/i.test(a.regime)).map(a => a.verifierName).filter(Boolean)[0];
+      const info = modal('Remove ship', `<div class="rm-ship-text">
+        <p>Please note that, since 5 June 2023, where a change of company occurs during a reporting period, the previous company shall submit a verified
+          partial emissions report through THETIS MRV to the new company, the flag State, the Commission, and - as of January 2024 only - the administering
+          authority responsible. Changes from the ISM Company to the shipowner (and conversely) are considered changes of company.</p>
+        <p>When removing a ship from the fleet the following should be noted:</p>
+        <ul>
+          <li>The new company claiming the responsibility of the ship "${esc(s.name)}" will have access to its latest verified Emission Report and Document of Compliance;</li>
+          ${ver ? `<li>Current Verifier "${esc(ver)}" will no longer be associated to the ship;</li>` : ''}
+          <li>The verifier of the company assuming the responsibility of the ship will be able to consult the latest assessed Monitoring Plan;</li>
+          <li>Any on-going voluntary reporting on a per-voyage basis will be made available to the company taking over;</li>
+          <li>All documents which have been uploaded in the Document tab will be made available to the new company taking over;</li>
+          <li>The effect date of the ship no longer in company will be defined once the company adding the ship to their fleet sets the date of effect of taking over.</li>
+        </ul></div>`,
+        '<button type="button" class="btn" id="rmGo">Remove</button><button type="button" class="btn" id="rmNo">Cancel</button>',
+        { className: 'mp-xml-dialog rm-ship-dialog' });
       $('#rmNo', info.el).onclick = info.close;
       $('#rmGo', info.el).onclick = () => {
         info.close();
-        const sure = modal('Confirmation', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>
-          <p>Are you sure you want to remove ship ${esc(s.name)} from the MRV/ETS fleet?</p></div>`,
-          '<button type="button" class="btn" id="rmYes">Confirm</button><button type="button" class="btn" id="rmCancel">Cancel</button>',
-          { className: 'annual-fill-dialog' });
+        const sure = modal('Confirm removing ship', `<div class="rm-ship-text">
+          <p>Ship "${esc(s.name)}" IMO "${esc(s.imo)}" will be removed from your fleet list.</p>
+          <p>Processed data will still be available for consultation in My Fleet list using the "In Fleet" filter set to "No".</p></div>`,
+          '<button type="button" class="btn" id="rmYes">Confirm Removal</button><button type="button" class="btn" id="rmCancel">Cancel</button>',
+          { className: 'mp-xml-dialog rm-ship-dialog' });
         $('#rmCancel', sure.el).onclick = sure.close;
         $('#rmYes', sure.el).onclick = async () => {
           sure.close();
-          try { await api.releaseShip(s._imo); await reloadFleet(); toast('Ship removed from the MRV/ETS fleet'); } catch (e) { toast((e && e.message) || 'Error'); }
+          try { await api.releaseShip(s._imo); await reloadFleet(); } catch (e) { toast((e && e.message) || 'Error'); }
         };
       };
       return;
@@ -7000,6 +7015,7 @@ async function loadRealShips(me) {
     if (me.workspace === 'Sirket') {
       const r = await api.fleet();
       list = r.ships.map((s, i) => mapRealShip(s, i, me, s.assignments, me.organizationName));
+      FORMER_SHIPS = (r.formerShips || []).map((s, i) => ({ ...mapRealShip(s, 1000 + i, me, [], me.organizationName), inFleet: false }));
     } else {
       const r = await api.ships();
       list = r.ships.map((s, i) => mapRealShip(s, i, me, [], ''));
@@ -7010,15 +7026,20 @@ async function loadRealShips(me) {
   } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
 }
 
+// Filodan çıkarılmış gemiler: işlenmiş veriler "In Fleet = No" filtresiyle görüntülenir (THETIS)
+let FORMER_SHIPS = [];
 // THETIS My Fleet: gemilerin ve emisyon raporlarının birleşimi — her gemi için raporsuz bir satır + her MRV ER için bir satır
+const erDM = d => d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}` : '';
 function fleetRows() {
   const out = [];
-  for (const s of SHIPS) {
+  for (const s of [...SHIPS, ...FORMER_SHIPS]) {
     if (!s._imo || !s._ers) { out.push(s); continue; }
-    out.push({ ...s, report: '', period: '', er: '', erStatus: '', _er: null });
+    out.push({ ...s, report: '', period: '', periodNote: '', er: '', erStatus: '', _er: null });
     for (const r of s._ers) {
       const st = erDetailStatus(r.status);
-      out.push({ ...s, report: `MRV: ${st}`, period: r.period, er: st, erStatus: st, _er: r });
+      // kısmi rapor: "2024 (from 01/01 to 15/05)"
+      const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';
+      out.push({ ...s, report: `MRV: ${st}`, period: r.period, periodNote, er: st, erStatus: st, _er: r });
     }
   }
   return out.map((r, i) => (r.key === i ? r : { ...r, key: i }));
@@ -7051,7 +7072,7 @@ async function applyReportStatuses() {
       byShip.set(k, [...(byShip.get(k) || []), r].sort((a, b) => b.period - a.period));
     }
     let changed = false;
-    for (const s of SHIPS) {
+    for (const s of [...SHIPS, ...FORMER_SHIPS]) {
       if (!s._imo) continue;
       s._ers = byShip.get(String(s._imo)) || [];
       const r = s._ers[0];

@@ -276,6 +276,13 @@ public partial class FleetController
     internal record AnnualReportFigures(
         decimal? Total, decimal? DistanceNm, decimal? SeaHours, decimal FuelConsumption, int SourceVoyages);
 
+    /// <summary>Yıllık kaydın tarih aralığı (kısmi raporlama: My Fleet "2024 (from 01/01 to 15/05)").</summary>
+    internal static (DateOnly From, DateOnly To, bool Partial) ReadAnnualRange(AnnualEmission saved)
+    {
+        var details = ReadAnnualDetails(saved);
+        return (details.FromDate, details.ToDate, details.Partial);
+    }
+
     internal static AnnualReportFigures ReadAnnualReportFigures(AnnualEmission saved)
     {
         var details = ReadAnnualDetails(saved);

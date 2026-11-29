@@ -423,10 +423,26 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         var plans = await Visible(db.EmissionReports.Include(r => r.Ship), org!)
             .OrderByDescending(r => r.UpdatedAt).Select(r => new
             {
-                r.Id, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
+                r.Id, r.ShipId, r.CompanyId, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
                 r.Period, r.Revision, status = r.Status.ToString(), r.Total, r.UpdatedAt,
             }).ToListAsync();
-        return Ok(new { count = plans.Count, reports = plans });
+        // Kısmi rapor: aynı şirketin o dönemki yıllık kaydı tam yılı kapsamıyorsa tarih aralığı (THETIS My Fleet)
+        var shipIds = plans.Select(p => p.ShipId).Distinct().ToList();
+        var annual = await db.AnnualEmissions.AsNoTracking().Where(a => shipIds.Contains(a.ShipId)).ToListAsync();
+        var reports = plans.Select(p =>
+        {
+            var record = p.regime == nameof(Regime.Mrv)
+                ? annual.FirstOrDefault(a => a.ShipId == p.ShipId && a.CompanyId == p.CompanyId && a.Period == p.Period) : null;
+            var range = record is null ? ((DateOnly, DateOnly, bool)?)null : FleetController.ReadAnnualRange(record);
+            var partial = range is { Item3: true };
+            return new
+            {
+                p.Id, p.imo, p.shipName, p.regime, p.Period, p.Revision, p.status, p.Total, p.UpdatedAt,
+                partialFrom = partial ? range!.Value.Item1 : (DateOnly?)null,
+                partialTo = partial ? range!.Value.Item2 : (DateOnly?)null,
+            };
+        }).ToList();
+        return Ok(new { count = reports.Count, reports });
     }
 
     [HttpGet("{id:guid}")]

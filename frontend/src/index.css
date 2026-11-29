@@ -1908,3 +1908,10 @@ textarea { resize: none !important; }
 
 /* ER onay pencereleri: THETIS durum adı kalın */
 .er-confirm b { font-weight: 700; }
+
+/* THETIS "Remove ship" / "Confirm removing ship" (Actions › Ship › Remove from MRV/ETS fleet) */
+.rm-ship-dialog .rm-ship-text { max-width: 536px; font: 12px/16px Arial, sans-serif; color: #000; }
+.rm-ship-dialog .rm-ship-text p { margin: 0 0 14px; }
+.rm-ship-dialog .rm-ship-text p:last-child { margin-bottom: 4px; }
+.rm-ship-dialog .rm-ship-text ul { margin: 0 0 4px; padding-left: 37px; list-style: disc; }
+.rm-ship-dialog .rm-ship-text li { margin: 0; }

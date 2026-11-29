@@ -41,6 +41,8 @@ export interface FleetShip extends Ship {
 export interface FleetResponse {
   count: number
   ships: FleetShip[]
+  /** Filodan çıkarılmış gemiler (THETIS "In Fleet = No") */
+  formerShips?: Omit<FleetShip, 'assignments'>[]
 }
 
 export interface Partnership {
