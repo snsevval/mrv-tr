@@ -39,6 +39,8 @@ public class EmissionReport
     /// <summary>FuelEU kısmi raporlama ("Partial reporting not covering the full Reporting Period"): dönem içi başlangıç/bitiş.</summary>
     public DateOnly? PartialFrom { get; set; }
     public DateOnly? PartialTo { get; set; }
+    /// <summary>FuelEU rapor içeriği (gemi/şirket anlık görüntüsü, rüzgâr/buz parametreleri, Totals düzeltmeleri, gönüllü bilgiler) — JSON.</summary>
+    public string? ContentJson { get; set; }
     /// <summary>Revizyon numarası (n). n+1 yalnız yetkili düzeltmede açılır (YG-052).</summary>
     public int Revision { get; set; } = 1;
 

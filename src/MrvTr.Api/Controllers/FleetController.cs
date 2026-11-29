@@ -579,7 +579,11 @@ public partial class FleetController : ControllerBase
         var result = voyages.Select(v => new
         {
             v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate,
-            v.DepartureTime, v.ArrivalTime, v.PortActivity, v.PortCountry, v.DistanceNm,
+            v.DepartureTime, v.ArrivalTime, v.PortActivity, v.PortCountry, v.DistanceNm, v.SeaHours,
+            // FuelEU "Through Ice": seferin son hesap girdisindeki buz işareti
+            iceClass = records.Where(c => c.VoyageId == v.Id).OrderByDescending(c => c.ComputedAt)
+                .Select(c => c.InputSnapshot.Payload).FirstOrDefault() is { } payload
+                && JsonSerializer.Deserialize<AnnualSourceInput>(payload, AnnualJson)?.IceClass == true,
             fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine, portActivity = f.PortActivity ?? v.PortActivity }),
             records = records.Where(c => c.VoyageId == v.Id).Select(c => new
             {

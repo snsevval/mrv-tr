@@ -645,6 +645,9 @@ export const api = {
     return ok<MeasuringEquipmentUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment/${encodeURIComponent(equipmentId)}`,
       { ...opts, method: 'DELETE' }))
   },
+  async saveReportContent(id: string, content: Record<string, unknown>): Promise<{ content: Record<string, unknown> }> {
+    return ok<{ content: Record<string, unknown> }>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/content`, { ...jsonPost(content), method: 'PUT' }))
+  },
   async loadReportDataFromPlan(id: string): Promise<MonitoringPlanDataImport> {
     return ok<MonitoringPlanDataImport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/equipment/load-from-mp`, jsonPost({})))
   },

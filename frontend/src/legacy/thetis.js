@@ -6305,8 +6305,9 @@ const ER_DETAIL_STATUS = {
 };
 // THETIS FuelEU report sekmeleri (FuelEU report tutorial)
 const FEU_DETAIL_TABS = [
-  ['particulars', 'FEU particulars'], ['ship', 'Ship, Company and Verifier details'], ['consumers', 'Fuel consumers'],
-  ['results', 'Annual monitoring results'], ['report-revision', 'FuelEU report revision'], ['docs', 'Docs'],
+  ['particulars', 'FEU RP particulars'], ['ship', 'Ship, Company and Verifier details'], ['consumers', 'Fuel Consumers'],
+  ['results', 'Annual monitoring results'], ['findings', 'Verification Findings'], ['noncompliant', 'Non-compliant Port-Calls'],
+  ['report-revision', 'FEU RP Revision'], ['verification-revision', 'Verification Report Revision'], ['ghg', 'Energy GHG Intensity'], ['docs', 'Docs'],
 ];
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
 const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
@@ -6382,6 +6383,329 @@ const erFlashStatus = root => {
 };
 const erVolGet = id => { try { return JSON.parse(localStorage.getItem('erVol:' + id) || '{}'); } catch (e) { return {}; } };
 const erVolSet = (id, v) => { try { localStorage.setItem('erVol:' + id, JSON.stringify(v)); } catch (e) { /* depolama yoksa yok say */ } };
+/* ===================== FuelEU Report (THETIS "FEU RP") ===================== */
+// FuelEU (AB) 2023/1805 Ek II varsayılanları: LCV [MJ/g], WtT [gCO2eq/MJ]. Biyo/RFNBO yakıtlarda WtT = e − Cf,CO2/LCV (biyojenik kredi).
+const FEU_EF = {
+  HFO: { label: 'Heavy fuel oil (HFO)', lcv: 0.0405, wtt: 13.5 }, LFO: { label: 'Light fuel oil (LFO)', lcv: 0.041, wtt: 13.2 },
+  MDO: { label: 'Gas oil (MGO)', lcv: 0.0427, wtt: 14.4 }, LNG: { label: 'Liquefied natural gas (LNG)', lcv: 0.0491, wtt: 18.5 },
+  LPGb: { label: 'LPG Butane (LPG_B)', lcv: 0.046, wtt: 7.8 }, LPGp: { label: 'LPG Propane (LPG_P)', lcv: 0.046, wtt: 7.8 },
+  Methanol: { label: 'Methanol (METHANOL)', lcv: 0.0199, wtt: 31.3 },
+  HVO: { label: 'HVO (HVO)', lcv: 0.044, bio: true }, BioLNG: { label: 'BIO LNG (BIO_LNG)', lcv: 0.05, bio: true },
+  Biodiesel: { label: 'BIO DIESEL (BIO_DIESEL)', lcv: 0.037, bio: true },
+  eLNG: { label: 'E LNG (E_LNG)', lcv: 0.0491, bio: true, rfnbo: true }, ediesel: { label: 'E DIESEL (E_DIESEL)', lcv: 0.0427, bio: true, rfnbo: true },
+};
+const FEU_BIO_E = 14.9;                 // biyoyakıt varsayılan WtW (gCO2eq/MJ)
+const FEU_GWP = { ch4: 25, n2o: 298 };  // FuelEU GWP100
+const FEU_SCOPE = { 'EU–EU': 1, 'EU→non-EU': 0.5, 'non-EU→EU': 0.5, 'Within port': 1, 'Out of scope': 0 };
+const feuFactor = key => {
+  const b = EF_TABLE[key] || {}, f = FEU_EF[key] || {};
+  const lcv = f.lcv || 0.0427;
+  return { label: f.label || b.label || key, lcv, co2: b.co2 || 0, ch4: b.ch4 || 0, n2o: b.n2o || 0, methane: Boolean(b.methane), rfnbo: Boolean(f.rfnbo),
+    wtt: +(f.bio ? FEU_BIO_E - (b.co2 || 0) / lcv : f.wtt ?? 14.4).toFixed(2) };
+};
+const feuShort = label => String(label).replace(/\s*\([^)]*\)$/, '');
+const feuTarget = y => 91.16 * (1 - (y >= 2050 ? 0.8 : y >= 2045 ? 0.62 : y >= 2040 ? 0.31 : y >= 2035 ? 0.145 : y >= 2030 ? 0.06 : 0.02));
+const feuFwind = r => r >= 0.3 ? 0.95 : r >= 0.2 ? 0.97 : r >= 0.1 ? 0.99 : 1;   // Ek I rüzgâr ödül faktörü
+const feuSlip = machine => CALC_MACHINES[machine] ?? CALC_MACHINES[(VOYAGE_EMISSION_CLASSES.find(([a]) => a === machine) || [])[1]] ?? 0;
+const feuNum = (v, d = 2) => v == null || v === '' || !isFinite(v) ? '' : String(+(+v).toFixed(d));
+const feuDT = (date, time) => date ? `${String(date).slice(8, 10)}-${String(date).slice(5, 7)}-${String(date).slice(0, 4)}<br>${esc(String(time || '00:00').slice(0, 5))}` : '';
+const feuStamp = (date, time) => date ? new Date(`${String(date).slice(0, 10)}T${String(time || '00:00').slice(0, 5)}:00`) : null;
+const feuHours = v => { const a = feuStamp(v.departureDate, v.departureTime), b = feuStamp(v.arrivalDate, v.arrivalTime); return a && b ? Math.abs(b - a) / 3.6e6 : 0; };
+const FEU_RES_SUBTABS = [['voyages', 'Voyages'], ['ports', 'Port Calls'], ['factors', 'Emission Factors'], ['windice', 'Wind / Ice<br>parameters'],
+  ['energy', 'Annual Energy<br>Consumption'], ['totals', 'Totals'], ['figures', 'Figures'], ['distance', 'Distance and time'], ['voluntary', 'Voluntary<br>Reporting']];
+let feuResSub = 'voyages';
+const FEU_TOTALS = [
+  ['energy', 'Energy used on board in scope', 'MJ', 0], ['rfnbo', 'Of which energy from RFNBO', 'MJ', 0],
+  ['fwind', 'Wind reward factor (f<sub>wind</sub>)', '', 2], ['ghgie', 'GHG intensity of energy used on board', 'gCO<sub>2eq</sub>/MJ', 2],
+  ['target', 'GHG intensity target', 'gCO<sub>2eq</sub>/MJ', 2], ['cb', 'Compliance balance', 't CO<sub>2eq</sub>', 2], ['penalty', 'FuelEU penalty', 'EUR', 2],
+];
+
+// Dönemin sefer + liman kayıtlarından FuelEU yakıt satırları
+function feuLines(voyages) {
+  return voyages.flatMap(v => (v.fuels || []).map(f => {
+    const F = feuFactor(f.fuelKey), mass = +f.mass || 0, cs = F.methane ? feuSlip(f.machine) / 100 : 0;
+    const ttwG = (1 - cs) * (F.co2 + F.ch4 * FEU_GWP.ch4 + F.n2o * FEU_GWP.n2o) + cs * FEU_GWP.ch4;   // gCO2eq / g yakıt
+    const mj = mass * 1e6 * F.lcv, scope = FEU_SCOPE[f.category] ?? 1;
+    return { voyage: v, key: f.fuelKey, F, mass, mj, mjScope: mj * scope, ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port' };
+  }));
+}
+function feuCalc(lines, content, period) {
+  const sum = (a, fn) => a.reduce((s, x) => s + fn(x), 0);
+  const d = content.derog || {}, w = content.wind || {};
+  const ratio = +w.pprop > 0 ? (+w.pwind || 0) / +w.pprop : 0;
+  const den = sum(lines, l => l.mjScope * (l.F.rfnbo && period <= 2033 ? 2 : 1));
+  const calc = {
+    energy: sum(lines, l => l.mjScope), rfnbo: sum(lines.filter(l => l.F.rfnbo), l => l.mjScope),
+    fwind: d.wind ? feuFwind(ratio) : 1, target: feuTarget(period), ratio,
+  };
+  calc.ghgie = den > 0 ? calc.fwind * sum(lines, l => l.mjScope * l.wtw) / den : 0;
+  const ovr = content.totals || {};
+  const eff = Object.fromEntries(FEU_TOTALS.map(([k]) => [k, ovr[k] != null && ovr[k] !== '' ? +ovr[k] : calc[k]]));
+  if (ovr.cb == null || ovr.cb === '') eff.cb = (eff.target - eff.ghgie) * eff.energy / 1e6;
+  if (ovr.penalty == null || ovr.penalty === '') eff.penalty = eff.cb < 0 && eff.ghgie > 0 ? (-eff.cb * 1e6) / (eff.ghgie * 41000) * 2400 : 0;
+  // Ek V buz muafiyeti parametreleri (yalnız seferler)
+  const sea = lines.filter(l => !l.port), seaVoy = [...new Set(sea.map(l => l.voyage))];
+  const iceVoy = seaVoy.filter(v => v.iceClass);
+  const eTot = sum(sea, l => l.mj) / 1000, eIce = sum(sea.filter(l => l.voyage.iceClass), l => l.mj) / 1000;
+  const dTot = sum(seaVoy, v => +v.distanceNm || 0), dIce = sum(iceVoy, v => +v.distanceNm || 0);
+  const edOpen = dTot - dIce > 0 ? (eTot - eIce) / (dTot - dIce) : 0;
+  const ice = { eTot, eIce, edOpen, addIce: d.sailingIce ? Math.max(0, eIce - edOpen * dIce) : 0, addClass: d.iceClass ? eTot * 0.05 : 0 };
+  const time = { dTot, dIce, sea: sum(seaVoy, v => +v.seaHours || feuHours(v)), berth: sum([...new Set(lines.filter(l => l.port).map(l => l.voyage))], feuHours) };
+  return { calc, eff, ovr, ice, time };
+}
+
+// Ship, Company and Verifier details — gemi verisinden anlık görüntü
+function feuFromShip(ship, report) {
+  const p = shipParticulars(ship || { imo: report.imo, name: report.shipName, flag: report.flag, type: report.shipType });
+  const name = report.company || ship?.companyName || '';
+  const c = cfgCompanies().find(x => x.name === name) || {};
+  return {
+    ship: { ...p.ship, imo: report.imo, psc: MP_PSC_TYPE[p.ship.type] || p.ship.psc || '' }, owner: { ...p.owner },
+    company: { nature: c.nature || 'ISM Company', number: c.number || '', name: c.name || name, ppb: c.ppb || '', address: c.address || '',
+      city: c.city || '', country: c.country || '', registration: c.registration || c.country || '' },
+    contact: { name: '', title: '', jobTitle: '', address: '', email: '', phone: '', ...(c.contact || {}) },
+  };
+}
+const feuKv = pairs => `<div class="sv-grid">${pairs.map(p => p ? `<span class="k">${p[0]}</span><span class="v" title="${esc(p[2] ? '' : p[1] ?? '')}">${p[2] ? p[1] : esc(p[1] ?? '')}</span>` : '<span></span><span></span>').join('')}</div>`;
+function feuShipTabHtml(snap, verifier, canEdit) {
+  const s = snap.ship || {}, o = snap.owner || {}, c = snap.company || {}, k = snap.contact || {};
+  const btns = sec => `<div class="feu-btns"><button type="button" class="btn" data-feu-edit="${sec}"${canEdit ? '' : ' disabled'}>Edit</button>
+    <button type="button" class="btn" data-feu-update="${sec}"${canEdit ? '' : ' disabled'}>Update from ship data</button></div>`;
+  return `<div class="ship-verifier feu-scv">
+    <div class="sv-title">Ship</div>
+    ${feuKv([['IMO', s.imo], ['Name', s.name], ['Flag', flag(s.flag), true], ['Ship Type', s.type], ['Ice Class', s.ice], ['Port of registry', s.registry],
+      ['PSC Ship Type', s.psc || MP_PSC_TYPE[s.type] || ''], ['Technical efficiency', mpEffText(s)], ['Home port', s.home]])}
+    <div class="sv-title">Ship Owner</div>
+    ${feuKv([['Number', o.number], ['Name', o.name], ['Principal place of business', o.ppb], ['Address', o.address], ['City', o.city], ['Country', o.country]])}
+    ${btns('ship')}
+    <div class="sv-title">FuelEU Company</div>
+    ${feuKv([['Nature', c.nature], null, null, ['Number', c.number], ['Name', c.name], ['Principal place of business', c.ppb],
+      ['Address', c.address], ['City', c.city], ['Country', c.country], ['Country of registration', c.registration], null, null])}
+    <div class="sv-title">Contact Person</div>
+    ${feuKv([['Name', k.name], ['Title', k.title], ['Job Title', k.jobTitle], ['Address', k.address], ['Email', k.email], ['Telephone', k.phone]])}
+    ${btns('company')}
+    <div class="sv-title">FuelEU Verifier</div>
+    ${svGrid(verifier)}
+  </div>`;
+}
+function openFeuCompanyDialog(snap, onSave) {
+  const c = { ...(snap.company || {}) }, k = { ...(snap.contact || {}) };
+  const row = (id, label, v, req) => `<label class="k" for="${id}">${label}${req ? ' *' : ''}</label><input id="${id}" value="${esc(v ?? '')}" maxlength="200">`;
+  const w = modal('FuelEU Company', `<div class="mp-subtabs" role="tablist">
+      <button type="button" class="active" data-st="c">Company</button><button type="button" data-st="p">Contact Person</button></div>
+    <form id="feuCoForm" class="mp-ship-form" novalidate>
+      <div class="mp-ship-pane" data-pane="c">
+        <label class="k" for="fcNature">Nature *</label><select id="fcNature">${['ISM Company', 'Shipowner'].map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        ${row('fcNumber', 'Number', c.number)}${row('fcName', 'Name', c.name, true)}${row('fcPpb', 'Principal place of business', c.ppb)}
+        ${row('fcAddress', 'Address', c.address)}${row('fcCity', 'City', c.city)}${row('fcCountry', 'Country', c.country)}${row('fcReg', 'Country of registration', c.registration)}
+      </div>
+      <div class="mp-ship-pane" data-pane="p" hidden>
+        ${row('fpName', 'Name', k.name)}${row('fpTitle', 'Title', k.title)}${row('fpJob', 'Job Title', k.jobTitle)}
+        ${row('fpAddress', 'Address', k.address)}${row('fpEmail', 'Email', k.email)}${row('fpPhone', 'Telephone', k.phone)}
+      </div>
+      <p class="er-create-error" id="fcErr" role="alert" hidden></p>
+    </form>`,
+    '<button type="submit" form="feuCoForm" class="btn" id="fcSave">Save</button><button type="button" class="btn" id="fcClose">Close</button>',
+    { className: 'mp-ship-dialog' });
+  const q = s => $(s, w.el), v = id => q(id).value.trim();
+  q('#fcClose').onclick = w.close;
+  w.el.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
+    w.el.querySelectorAll('[data-st]').forEach(x => x.classList.toggle('active', x === b));
+    w.el.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== b.dataset.st; });
+  });
+  q('#feuCoForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = q('#fcErr');
+    if (!v('#fcName')) { err.textContent = 'Please fill in the mandatory fields: Name.'; err.hidden = false; return; }
+    q('#fcSave').disabled = true;
+    try {
+      await onSave({ company: { nature: v('#fcNature'), number: v('#fcNumber'), name: v('#fcName'), ppb: v('#fcPpb'), address: v('#fcAddress'),
+        city: v('#fcCity'), country: v('#fcCountry'), registration: v('#fcReg') },
+        contact: { name: v('#fpName'), title: v('#fpTitle'), jobTitle: v('#fpJob'), address: v('#fpAddress'), email: v('#fpEmail'), phone: v('#fpPhone') } });
+      w.close();
+    } catch (ex) { q('#fcSave').disabled = false; err.textContent = (ex && ex.message) || 'Could not save.'; err.hidden = false; }
+  };
+}
+
+// Fuel Consumers (FEU MP'den yüklenir; satır işlemi yalnız View)
+function feuConsumersHtml(items, canEdit) {
+  const rows = [...items].sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true })).map(r => `<tr>
+      <td class="act"><button type="button" class="actbtn split" data-feu-cons="${esc(r.id)}">Actions<i></i></button></td>
+      <td>${esc(r.number)}</td><td title="${esc(r.identification || r.name || '')}">${r.sourceType ? `${esc(r.sourceType)}<br>(${esc(r.identification || r.name || '')})` : esc(r.identification || r.name || '')}</td>
+      <td>${esc(r.sourceClass)}</td><td>${lines(r.fuelTypes)}</td><td class="ell" title="${esc(r.monitoringMethod)}">${esc(r.monitoringMethod)}</td>
+      <td>${lines(r.equipmentDescription)}</td><td>${esc(r.uncertainty)}</td></tr>`).join('');
+  return `<div class="er-res"><table class="grid compact feu-cons">
+      <colgroup><col class="c-act"><col style="width:7%"><col style="width:12%"><col style="width:16%"><col style="width:24%"><col style="width:13%"><col style="width:12%"><col style="width:9%"></colgroup>
+      <thead><tr><th class="nosort"></th><th class="nosort">Number <span class="arrow">↑</span></th><th class="nosort">Identification</th><th class="nosort">Emission Source Class</th>
+        <th class="nosort">Slip Defined by user<br>Potential fuel types to be used | Legal Framework</th><th class="nosort">Monitoring method</th>
+        <th class="nosort">Measuring<br>equipment description</th><th class="nosort">Level of<br>uncertainty +/- [%]</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table></div>
+    <div class="er-res"><button type="button" class="btn" data-feu-load${canEdit ? '' : ' disabled'}>Load table from FEU MP</button></div>`;
+}
+function openFeuConsumerView(r) {
+  const fuels = String(r.fuelTypes || '').split('\n').map(x => x.split('|')[0].trim()).filter(Boolean)
+    .map(x => esc(feuShort(x))).join('<br>');
+  const unc = [r.uncertaintyBasis, r.uncertainty !== '' && r.uncertainty != null ? `+/- ${r.uncertainty}%` : ''].filter(Boolean).join(' ');
+  const pair = (k, v, html) => `<span class="k">${k}</span><span class="v">${html ? v : esc(v ?? '')}</span>`;
+  const w = modal('Fuel consumer', `<div class="feu-view">
+      ${pair('Type', r.sourceType)}${pair('Name', r.name || r.identification)}${pair('Emission Source Class', r.sourceClass)}
+      ${pair('Identification number', r.identificationNumber)}${pair('Rating power [kW]', r.ratingPower)}
+      ${pair('Specific fuel oil consumption [g / kW h]', r.sfoc)}${pair('Year of installation', r.installYear)}
+      ${pair('Other technical description of fuel consumer', r.technicalDescription)}
+      <span class="k gap">Potential fuel types to be used</span><span class="v gap feu-fuels"><span>${fuels}</span>
+        <button type="button" class="btn" data-feu-slip>Slippage</button></span>
+      ${pair('Monitoring method', r.monitoringMethod)}${pair('Measuring equipment', r.equipmentDescription)}
+      ${pair('Level of uncertainty associated with fuel monitoring', unc)}</div>`,
+    '<span></span><button type="button" class="btn" data-feu-close>Close</button>', { className: 'mp-xml-dialog feu-view-dialog' });
+  $('[data-feu-close]', w.el).onclick = w.close;
+  $('[data-feu-slip]', w.el).onclick = () => {
+    const slip = feuSlip(r.sourceClass);
+    const list = String(r.fuelTypes || '').split('\n').map(x => x.split('|')[0].trim()).filter(Boolean);
+    const s = modal('Slippage', `<table class="grid compact"><thead><tr><th class="nosort">Fuel type</th><th class="nosort">C<sub>slip</sub> [% of fuel mass]</th></tr></thead>
+        <tbody>${list.map(x => `<tr><td>${esc(feuShort(x))}</td><td>${/LNG|natural gas/i.test(x) ? slip : ''}</td></tr>`).join('') || '<tr><td colspan="2" class="none">No records found!</td></tr>'}</tbody></table>`,
+      '<span></span><button type="button" class="btn" data-feu-sclose>Close</button>', { stacked: true, className: 'mp-xml-dialog feu-view-dialog' });
+    $('[data-feu-sclose]', s.el).onclick = s.close;
+  };
+}
+
+// Annual monitoring results
+function feuResultsHtml(ctx) {
+  const { voyages, lines: L, res, content, canEdit, period } = ctx;
+  const sub = FEU_RES_SUBTABS.some(([k]) => k === feuResSub) ? feuResSub : 'voyages';
+  const bar = `<div class="subtabs er-sub feu-sub">${FEU_RES_SUBTABS.map(([k, l]) => `<button type="button" data-feu-sub="${k}"${k === sub ? ' class="active"' : ''}>${l}</button>`).join('')}</div>`;
+  const pager = n => `<div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
+    <span class="right">${n ? `Displaying 1 - ${n} of ${n}` : 'No data to display'}</span></div>`;
+  const fuelList = v => (v.fuels || []).map(f => `${esc(feuShort(feuFactor(f.fuelKey).label))} - ${feuNum(f.mass)}`).join('<br>');
+  const none = n => `<tr><td colspan="${n}" class="none">No records found!</td></tr>`;
+  const check = '<span class="feu-check" aria-label="Yes">✔</span>';
+  let body = '';
+  if (sub === 'voyages') {
+    const rows = voyages.filter(v => !isPortEmission(v)).sort((a, b) => (feuStamp(a.arrivalDate, a.arrivalTime) || 0) - (feuStamp(b.arrivalDate, b.arrivalTime) || 0));
+    const eea = (v, set) => { const cat = (v.fuels || []).map(f => f.category).find(c => c !== 'Within port') || ''; return set.has(cat) ? 'EEA' : 'non-EEA'; };
+    body = `<div class="er-res"><table class="grid compact feu-tbl">
+        <thead><tr><th class="nosort" colspan="2">Departure</th><th class="nosort" colspan="2">Arrival</th><th class="nosort" rowspan="2">Distance</th>
+          <th class="nosort" rowspan="2">Through<br>Ice</th><th class="nosort" rowspan="2">Fuel amount<br>[m tonnes]</th><th class="nosort" rowspan="2">SSE<br>[GWh]</th><th class="nosort" rowspan="2">Differentiating<br>criteria</th></tr>
+          <tr><th class="nosort">Port / Position</th><th class="nosort">ATD / From Date</th><th class="nosort">Port / Position</th><th class="nosort">ATA / To Date <span class="arrow">↑</span></th></tr></thead>
+        <tbody>${rows.map(v => `<tr><td>${esc(v.departurePort)} (${eea(v, EEA_DEP_CATS)})</td><td>${feuDT(v.departureDate, v.departureTime)}</td>
+          <td>${esc(v.arrivalPort)} (${eea(v, EEA_ARR_CATS)})</td><td>${feuDT(v.arrivalDate, v.arrivalTime)}</td><td>${feuNum(v.distanceNm)}</td>
+          <td>${v.iceClass ? check : ''}</td><td>${fuelList(v)}</td><td></td><td></td></tr>`).join('') || none(9)}</tbody></table>${pager(rows.length)}</div>`;
+  } else if (sub === 'ports') {
+    const rows = voyages.filter(isPortEmission).sort((a, b) => (feuStamp(a.departureDate, a.departureTime) || 0) - (feuStamp(b.departureDate, b.departureTime) || 0));
+    body = `<div class="er-res"><table class="grid compact feu-tbl">
+        <thead><tr><th class="nosort">Port</th><th class="nosort">ATA / From Date</th><th class="nosort">ATD / To Date <span class="arrow">↑</span></th><th class="nosort">Time at Berth</th>
+          <th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">SSE / ZET<br>[GWh]</th><th class="nosort">Differentiating criteria</th></tr></thead>
+        <tbody>${rows.map(v => `<tr><td>${esc(v.arrivalPort || v.departurePort)}</td><td>${feuDT(v.arrivalDate, v.arrivalTime)}</td><td>${feuDT(v.departureDate, v.departureTime)}</td>
+          <td>${esc(v.portActivity || v.fuels?.[0]?.portActivity || 'At berth')} - ${feuNum(feuHours(v))}</td>
+          <td>${fuelList(v)}</td><td></td><td></td></tr>`).join('') || none(7)}</tbody></table>${pager(rows.length)}</div>`;
+  } else if (sub === 'factors') {
+    const byFuel = new Map();
+    L.forEach(l => byFuel.set(l.key, (byFuel.get(l.key) || 0) + l.mass));
+    const rows = [...byFuel].sort((a, b) => feuFactor(a[0]).label.localeCompare(feuFactor(b[0]).label)).flatMap(([k, m]) => {
+      const F = feuFactor(k);
+      return [['TTW CH<sub>4</sub>', F.ch4], ['TTW CO<sub>2</sub>', F.co2], ['TTW N<sub>2</sub>O', F.n2o], ['WTT', F.wtt]]
+        .map(([t, v]) => `<tr><td>${esc(F.label)}</td><td>${feuNum(m)}</td><td>${F.lcv}</td><td>${t}</td><td>Default</td><td>${v}</td></tr>`);
+    }).join('');
+    body = `<div class="er-res"><table class="grid compact feu-tbl">
+        <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">LCV [MJ/g]</th><th class="nosort">EF Type</th><th class="nosort">Emission factors</th><th class="nosort">EF Value [gGHG/gFuel]</th></tr></thead>
+        <tbody>${rows || none(6)}</tbody></table></div>`;
+  } else if (sub === 'windice') {
+    const d = content.derog || {}, w = content.wind || {}, ice = res.ice;
+    const ratio = +w.pprop > 0 ? (+w.pwind || 0) / +w.pprop : null;
+    body = `<div class="er-res"><table class="grid compact feu-kv">
+          <thead><tr><th class="nosort">Ice/Wind derogations</th><th class="nosort">Applied</th></tr></thead>
+          <tbody><tr><td>Benefit from the Ice Class (FuelEU Annex V)</td><td>${d.iceClass ? check : ''}</td></tr>
+            <tr><td>Benefit from sailing in ice (FuelEU Annex V)</td><td>${d.sailingIce ? check : ''}</td></tr>
+            <tr><td>Benefit from wind factor (FuelEU Annex I)</td><td>${d.wind ? check : ''}</td></tr></tbody></table>
+        <button type="button" class="btn feu-edit" data-feu-derog${canEdit ? '' : ' disabled'}>Edit</button></div>
+      <div class="er-res"><table class="grid compact feu-kv feu-wind">
+          <thead><tr><th class="nosort">P<sub>wind</sub> [KW]</th><th class="nosort">P<sub>prop</sub> [KW]</th><th class="nosort">P<sub>wind</sub>/P<sub>prop</sub></th><th class="nosort">f<sub>wind</sub></th></tr></thead>
+          <tbody><tr><td>${feuNum(w.pwind)}</td><td>${feuNum(w.pprop)}</td><td>${ratio == null ? '' : feuNum(ratio, 3)}</td><td>${ratio == null ? '' : feuFwind(ratio)}</td></tr></tbody></table>
+        <button type="button" class="btn feu-edit" data-feu-wind${canEdit ? '' : ' disabled'}>Edit</button></div>
+      <div class="er-res"><table class="grid compact feu-kv feu-param">
+          <thead><tr><th class="nosort">Parameters to calculate ice derogations</th><th class="nosort">Value</th></tr></thead>
+          <tbody>${[['E<sub>voyages Total</sub>', ice.eTot, 'GJ'], ['E<sub>voyages ice conditions</sub>', ice.eIce, 'GJ'], ['E/D <sub>open water</sub>', ice.edOpen, 'GJ/n mile'],
+            ['E<sub>additional due to ice conditions</sub>', ice.addIce, 'GJ'], ['E<sub>additional due to ice class</sub>', ice.addClass, 'GJ']]
+            .map(([k, v, u]) => `<tr><td>${k}</td><td>${feuNum(v)} ${u}</td></tr>`).join('')}</tbody></table></div>`;
+  } else if (sub === 'energy') {
+    const by = new Map();
+    L.forEach(l => {
+      const a = by.get(l.key) || { F: l.F, mass: 0, mj: 0, ttw: 0 };
+      a.mass += l.mass; a.mj += l.mjScope; a.ttw += l.ttw * l.mjScope; by.set(l.key, a);
+    });
+    const rows = [...by.values()].map(a => ({ ...a, ttw: a.mj ? a.ttw / a.mj : a.F.wtt })).map(a => ({ ...a, wtw: a.F.wtt + a.ttw })).sort((a, b) => a.wtw - b.wtw);
+    body = `<div class="er-res"><table class="grid compact feu-tbl">
+        <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">Energy in scope<br>[MJ]</th>
+          <th class="nosort">WtT<br>[gCO<sub>2eq</sub>/MJ]</th><th class="nosort">TtW<br>[gCO<sub>2eq</sub>/MJ]</th><th class="nosort">GHG intensity (WtW) <span class="arrow">↑</span><br>[gCO<sub>2eq</sub>/MJ]</th></tr></thead>
+        <tbody>${rows.map(a => `<tr><td>${esc(a.F.label)}</td><td>${feuNum(a.mass)}</td><td>${feuNum(a.mj, 0)}</td><td>${feuNum(a.F.wtt)}</td><td>${feuNum(a.ttw)}</td><td>${feuNum(a.wtw)}</td></tr>`).join('') || none(6)}</tbody>
+        ${rows.length ? `<tfoot><tr><td class="k">Total</td><td>${feuNum(rows.reduce((s, a) => s + a.mass, 0))}</td><td>${feuNum(res.calc.energy, 0)}</td><td></td><td></td><td>${feuNum(res.calc.ghgie)}</td></tr></tfoot>` : ''}</table></div>`;
+  } else if (sub === 'totals') {
+    body = `<div class="er-res"><table class="grid compact feu-kv">
+        <thead><tr><th class="nosort">Parameter</th><th class="nosort">Value</th></tr></thead>
+        <tbody>${FEU_TOTALS.map(([k, l, u, dg]) => {
+          const o = res.ovr[k] != null && res.ovr[k] !== '';
+          const v = `${feuNum(res.eff[k], dg)}${u ? ` ${u}` : ''}`;
+          return `<tr><td>${l}</td><td>${o ? `<b class="feu-ovr">${v}</b>` : v}</td></tr>`;
+        }).join('')}</tbody></table>
+        <button type="button" class="btn feu-edit" data-feu-totals${canEdit ? '' : ' disabled'}>Edit</button></div>`;
+  } else if (sub === 'figures') {
+    const by = new Map();
+    L.forEach(l => by.set(l.F.label, (by.get(l.F.label) || 0) + l.mjScope));
+    const items = [...by].sort((a, b) => b[1] - a[1]), max = Math.max(1, ...items.map(x => x[1]));
+    const gMax = Math.max(1, res.eff.ghgie, res.eff.target) * 1.1;
+    const bar = (label, v, m, txt, cls = '') => `<div class="feu-bar"><span class="l">${label}</span><span class="t"><i class="${cls}" style="width:${Math.max(0, v / m * 100)}%"></i></span><span class="n">${txt}</span></div>`;
+    body = `<div class="er-res feu-figs">
+        <figure><figcaption>Energy consumption in scope per fuel type [MJ]</figcaption>
+          ${items.map(([l, v]) => bar(esc(feuShort(l)), v, max, feuNum(v, 0))).join('') || '<p class="none">No records found!</p>'}</figure>
+        <figure><figcaption>GHG intensity of energy used on board [gCO<sub>2eq</sub>/MJ]</figcaption>
+          ${bar('Reporting period ' + esc(period), res.eff.ghgie, gMax, feuNum(res.eff.ghgie), res.eff.ghgie > res.eff.target ? 'over' : '')}
+          ${bar('Target', res.eff.target, gMax, feuNum(res.eff.target), 'target')}</figure></div>`;
+  } else if (sub === 'distance') {
+    const t = res.time;
+    body = `<div class="er-res"><table class="grid compact feu-kv">
+        <thead><tr><th class="nosort">Parameter</th><th class="nosort">Value</th></tr></thead>
+        <tbody><tr><td>Distance travelled</td><td>${feuNum(t.dTot)} n miles</td></tr><tr><td>Distance travelled through ice</td><td>${feuNum(t.dIce)} n miles</td></tr>
+          <tr><td>Time at sea</td><td>${feuNum(t.sea)} hours</td></tr><tr><td>Time at berth</td><td>${feuNum(t.berth)} hours</td></tr></tbody></table></div>`;
+  } else {
+    const v = content.voluntary || {};
+    body = `<div class="er-res er-vol">
+        <p class="er-vol-k"><span>Additional information to facilitate the understanding of the reported data</span>:</p>
+        <p class="er-vol-v">${esc(v.info || '')}</p>
+        <button type="button" class="btn dark" data-feu-vol${canEdit ? '' : ' disabled'}>Edit</button></div>`;
+  }
+  return bar + body;
+}
+function feuGhgHtml(res, period) {
+  const e = res.eff;
+  return `<div class="er-res"><table class="grid compact feu-kv">
+      <thead><tr><th class="nosort">Energy GHG intensity</th><th class="nosort">Value</th></tr></thead>
+      <tbody><tr><td>Reporting period</td><td>${esc(period)}</td></tr>
+        <tr><td>Energy used on board in scope</td><td>${feuNum(e.energy, 0)} MJ</td></tr>
+        <tr><td>GHG intensity of energy used on board</td><td>${feuNum(e.ghgie)} gCO<sub>2eq</sub>/MJ</td></tr>
+        <tr><td>GHG intensity target</td><td>${feuNum(e.target)} gCO<sub>2eq</sub>/MJ</td></tr>
+        <tr><td>Compliance balance</td><td>${feuNum(e.cb)} t CO<sub>2eq</sub></td></tr></tbody></table></div>`;
+}
+// Küçük düzenleme pencereleri (Wind / Ice, Totals, Voluntary)
+function feuFormDialog(title, fields, onSave, extraFoot = '') {
+  const w = modal(title, `<form id="feuDlgForm" class="feu-form" novalidate>${fields.map(f => f.type === 'checkbox'
+      ? `<label class="feu-chk"><input type="checkbox" data-f="${f.key}"${f.value ? ' checked' : ''}${f.disabled ? ' disabled' : ''}> ${f.label}</label>`
+      : f.type === 'textarea'
+        ? `<label class="k" for="ff-${f.key}">${f.label}</label><textarea id="ff-${f.key}" data-f="${f.key}" rows="4" maxlength="4000">${esc(f.value ?? '')}</textarea>`
+        : `<label class="k" for="ff-${f.key}">${f.label}</label><span class="feu-inp"><input id="ff-${f.key}" data-f="${f.key}" type="number" step="any" min="0" value="${esc(f.value ?? '')}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}>${f.unit ? ` <small>${f.unit}</small>` : ''}</span>`).join('')}
+      <p class="er-create-error" id="feuDlgErr" role="alert" hidden></p></form>`,
+    `<span><button type="submit" form="feuDlgForm" class="btn" id="feuDlgSave">Save</button>${extraFoot}</span><button type="button" class="btn" id="feuDlgClose">Close</button>`,
+    { className: 'mp-xml-dialog feu-dlg' });
+  $('#feuDlgClose', w.el).onclick = w.close;
+  const read = () => Object.fromEntries([...w.el.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.type === 'checkbox' ? i.checked : i.value.trim()]));
+  $('#feuDlgForm', w.el).onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#feuDlgErr', w.el);
+    $('#feuDlgSave', w.el).disabled = true;
+    try { await onSave(read()); w.close(); }
+    catch (ex) { $('#feuDlgSave', w.el).disabled = false; err.textContent = (ex && ex.message) || 'Could not save.'; err.hidden = false; }
+  };
+  return w;
+}
+
 async function renderEmissionReportDetail(id, tab) {
   if (![...ER_DETAIL_TABS, ...FEU_DETAIL_TABS].some(([key]) => key === tab)) tab = 'particulars';
   const view = $('#view');
@@ -6398,9 +6722,14 @@ async function renderEmissionReportDetail(id, tab) {
   if (!detail.isConnected) return;
 
   // Annual monitoring results → Emissions: raporun dönemindeki sefer yakıt satırları (backend değişmeden)
-  let erFuelRows = [];
+  let erFuelRows = [], erVoyages = [], feuVerifiers = [];
   try {
     const vs = (await api.shipVoyages(report.imo)).voyages || [];
+    // FuelEU: dönemin (kısmi ise From–To aralığının) sefer ve liman kayıtları
+    erVoyages = vs.filter(v => {
+      const d = String(v.departureDate || v.arrivalDate || '').slice(0, 10);
+      return +d.slice(0, 4) === +report.period && (!report.partialFrom || (d >= report.partialFrom && d <= report.partialTo));
+    });
     erFuelRows = vs.filter(v => +(v.departureDate || '').slice(0, 4) === +report.period)
       .flatMap(v => (v.fuels || []).map(f => {
         const em = calcEmissions(f.fuelKey, f.mass, f.machine);
@@ -6413,6 +6742,9 @@ async function renderEmissionReportDetail(id, tab) {
   let erAnnual = [];
   try { erAnnual = ((await api.shipAnnualEmissions(report.imo)).items || []).filter(a => +a.period === +report.period); }
   catch (e) { /* yalnız şirket görebilir */ }
+  if (report.regime === 'FuelEu') {
+    try { feuVerifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* yalnız şirket */ }
+  }
   if (!detail.isConnected) return;
 
   const ship = SHIPS.find(item => (item._imo || item.imo) === report.imo);
@@ -6434,24 +6766,42 @@ async function renderEmissionReportDetail(id, tab) {
   const tabs = isFeu ? FEU_DETAIL_TABS : ER_DETAIL_TABS;
   if (!tabs.some(([key]) => key === tab)) tab = 'particulars';
   const dmy = iso => iso ? `${String(iso).slice(8, 10)}-${String(iso).slice(5, 7)}-${String(iso).slice(0, 4)}` : '';
+  // FuelEU rapor içeriği: kaydedilmemiş bölümler gemi verisinden gelir
+  const feuContent = () => report.content || {};
+  const feuSnap = () => { const b = feuFromShip(ship, report), c = feuContent(); return { ship: c.ship || b.ship, owner: c.owner || b.owner, company: c.company || b.company, contact: c.contact || b.contact }; };
+  const feuCanEdit = () => Boolean(canWrite && report.canEditEquipment);
+  const feuRes = () => feuCalc(feuLines(erVoyages), feuContent(), +report.period);
+  const feuSave = async patch => { const r = await api.saveReportContent(id, { ...feuContent(), ...patch }); report.content = r.content; if (detail.isConnected) draw(); };
   const status = () => erDetailStatus(report.status);
   const flagMarkup = flag(report.flag || ship?.flag);
   const company = report.company || ship?.companyName;
   const verifier = report.verifier || ship?._assignments?.find(assignment => assignment.regime === report.regime)?.verifierName;
   const shipType = report.shipType || ship?.type;
   const shipPairs = [['IMO', report.imo], ['Ship type', shipType], ['Name', report.shipName], ['Flag', flagMarkup, true]];
-  const companyPairs = [['Company', company], ['Verifier', verifier]];
+  const companyPairs = [[report.regime === 'FuelEu' ? 'FEU Company' : 'Company', company], [report.regime === 'FuelEu' ? 'FEU Verifier' : 'Verifier', verifier]];
   const info = (...groups) => `<div class="er-detail-info">${groups.map(erDetailPairs).join('')}</div>`;
   const unit = (value, suffix) => value == null ? '—' : `${num(value)} ${suffix}`;
 
   function panel() {
     const events = report.events || [];
-    if (isFeu && tab === 'particulars') return `<div class="er-detail-info er-detail-particulars">
-        ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period],
-          ...(report.partialFrom ? [['From', dmy(report.partialFrom)], ['To', dmy(report.partialTo)]] : [])])}
-        ${erDetailPairs([['FEU Report status', status()], ['Deadline to submit FuelEU report to Verifier', erDaysLeft(`${+report.period + 1}-01-31`)]])}
+    if (isFeu) {
+      const ok = events.filter(e => !e.rejected);
+      const first = ok.find(e => e.trigger === 'Gonder');
+      const versions = ok.filter(e => (e.note || '').startsWith(ER_DOCV)).length;
+      const at = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
+      const rp = report.partialFrom ? `${report.period} (from ${erDM(report.partialFrom)} to ${erDM(report.partialTo)})` : report.period;
+      if (tab === 'particulars') return `<div class="er-detail-info er-detail-particulars">
+        ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', rp], ['Deadline to submit FEU Report to Verifier', erDaysLeft(`${+report.period + 1}-01-31`)]])}
+        ${erDetailPairs([['FEU Report status', status()], ['Version', versions], ['Date of first submission to Verifier', at(first?.at)]])}
       </div>`;
-    if (isFeu && (tab === 'consumers' || tab === 'results')) return erDetailEmpty('No records found!');
+      if (tab === 'ship') return feuShipTabHtml(feuSnap(), feuVerifiers.find(v => v.name === verifier) || (verifier ? { name: verifier } : null), feuCanEdit());
+      if (tab === 'consumers') return feuConsumersHtml(report.sources || [], feuCanEdit());
+      if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period });
+      if (tab === 'ghg') return feuGhgHtml(feuRes(), report.period);
+      if (tab === 'noncompliant') return `<div class="er-res"><table class="grid compact feu-tbl">
+          <thead><tr><th class="nosort">Port</th><th class="nosort">ATA / From Date</th><th class="nosort">ATD / To Date</th><th class="nosort">Time at Berth</th><th class="nosort">Reason</th></tr></thead>
+          <tbody><tr><td colspan="5" class="none">No records found!</td></tr></tbody></table></div>`;
+    }
     switch (tab) {
       case 'ship': return info(shipPairs.slice(0, 2), shipPairs.slice(2), companyPairs);
       case 'equipment': return monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, report.equipment || [], report.canEditEquipment, true);
@@ -6592,7 +6942,7 @@ async function renderEmissionReportDetail(id, tab) {
             <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table>
           <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
             <span class="right">${versions.length ? `Displaying 1 - ${versions.length} of ${versions.length}` : 'No data to display'}</span></div></div>
-          <div class="er-res"><button type="button" class="btn dark" data-er-genver${canGen ? '' : ' disabled'}>Generate ER document version</button></div>`;
+          <div class="er-res"><button type="button" class="btn dark" data-er-genver${canGen ? '' : ' disabled'}>${isFeu ? 'Generate FEU RP document version' : 'Generate ER document version'}</button></div>`;
       }
       case 'verification-revision': return erDetailHistory(events.filter(event => event.actorOrgType === 'Dogrulayici' && !event.rejected));
       case 'docs': return erDetailEmpty('No documents available.');
@@ -6610,7 +6960,7 @@ async function renderEmissionReportDetail(id, tab) {
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${role !== 'company' || !ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
-      <button type="button" class="btn dark split" data-er-menu="reports">${isFeu ? 'FuelEU Report' : 'Emission Report'}<i></i></button>
+      <button type="button" class="btn dark split" data-er-menu="reports">${isFeu ? 'Reports' : 'Emission Report'}<i></i></button>
       <div class="right">
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
@@ -6682,6 +7032,78 @@ async function renderEmissionReportDetail(id, tab) {
     }
   }
 
+  // FuelEU sekmelerinin düğmeleri
+  function feuClick(button, event) {
+    const d = button.dataset;
+    const confirmBox = (title, text, onOk, okLabel = 'Confirm', cancelLabel = 'Cancel') => {
+      const w = modal(title, `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span><div>${text}</div>
+        <p class="er-create-error" id="feuCfErr" role="alert" hidden></p></div>`,
+        `<button type="button" class="btn" id="feuCfOk">${okLabel}</button><button type="button" class="btn" id="feuCfNo">${cancelLabel}</button>`, { className: 'annual-fill-dialog' });
+      $('#feuCfNo', w.el).onclick = w.close;
+      $('#feuCfOk', w.el).onclick = async () => {
+        const b = $('#feuCfOk', w.el); b.disabled = true;
+        try { await onOk(); w.close(); }
+        catch (e) { b.disabled = false; const er = $('#feuCfErr', w.el); er.textContent = (e && e.message) || 'The operation could not be completed.'; er.hidden = false; }
+      };
+    };
+    if (d.feuSub) { feuResSub = d.feuSub; draw(); return true; }
+    if (d.feuEdit === 'ship') { openMpShipDialog(feuSnap(), next => feuSave({ ship: next.ship, owner: next.owner })); return true; }
+    if (d.feuEdit === 'company') { openFeuCompanyDialog(feuSnap(), next => feuSave(next)); return true; }
+    if (d.feuUpdate) {
+      const isShip = d.feuUpdate === 'ship';
+      confirmBox(isShip ? 'Confirm ship data update' : 'Confirm company data update',
+        `<p>${isShip ? 'Ship' : 'Company'} information will be overwritten. Please confirm</p>`, async () => {
+          const b = feuFromShip(ship, report);
+          await feuSave(isShip ? { ship: b.ship, owner: b.owner } : { company: b.company, contact: b.contact });
+        });
+      return true;
+    }
+    if (d.feuCons) {
+      event.stopPropagation();
+      popup(button, '<div class="item" data-go="view">View</div>', () => { const r = (report.sources || []).find(x => x.id === d.feuCons); if (r) openFeuConsumerView(r); });
+      return true;
+    }
+    if ('feuLoad' in d) {
+      confirmBox('Load data from FuelEU MP', `<p>Please note that loading table from FuelEU Monitoring Plan will override any data already entered in Fuel Consumers.</p>
+        <p>Please confirm loading data previously recorded in the FuelEU MP.</p>`, async () => {
+          const r = await api.loadReportDataFromPlan(id);
+          report.sources = r.sources || [];
+          if (r.items) report.equipment = r.items;
+          if (detail.isConnected) draw();
+        });
+      return true;
+    }
+    if ('feuDerog' in d) {
+      const g = feuContent().derog || {}, ice = String(feuSnap().ship?.ice || '');
+      feuFormDialog('Ice/Wind derogations', [
+        { type: 'checkbox', key: 'iceClass', label: 'Benefit from the Ice Class (FuelEU Annex V)', value: g.iceClass, disabled: !ice || ice === 'No Ice Class' },
+        { type: 'checkbox', key: 'sailingIce', label: 'Benefit from sailing in ice (FuelEU Annex V)', value: g.sailingIce },
+        { type: 'checkbox', key: 'wind', label: 'Benefit from wind factor (FuelEU Annex I)', value: g.wind },
+      ], v => feuSave({ derog: v }));
+      return true;
+    }
+    if ('feuWind' in d) {
+      const w = feuContent().wind || {};
+      feuFormDialog('Wind parameters', [
+        { key: 'pwind', label: 'P<sub>wind</sub>', unit: 'KW', value: w.pwind }, { key: 'pprop', label: 'P<sub>prop</sub>', unit: 'KW', value: w.pprop },
+      ], v => feuSave({ wind: v }));
+      return true;
+    }
+    if ('feuTotals' in d) {
+      const res = feuRes();
+      const dlg = feuFormDialog('Totals', FEU_TOTALS.map(([k, l, u, dg]) => ({ key: k, label: l, unit: u, value: res.ovr[k] ?? '', placeholder: feuNum(k === 'cb' || k === 'penalty' ? res.eff[k] : res.calc[k], dg) })),
+        v => feuSave({ totals: Object.fromEntries(Object.entries(v).filter(([, x]) => x !== '')) }), '<button type="button" class="btn" id="feuDlgReset">Reset</button>');
+      $('#feuDlgReset', dlg.el).onclick = async () => { await feuSave({ totals: {} }); dlg.close(); };
+      return true;
+    }
+    if ('feuVol' in d) {
+      feuFormDialog('Voluntary Reporting', [{ type: 'textarea', key: 'info', label: 'Additional information to facilitate the understanding of the reported data', value: feuContent().voluntary?.info }],
+        v => feuSave({ voluntary: v }));
+      return true;
+    }
+    return false;
+  }
+
   let busy = false;
   async function perform(button, task, fallback) {
     if (busy) return;
@@ -6703,6 +7125,7 @@ async function renderEmissionReportDetail(id, tab) {
   detail.onclick = event => {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
+    if (isFeu && feuClick(button, event)) return;
     const { erNav, erMenu, erTab, erTransition } = button.dataset;
     if (erNav) {
       location.hash = erNav === 'ship' ? shipPath : state.role === 'company' ? '#private/myfleet' : ROLES[state.role].home;
@@ -6752,11 +7175,11 @@ async function renderEmissionReportDetail(id, tab) {
       const toCommission = erTransition === 'IdareyeSun';
       const target = toCommission ? 'Submitted to Commission' : 'Submitted to Verifier';
       const m = modal(toCommission ? 'Submit to Commission' : 'Submit to Verifier', `<div class="er-confirm">
-          <p>Emission Report status will be changed to <b>${target}</b>.</p>
+          <p>${isFeu ? 'FuelEU Report' : 'Emission Report'} status will be changed to <b>${target}</b>.</p>
           <p>${toCommission ? 'This finalizes the emission report workflow. The report can no longer be amended by the company.'
             : 'Company will not be able to amend the report while report is submitted to verifier.'}</p>
           <p>Please indicate if a new document version should be generated and confirm the status change.</p>
-          <label class="l"><input type="checkbox" id="erGenVer"> Generate ER document version</label></div>`,
+          <label class="l"><input type="checkbox" id="erGenVer"> ${isFeu ? 'Generate FEU RP document version' : 'Generate ER document version'}</label></div>`,
         '<button type="button" class="btn dark" id="erSubOk">Confirm</button><button type="button" class="btn" id="erSubCancel">Cancel</button>');
       $('#erSubCancel').onclick = m.close;
       $('#erSubOk').onclick = () => {

@@ -33,5 +33,14 @@ public class FeuReportTests(PostgresApiFactory factory) : IClassFixture<Postgres
 
         var duplicate = await c.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "FuelEu", period = 2025 });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        // FEU rapor içeriği (Totals düzeltmesi vb.) kaydedilir ve detayda döner
+        var id = report.GetProperty("id").GetString();
+        var saved = await c.PutAsJsonAsync($"/api/emission-reports/{id}/content", new { totals = new { target = 90 }, derog = new { wind = true } });
+        saved.EnsureSuccessStatusCode();
+        var detail = JsonDocument.Parse(await c.GetStringAsync($"/api/emission-reports/{id}")).RootElement;
+        Assert.Equal(90, detail.GetProperty("content").GetProperty("totals").GetProperty("target").GetInt32());
+        var bad = await c.PutAsJsonAsync($"/api/emission-reports/{id}/content", new[] { 1, 2 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
     }
 }

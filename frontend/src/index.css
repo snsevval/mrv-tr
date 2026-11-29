@@ -1962,3 +1962,43 @@ textarea { resize: none !important; }
   border: 1px solid var(--input-border); border-radius: 4px; background: #fff; font: inherit;
 }
 .feu-particulars input[type="date"]:disabled { background: #f3f6f7; color: #9aa8ae; }
+
+/* THETIS FuelEU Report sayfası */
+.feu-scv { padding: 4px 0; }
+.feu-scv .sv-grid { grid-template-columns: 112px minmax(0, 1fr) 140px minmax(0, 1fr) 175px minmax(0, 1fr); gap: 9px 0; }
+.feu-btns { display: flex; gap: 6px; margin: 22px 0 14px; }
+.feu-btns .btn { min-width: 46px; }
+.feu-sub button { min-width: 0; }
+.feu-tbl td, .feu-tbl th, .feu-cons td, .feu-cons th { text-align: center; vertical-align: middle; }
+.feu-cons td.ell { max-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.feu-cons td.act { text-align: left; }
+.feu-tbl tfoot td { font-weight: 600; background: #eef3f5; }
+.feu-kv th, .feu-kv td { text-align: center; }
+.feu-param th:first-child, .feu-param td:first-child { text-align: left; padding-left: 12px; }
+.feu-param td:last-child { text-align: right; padding-right: 12px; }
+.feu-check { color: #2f9a3c; font-size: 16px; font-weight: 700; }
+.feu-edit { margin: 10px 0 6px; }
+.feu-ovr { color: #1565c0; font-weight: 700; }
+.feu-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
+.feu-figs figure { margin: 0; padding: 12px 14px; border: 1px solid #d6e0e4; background: #fff; }
+.feu-figs figcaption { font-weight: 600; margin-bottom: 12px; color: #33444d; }
+.feu-bar { display: grid; grid-template-columns: 160px minmax(0, 1fr) 90px; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.feu-bar .t { height: 16px; background: #eef3f5; }
+.feu-bar .t i { display: block; height: 100%; background: #2a8fa8; }
+.feu-bar .t i.target { background: #8aa0a8; }
+.feu-bar .t i.over { background: #c0504d; }
+.feu-bar .n { text-align: right; }
+.feu-view-dialog { width: 680px; max-width: 96vw; }
+.feu-view { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 9px 12px; font-size: 12px; }
+.feu-view .k { color: #666; }
+.feu-view .gap { margin-top: 14px; }
+.feu-fuels { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.feu-dlg { width: 560px; max-width: 96vw; }
+.feu-form { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px 12px; align-items: center; font-size: 12px; }
+.feu-form .k { color: #666; }
+.feu-form .feu-chk { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.feu-form input[type="number"], .feu-form textarea { width: 100%; padding: 4px 6px; border: 1px solid var(--input-border); font: inherit; }
+.feu-form .feu-inp { display: flex; align-items: center; gap: 6px; }
+.feu-form .er-create-error { grid-column: 1 / -1; }
+.feu-dlg .modal-foot > span { display: flex; gap: 6px; }
+.feu-form .feu-inp small { white-space: nowrap; }

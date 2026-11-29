@@ -181,6 +181,26 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         return deleted != 0 ? NoContent() : Conflict(new { message = "Only an emission report in Draft or Under Revision status can be deleted." });
     }
 
+    /// <summary>FuelEU rapor içeriği (yalnız düzenlenebilir raporda, raporu veren şirket). En fazla 256 KB JSON nesnesi.</summary>
+    [HttpPut("{id:guid}/content")]
+    public async Task<IActionResult> SaveContent(Guid id, [FromBody] System.Text.Json.JsonElement content, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var report = await db.EmissionReports.FirstOrDefaultAsync(r => r.Id == id && r.CompanyId == org.Id, token);
+        if (report is null) return NotFound();
+        if (!report.IsEditable) return Conflict(new { message = "Only a report in Draft or Under Revision status can be edited." });
+        if (content.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return UnprocessableEntity(new { message = "Content must be a JSON object." });
+        var raw = content.GetRawText();
+        if (raw.Length > 262_144) return UnprocessableEntity(new { message = "Content is too large." });
+        report.ContentJson = raw;
+        report.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(token);
+        return Ok(new { content = System.Text.Json.Nodes.JsonNode.Parse(raw) });
+    }
+
     [HttpPost("{id:guid}/equipment")]
     public Task<IActionResult> AddEquipment(Guid id, MeasurementEquipmentInput input, CancellationToken token) =>
         ChangeEquipmentAsync(id, null, input, token);
@@ -538,6 +558,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             equipment, sources, canEditEquipment,
             r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
             r.PartialFrom, r.PartialTo,
+            content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
             sourceVoyages,
             distanceNm = annualFigures?.DistanceNm, seaHours = annualFigures?.SeaHours,
             fuelConsumption = annualFigures?.FuelConsumption,
