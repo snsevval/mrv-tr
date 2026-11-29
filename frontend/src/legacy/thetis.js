@@ -194,7 +194,7 @@ function monitoringPlan(s) {
 // Filter option lists that are not visible in the reference photos are best guesses.
 const SHIP_TYPES = ['Bulk carrier', 'Chemical tanker', 'Combination carrier', 'Container ship', 'Container/ro-ro cargo ship', 'Gas carrier', 'General cargo ship',
                     'LNG carrier', 'Oil tanker', 'Other ship types', 'Passenger ship', 'Refrigerated cargo carrier', 'Ro-pax ship', 'Ro-ro ship', 'Vehicle carrier'];
-const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Verified as Not Satisfactory', 'Under Revision', 'Submitted to Administering Authority'];
+const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Verified as Not Satisfactory', 'Under Revision', 'Submitted to Commission'];
 const MP_STATUSES = ['Draft', 'Submitted', 'Assessed'];
 const VR_STATUSES = ['Satisfactory', 'Not satisfactory'];
 const FEU_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Submitted to Administering Authority'];
