@@ -97,11 +97,13 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         // FEU planı: "Clone sections from MRV Monitoring Plan" → ortak tablolar (ekipman, yakıt tüketicileri) kopyalanır
         if (req.CloneFromMrv && req.Regime != Regime.Mrv)
         {
-            var mrvPlanId = await db.MonitoringPlans.AsNoTracking()
+            var mrvPlan = await db.MonitoringPlans.AsNoTracking()
                 .Where(p => p.ShipId == period.ShipId && p.CompanyId == org.Id && p.Regime == Regime.Mrv
                     && p.Status != MonitoringPlanStatus.GuncelligiYitirdi && p.Status != MonitoringPlanStatus.Silindi)
-                .OrderByDescending(p => p.Version).Select(p => (Guid?)p.Id).FirstOrDefaultAsync();
-            if (mrvPlanId is null) return UnprocessableEntity(new { message = "No MRV monitoring plan to clone sections from." });
+                .OrderByDescending(p => p.Version).Select(p => new { p.Id, p.SectionsJson }).FirstOrDefaultAsync();
+            if (mrvPlan is null) return UnprocessableEntity(new { message = "No MRV monitoring plan to clone sections from." });
+            var mrvPlanId = mrvPlan.Id;
+            plan.SectionsJson = mrvPlan.SectionsJson;   // Ship / Company / prosedür bölümleri de klonlanır
             var now = DateTime.UtcNow;
             var eq = await db.MeasurementEquipment.AsNoTracking().Where(x => x.MonitoringPlanId == mrvPlanId)
                 .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
@@ -344,6 +346,34 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
         return Ok(await DetailAsync(id, user!, org));
     }
 
+    private static readonly System.Text.RegularExpressions.Regex SectionKey = new("^[A-Za-z][A-Za-z0-9]{0,39}$");
+
+    /// <summary>Plan bölümü kaydet (Ship, Owner, Company, prosedürler…): yalnız taslak / revizyonda, şirket.</summary>
+    [HttpPut("{id:guid}/sections/{key}")]
+    public async Task<IActionResult> SaveSection(Guid id, string key, System.Text.Json.JsonElement value)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (!SectionKey.IsMatch(key)) return BadRequest(new { message = "Invalid section." });
+        if (value.ValueKind is not (System.Text.Json.JsonValueKind.Object or System.Text.Json.JsonValueKind.Array))
+            return BadRequest(new { message = "Invalid section content." });
+        var raw = value.GetRawText();
+        if (raw.Length > 50_000) return BadRequest(new { message = "Section content is too long." });
+        var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
+        if (plan is null) return NotFound();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!EquipmentIsEditable(plan.Status)) return Conflict(new { message = "Only a plan in Draft or Under Revision status can be edited." });
+        var sections = string.IsNullOrEmpty(plan.SectionsJson)
+            ? new System.Text.Json.Nodes.JsonObject()
+            : System.Text.Json.Nodes.JsonNode.Parse(plan.SectionsJson)!.AsObject();
+        sections[key] = System.Text.Json.Nodes.JsonNode.Parse(raw);
+        plan.SectionsJson = sections.ToJsonString();
+        plan.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return Ok(await DetailAsync(id, user, org));
+    }
+
     /// <summary>MP particulars › Edit: oluşturma tarihi (yalnız taslak / revizyonda, şirket).</summary>
     [HttpPut("{id:guid}/particulars")]
     public async Task<IActionResult> EditParticulars(Guid id, ParticularsRequest body)
@@ -513,6 +543,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
             plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
             creationDate = plan.CreationDate ?? DateOnly.FromDateTime(plan.CreatedAt),
+            sections = string.IsNullOrEmpty(plan.SectionsJson) ? (System.Text.Json.JsonElement?)null : System.Text.Json.JsonDocument.Parse(plan.SectionsJson).RootElement,
             documentVersions = (await db.MonitoringPlanDocumentVersions.AsNoTracking()
                 .Where(v => v.MonitoringPlanId == id && !v.Deleted).OrderBy(v => v.Number).ToListAsync())
                 .Select(v => new

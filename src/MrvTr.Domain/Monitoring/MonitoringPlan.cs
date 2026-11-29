@@ -42,6 +42,9 @@ public class MonitoringPlan
     /// <summary>THETIS "MP particulars › Creation date" (şirket düzeltebilir; boşsa oluşturma anı).</summary>
     public DateOnly? CreationDate { get; set; }
 
+    /// <summary>Plan bölüm içerikleri (Ship, Owner, Company, Contact, prosedürler…) — anahtar → JSON değer.</summary>
+    public string? SectionsJson { get; set; }
+
     /// <summary>THETIS "MP revision": belge sürümleri (durum değişikliğinde otomatik + "Generate MP document version").</summary>
     public List<MonitoringPlanDocumentVersion> DocumentVersions { get; set; } = new();
 

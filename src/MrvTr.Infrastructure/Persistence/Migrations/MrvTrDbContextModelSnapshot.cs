@@ -543,6 +543,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Regime")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SectionsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid>("ShipId")
                         .HasColumnType("uuid");
 

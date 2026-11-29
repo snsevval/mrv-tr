@@ -1652,3 +1652,28 @@ table.mp-docv-grid thead th { padding-top: 9px; padding-bottom: 9px; }
 .mp-docv-form textarea { width: 100%; box-sizing: border-box; min-height: 64px; align-self: stretch; }
 .mp-docv-form input[type="date"] { max-width: 330px; }
 .mp-docv-form .er-create-error { grid-column: 1 / -1; margin: 0; }
+/* MP › Ship sekmesi (THETIS Part B Table B.1) */
+.mp-ship-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr) 160px minmax(0, 1fr) 140px minmax(0, 1fr); gap: 11px 14px; margin: 16px 10px 8px; font-size: 13px; }
+.mp-ship-grid .k { color: #666; }
+.mp-ship-grid .wide { grid-column: span 1; margin-top: 14px; }
+.mp-ship-grid .v.wide { grid-column: 2 / -1; }
+@media (max-width: 800px) { .mp-ship-grid { grid-template-columns: 140px minmax(0, 1fr); } .mp-ship-grid .v.wide { grid-column: 2; } }
+.mp-ship-dialog .modal-head { padding: 10px 13px; background: var(--tab-bg); color: var(--grid-text); font-weight: 400; }
+.mp-ship-dialog .modal-x { color: var(--hdr-active); }
+.mp-ship-dialog .modal-body { min-height: 0; overflow: auto; padding: 14px 16px; }
+.mp-ship-dialog .modal-foot { background: var(--band); justify-content: space-between; }
+.mp-subtabs { display: flex; gap: 3px; border-bottom: 1px solid #9fb6c1; margin-bottom: 14px; }
+.mp-subtabs button { border: 1px solid #b9cbd3; border-bottom: none; background: var(--tab-bg); padding: 8px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.mp-subtabs button.active { background: #fff; margin-bottom: -1px; }
+.mp-ship-form { width: min(820px, 86vw); }
+.mp-ship-pane { display: grid; grid-template-columns: 140px minmax(0, 1fr) 160px minmax(0, 1fr); gap: 9px 16px; align-items: center; font-size: 13px; }
+.mp-ship-pane[hidden] { display: none; }
+.mp-ship-pane .k { color: #555; }
+.mp-ship-pane input, .mp-ship-pane select { width: 100%; box-sizing: border-box; min-width: 0; }
+.mp-ship-pane .unit { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.mp-ship-pane .unit input { width: 100px; } .mp-ship-pane .unit select { width: 110px; }
+.mp-ship-pane .k.wide { grid-column: 1 / -1; margin-top: 4px; }
+.mp-ship-pane textarea.wide { grid-column: 1 / -1; width: 100%; box-sizing: border-box; }
+@media (max-width: 700px) { .mp-ship-pane { grid-template-columns: 120px minmax(0, 1fr); } }
+.modal.mp-ship-dialog { width: min(880px, 94vw); max-width: 94vw; display: flex; flex-direction: column; max-height: 92vh; }
+.mp-ship-dialog .mp-ship-form { width: auto; }

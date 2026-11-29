@@ -149,6 +149,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasIndex(x => new { x.ShipId, x.Regime, x.Version });
         });
 
+        builder.Entity<MonitoringPlan>().Property(x => x.SectionsJson).HasColumnType("jsonb");
+
         builder.Entity<MonitoringPlanDocumentVersion>(e =>
         {
             e.HasOne(x => x.MonitoringPlan).WithMany(p => p.DocumentVersions).HasForeignKey(x => x.MonitoringPlanId).OnDelete(DeleteBehavior.Cascade);

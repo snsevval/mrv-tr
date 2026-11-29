@@ -278,6 +278,7 @@ export interface MpPlan {
   verifierName?: string | null
   creationDate?: string
   documentVersions?: MpDocumentVersion[]
+  sections?: Record<string, unknown> | null
 }
 export interface MpDocumentVersion {
   id: string
@@ -581,6 +582,10 @@ export const api = {
   async deleteMpDocVersion(id: string, versionId: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/document-versions/${encodeURIComponent(versionId)}`,
       { ...opts, method: 'DELETE' }))
+  },
+  async savePlanSection(id: string, key: string, value: unknown): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/sections/${encodeURIComponent(key)}`,
+      { ...jsonPost(value), method: 'PUT' }))
   },
   async setPlanParticulars(id: string, creationDate: string): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/particulars`,
