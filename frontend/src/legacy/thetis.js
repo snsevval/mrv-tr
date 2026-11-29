@@ -3619,11 +3619,11 @@ function mpGrid(cols, rows, kind) {
     </table>`;
 }
 
-function procedureHtml(values, i) {
+function procedureHtml(values, i, _all, rows = PROCEDURE_ROWS) {
   const editing = state.mpEdit === `proc-${i}`;
   return `
     <div class="section-title small">${PROCEDURE_TITLES[i]}</div>
-    <table class="kv">${PROCEDURE_ROWS.map((label, j) => `<tr><td class="kv-k">${esc(label)}</td><td>${editing
+    <table class="kv">${rows.map((label, j) => `<tr><td class="kv-k">${esc(label)}</td><td>${editing
       ? `<textarea data-proc="${i}" data-j="${j}" rows="${j === 3 ? 6 : 1}">${esc(values[j])}</textarea>`
       : esc(values[j]).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
     <div class="formbtns">${editing
@@ -4088,6 +4088,61 @@ function openMpFuelTypeDialog(item, others, save, readOnly = false) {
     catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
   };
 }
+// MRV MP › Measuring equipment: THETIS "Measuring equipment" penceresi
+const MP_EQ_APPLIED = ['Emission Sources', 'Exhaust gas duct', 'Fuel line', 'Other', 'Tanks'];
+const MRV_EQUIPMENT_TABLE = {
+  label: 'Measuring equipment', singular: 'measurement equipment', variant: 'mp-eq-grid',
+  fields: [['name', 'Measuring equipment'], ['appliedTo', 'Applied to'], ['technicalDescription', 'Technical description']],
+};
+// AppliedTo: "Tanks, Other (açıklama)" biçiminde saklanır
+const mpEqApplied = text => {
+  const picked = [], free = [];
+  msSplit(text).forEach(v => {
+    const m = v.match(/^Other \((.*)\)$/);
+    if (m) { picked.push('Other'); free.push(m[1]); }
+    else if (MP_EQ_APPLIED.includes(v)) picked.push(v);
+    else free.push(v);
+  });
+  if (free.length && !picked.includes('Other')) picked.push('Other');
+  return { picked, other: free.join(', ') };
+};
+function openMpEquipmentDialog(item, save, readOnly = false) {
+  const it = item || {};
+  const ap = mpEqApplied(it.appliedTo);
+  const row = (label, ctrl, req) => `<label class="k">${label}${req ? ' *' : ''}</label><div class="c">${ctrl}</div>`;
+  const body = `<form class="mp-src-form mp-eq-form" id="mpEqForm" novalidate>
+    ${row('Name', `<input id="eqName" maxlength="200" value="${esc(it.name || '')}">`, true)}
+    ${row('Applied to', msHtml('eqApplied', MP_EQ_APPLIED, ap.picked), true)}
+    ${row('Other', `<input id="eqOther" maxlength="150" value="${esc(ap.other)}">`)}
+    <label class="k top">Technical description</label><div class="c"><textarea id="eqTech" rows="3" maxlength="2000">${esc(it.technicalDescription || '')}</textarea></div>
+    <p class="er-create-error full" id="eqErr" role="alert" hidden></p></form>`;
+  const foot = readOnly ? '<span></span><button type="button" class="btn" id="eqCancel">Close</button>'
+    : '<button type="button" class="btn" id="eqSave">Save</button><button type="button" class="btn" id="eqCancel">Cancel</button>';
+  const w = modal('Measuring equipment', body, foot, { className: 'mp-src-dialog' });
+  const f = $('#mpEqForm', w.el), other = $('#eqOther', f), applied = $('#eqApplied', f);
+  const text = bindMs(applied);
+  w.el.addEventListener('click', () => f.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; }));
+  $('#eqCancel', w.el).onclick = w.close;
+  // Other yalnız "Other" işaretliyken yazılabilir
+  const sync = () => { other.disabled = !msValues(applied).includes('Other'); if (other.disabled) other.value = ''; };
+  applied.addEventListener('change', sync); sync();
+  if (readOnly) { f.querySelectorAll('input, textarea, .mp-ms-btn').forEach(x => { x.disabled = true; }); return; }
+  f.addEventListener('input', e => e.target.classList?.remove('invalid'));
+  $('#eqName', f).focus();
+  $('#eqSave', w.el).onclick = async () => {
+    const err = $('#eqErr', f), name = $('#eqName', f).value.trim(), picked = msValues(applied);
+    const missing = [[$('#eqName', f), name], [applied, picked.length]].filter(([, v]) => !v).map(([el]) => el);
+    if (picked.includes('Other') && !other.value.trim()) missing.push(other);
+    missing.forEach(el => el.classList.add('invalid'));
+    if (missing.length) { err.textContent = 'Please fill in all mandatory fields (*).'; err.hidden = false; return; }
+    const appliedTo = picked.map(v => v === 'Other' ? `Other (${other.value.trim()})` : v).join(', ');
+    if (appliedTo.length > 200) { err.textContent = 'Applied to is too long (max 200 characters).'; err.hidden = false; return; }
+    const b = $('#eqSave', w.el); b.disabled = true; err.hidden = true;
+    try { await save({ name, appliedTo, technicalDescription: $('#eqTech', f).value.trim() }); w.close(); }
+    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+  void text;
+}
 // THETIS belge çıktıları: Actions › Download = resmi MP belgesi (o sürüm); Print to PDF = tüm sekmeler (resmi değil)
 const MP_DOC_CSS = `body{font:12px "Open Sans",Verdana,Arial,sans-serif;margin:0;color:#222;background:#f2f2f2}
   .page{background:#fff;max-width:900px;margin:18px auto;padding:34px 40px 40px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
@@ -4119,7 +4174,7 @@ function mpDocTables(plan, mp) {
     <tbody>${items.length ? items.map(it => `<tr>${t.fields.map(([k]) => `<td>${esc((t.display ? t.display(it, k) : it[k]) ?? '').replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${t.fields.length}">No records found!</td></tr>`}</tbody></table>`;
   const procs = (mp.procedures || []).map((p, i) => `<h2>${esc(PROCEDURE_TITLES[i])}</h2>${kvHtml(PROCEDURE_ROWS.map((l, j) => [l, p[j]]), 'kv one')}`).join('');
-  return table('Measuring equipment', MEASURING_EQUIPMENT_TABLE, plan.equipment || [])
+  return table('Measuring equipment', plan.regime === 'FuelEu' ? MEASURING_EQUIPMENT_TABLE : MRV_EQUIPMENT_TABLE, plan.equipment || [])
     + table(feu ? 'Fuel consumers' : 'Emission sources and fuel types used', feu ? fuelConsumersTable() : MRV_SOURCES_TABLE, plan.sources || [])
     + procs;
 }
@@ -4356,7 +4411,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
           </div>
           <div class="formbtns"><button class="btn" id="mpPartEdit"${plan.canEditEquipment ? '' : ' disabled'}>Edit</button></div>`;
       case 'measuring-equipment':
-        return planTableHtml(MEASURING_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment) + mp.procedures.map(procedureHtml).join('');
+        return planTableHtml(MRV_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment) + mp.procedures.map((v, i) => procedureHtml(v, i, null, MP_PROC_ROWS)).join('');
       case 'emission-sources':
         return planTableHtml(MRV_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'fuel-consumers':
@@ -4547,7 +4602,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   if (['measuring-equipment', 'emission-sources', 'fuel-consumers'].includes(tab)) {
     const eq = tab === 'measuring-equipment';
     const src = tab === 'emission-sources';
-    const table = eq ? MEASURING_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : MRV_SOURCES_TABLE;
+    const table = eq ? MRV_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : MRV_SOURCES_TABLE;
     const rows = (eq ? plan.equipment : plan.sources) || [];
     if (!plan.canEditEquipment) {
       const tbody = $('.er-equipment tbody', view);
@@ -4555,10 +4610,12 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         const btn = e.target.closest('[data-monitoring-row]'); if (!btn) return;
         e.stopPropagation();
         const row = rows[Number(btn.dataset.monitoringRow)];
-        popup(btn, '<div class="item" data-go="view">View</div>', () => src ? openMpSourceDialog(row, plan.equipment || [], null, true) : viewMonitoringRow(table, row));
+        popup(btn, '<div class="item" data-go="view">View</div>', () => src ? openMpSourceDialog(row, plan.equipment || [], null, true)
+          : eq ? openMpEquipmentDialog(row, null, true) : viewMonitoringRow(table, row));
       };
     } else bindMonitoringTable($('.er-equipment', view), table, rows, {
-      form: src ? (saveFn, done, item) => openMpSourceDialog(item, plan.equipment || [], async v => done(await saveFn(v))) : undefined,
+      form: src ? (saveFn, done, item) => openMpSourceDialog(item, plan.equipment || [], async v => done(await saveFn(v)))
+        : eq ? (saveFn, done, item) => openMpEquipmentDialog(item, async v => done(await saveFn(v))) : undefined,
       add: value => eq ? api.addPlanEquipment(planId, value) : api.addPlanEmissionSource(planId, value),
       edit: (rowId, value) => eq ? api.updatePlanEquipment(planId, rowId, value) : api.updatePlanEmissionSource(planId, rowId, value),
       remove: rowId => eq ? api.deletePlanEquipment(planId, rowId) : api.deletePlanEmissionSource(planId, rowId),

@@ -1781,3 +1781,17 @@ textarea { resize: none !important; }
 .mp-thetis .sort-up { color: #e2483d; }
 .mp-thetis .mp-ft-grid { font-size: 11.5px; }
 .mp-thetis .mp-ft-grid th { background: #dde4e8; font-weight: 400; color: #333; }
+
+/* MRV MP › Measuring equipment (THETIS): ortalı hücreler, sekmeden boşluk, yatay pencere */
+.mp-thetis .er-equipment { margin-top: 30px; }
+.mp-thetis .er-equipment-grid td { text-align: center; }
+.mp-thetis .er-equipment-grid td[colspan] { text-align: left; color: #777; font-size: 11px; }
+.mp-thetis .mp-eq-grid th { width: auto !important; }
+.mp-thetis .mp-eq-grid th.er-equipment-row-actions { width: 86px !important; }
+.mp-eq-form { grid-template-columns: 125px 1fr; }
+.mp-eq-form label.k.top { align-self: start; padding-top: 3px; }
+.mp-eq-form .mp-ms-list { left: 0; right: auto; width: 100%; max-width: none; }
+/* THETIS pencereleri: ortada, arka plan beyaz soluk (koyu değil) */
+.overlay:has(> :is(.mp-src-dialog, .mp-proc-dialog, .mp-ship-dialog)) { align-items: center; padding: 16px; background: rgba(255,255,255,.6); }
+:is(.mp-src-dialog, .mp-proc-dialog, .mp-ship-dialog) { box-shadow: 0 2px 12px rgba(0,0,0,.25); }
+.mp-thetis .er-equipment-status[role="status"] { display: none; }
