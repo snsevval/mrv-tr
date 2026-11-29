@@ -580,6 +580,13 @@ export const api = {
   async planAction(id: string, action: string, note?: string, generateVersion = false): Promise<MpPlan> {
     return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note, generateVersion })))
   },
+  // THETIS C16: MP XML yükleme — submit=false yalnız doğrular, true ise planları dosyadakiyle değiştirir
+  async uploadMpXml(body: { fileName: string, content: string, regime: Regime, submit: boolean }): Promise<{
+    fileName: string, plans: number, errors: number, warnings: number, submitted: boolean,
+    uploaded: { imo: string, name: string, planId: string }[],
+    log: { level: string, plan: number | null, imo: string | null, line: number | null, message: string }[] }> {
+    return ok(await fetch('/api/monitoring-plans/xml', jsonPost(body)))
+  },
   // THETIS Clone: seçilen bölümleri seçilen gemilerin planına yazar (versionId → o sürümün içeriği)
   async clonePlanTo(id: string, body: { imos: string[], sections: string[], generateVersion: boolean, versionId?: string | null }):
     Promise<{ cloned: { imo: string, name: string, planId: string }[], discarded: { imo: string, name: string | null, reason: string }[] }> {

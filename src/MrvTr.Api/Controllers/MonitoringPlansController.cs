@@ -20,7 +20,7 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/monitoring-plans")]
-public class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
