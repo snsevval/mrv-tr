@@ -3893,7 +3893,7 @@ const MRV_SOURCES_TABLE = {
     return it[key];
   },
   fields: [
-    ['number', 'Number ↑'], ['identification', 'Identification'],
+    ['number', 'Number <span class="sort-up">↑</span>'], ['identification', 'Identification'],
     ['fuelTypes', 'Potential fuel<br>types to be used'], ['monitoringMethod', 'Monitoring method'],
     ['equipmentDescription', 'Measuring<br>equipment description'], ['uncertainty', 'Level of<br>uncertainty +/- [%]'],
   ],
@@ -4379,6 +4379,19 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
             ${field('Verifier', assessed?.actorOrgName || verifier)}${field('Assessment valid until', assessed ? fmtDMY(new Date(new Date(assessed.at).getTime() + 365 * 864e5).toISOString()) : '')}
             ${field('Verifier comments', assessed?.note || '')}
           </div>`;
+      case 'fuel-consumption': {
+        // THETIS: Fuel consumption / Differentiated criteria / Data Gaps alt sekmeleri, her biri prosedür blokları
+        const sub = state.mpSub || 'consumption';
+        const subs = [['consumption', 'Fuel consumption'], ['differentiated', 'Differentiated criteria'], ['gaps', 'Data Gaps']];
+        const blocks = {
+          consumption: [['fcProcedure', 'Procedures for determining fuel bunkered and fuel in tanks'],
+            ['fcCross', 'Regular cross-checks between bunkering quantity as provided by BDN and bunkering quantity indicated by on-board measurement']],
+          differentiated: [['fcDiff', 'Method used to determine fuel consumption for each differentiated reporting criterion']],
+          gaps: [['fcGaps', 'Method to be used to estimate fuel consumption in case of data gaps']],
+        };
+        return `<div class="subtabs mp-subnav">${subs.map(([k, l]) => `<button data-sub="${k}"${k === sub ? ' class="active"' : ''}>${l}</button>`).join('')}</div>`
+          + blocks[sub].map(([k, t]) => { mp[k] ||= emptyProc(); return procBlock(t, mp[k], k, MP_PROC_ROWS); }).join('');
+      }
       case 'fuel-types':
         return mpGrid(MP_FUEL_EF_COLS, (mp.fuelTypes || []).map(r => ({ ...r, type: mpFuelTypeName(r) })), 'fuelTypes').replace('class="grid rtable cols lines"', 'class="grid rtable cols lines mp-ft-grid"')
           + `<div class="formbtns"><button class="btn" id="mpAddFuel"${plan.canEditEquipment ? '' : ' disabled'}>Add fuel type</button></div>`;
@@ -4416,7 +4429,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       ${field('Ship type', ship.type)}${fieldHtml('Flag', flag(ship.flag))}${field(R.verifier, verifier)}
     </div>
     <div class="tabs mp-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
-    <div id="tabBody">${tabBody()}</div>
+    <div id="tabBody" class="mp-thetis">${tabBody()}</div>
   </section>`;
 
   $('#toFleet').onclick = () => { location.hash = isVerifier ? '#private/mplans' : '#private/myfleet'; };

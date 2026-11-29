@@ -1751,3 +1751,33 @@ textarea { resize: none !important; }
 .mp-proc-form input { height: 26px; padding: 2px 6px; border: 1px solid #c5d0d5; border-radius: 0; font-size: 11.5px; }
 .mp-src-grid td { white-space: pre-line; text-align: center; vertical-align: middle; }
 .mp-src-grid th { text-align: center; }
+
+/* ===== MRV MP sekme içerikleri — THETIS ekranlarıyla birebir ===== */
+.mp-thetis .section-title.small { margin: 26px 10px 0; padding-bottom: 9px; border-bottom: 1px solid #333; color: #222;
+  font: 400 14.5px/1.3 Verdana, sans-serif; text-shadow: none; }
+.mp-thetis table.kv { margin-top: 18px; border: 1px solid #e6e6e6; }
+.mp-thetis table.kv td { padding: 3px 10px; border-bottom: 1px solid #fff; color: #222; font: 400 12px/15px Verdana, sans-serif; }
+.mp-thetis table.kv tr:nth-child(odd) td { background: #fff; }
+.mp-thetis table.kv tr:nth-child(even) td { background: #ebebeb; }
+.mp-thetis table.kv td.kv-k { width: 37%; color: #888; border-right: 1px solid #e6e6e6; }
+.mp-thetis .formbtns { padding: 12px 10px; }
+.mp-thetis .btn { height: 26px; padding: 4px 11px; border-radius: 0; font-size: 12.5px; line-height: 16px; }
+/* alt sekmeler: çerçeveli aktif sekme, siyah normal yazı */
+.mp-thetis .subtabs.mp-subnav { gap: 0; margin: 16px 10px 0; border-bottom: 1px solid #333; }
+.mp-thetis .subtabs.mp-subnav button { padding: 10px 16px; color: #222; font: 400 13px/1 Verdana, sans-serif; border: 1px solid transparent; border-bottom: 0; }
+.mp-thetis .subtabs.mp-subnav button.active { background: #fff; border-color: #333; border-radius: 0; font-weight: 400; margin-bottom: -1px; }
+/* tablolar: gri başlık bandı, normal başlık yazısı, ince hücre çizgileri, küçük Actions */
+.mp-thetis .er-equipment-table-wrap { border: 0; border-radius: 0; margin: 0 10px; }
+.mp-thetis .er-equipment-grid { font-size: 11.5px; }
+.mp-thetis .er-equipment-grid th { padding: 14px 8px; background: #dde4e8; border-bottom: 1px solid #c9d3d8; color: #333; font-weight: 400; vertical-align: middle; }
+.mp-thetis .er-equipment-grid td { padding: 8px; border-right: 1px solid #e3e3e3; vertical-align: middle; }
+.mp-thetis .er-equipment-grid tbody tr { border-bottom: 1px solid #e3e3e3; }
+.mp-thetis .er-equipment-grid tbody tr:nth-child(even) { background: #fff; }
+.mp-thetis .er-equipment-grid tbody tr:hover { background: #b9d5e0; }
+.mp-thetis .er-equipment-grid th.er-equipment-row-actions { width: 86px; }
+.mp-thetis .er-equipment-row-actions .btn.split { height: 22px; padding: 3px 8px; font-size: 11.5px; border-radius: 0; }
+.mp-thetis .er-equipment-actions { padding: 0 10px; }
+.mp-thetis .mp-src-grid td:nth-child(5) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.mp-thetis .sort-up { color: #e2483d; }
+.mp-thetis .mp-ft-grid { font-size: 11.5px; }
+.mp-thetis .mp-ft-grid th { background: #dde4e8; font-weight: 400; color: #333; }
