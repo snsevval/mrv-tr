@@ -3982,6 +3982,80 @@ function openMpSourceDialog(item, equipment, save, readOnly = false) {
     catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
   };
 }
+// MRV MP › Fuel types and EF: THETIS "Fuel type and emission factor" penceresi (plan bölümü: fuelTypes)
+const MP_FUEL_ORIGINS = ['Fossil fuel', 'Fossil oil fuel', 'Non-fossil fuel'];
+const MP_FACTOR_REFS = ['Default (MEPC.245(66))', 'Defined by user'];
+const MP_DENSITY_METHODS = ['Fuel supplier', 'Laboratory test', 'On-board measurement systems'];
+// MEPC.245(66) varsayılan CO₂ emisyon faktörleri [t-CO₂/t-Fuel]
+const MP_DEFAULT_EF = {
+  'Diesel oil (MDO)': 3.206, 'Gas oil (MGO)': 3.206, 'Light fuel oil (LFO)': 3.151, 'Heavy fuel oil (HFO)': 3.114,
+  'Liquefied natural gas (LNG)': 2.750, 'Liquefied petroleum gas (Butane) (LPG_BUTANE)': 3.030,
+  'Liquefied petroleum gas (Propane) (LPG_PROPANE)': 3.000, 'Methanol (METHANOL)': 1.375, 'Ethanol (ETHANOL)': 1.913,
+};
+const MP_FUEL_EF_COLS = [
+  { key: 'origin', label: 'Fuel origin', w: 20 }, { key: 'type', label: 'Fuel type', w: 20 }, { key: 'reference', label: 'Reference', w: 20 },
+  { key: 'factor', label: 'Factor<br>[t-CO<sub>2</sub>/t-Fuel]', text: 'Factor [t-CO2/t-Fuel]', w: 10 },
+  { key: 'density', label: 'Method for determination of density', w: 20 }];
+const mpFuelTypeName = r => r.type === 'Other (OTHER)' && r.other ? r.other : r.type;
+function openMpFuelTypeDialog(item, others, save, readOnly = false) {
+  const it = item || {};
+  const sel = (id, opts, v, ph = '') => `<select id="${id}"><option value="">${esc(ph)}</option>${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  const row = (label, ctrl, req) => `<label class="k">${label}${req ? ' *' : ''}</label><div class="c">${ctrl}</div>`;
+  const body = `<form class="mp-src-form mp-ft-form" id="mpFtForm" novalidate>
+    ${row('Fuel origin', sel('ftOrigin', MP_FUEL_ORIGINS, it.origin), true)}
+    ${row('Fuel type', sel('ftType', MP_SOURCE_FUELS, it.type, 'Fuel name or code'), true)}
+    ${row('Other', `<input id="ftOther" maxlength="100" value="${esc(it.other || '')}">`)}
+    ${row('Factor reference', sel('ftRef', MP_FACTOR_REFS, it.reference), true)}
+    ${row('Factor [t-CO<sub>2</sub>/t-Fuel]', `<input type="number" lang="en" id="ftFactor" min="0" max="10" step="any" value="${esc(it.factor ?? '')}">`, true)}
+    <label class="k full" for="ftMeth">Methodologies for determining the emission factors, including the methodologyfor sampling, methods of analysis and a description of the laboratories used,with the ISO 17025 accreditation of those laboratories, if any</label>
+    <textarea id="ftMeth" class="full" rows="3" maxlength="2000">${esc(it.methodology || '')}</textarea>
+    ${row('Method for determination of density of fuel bunkered', msHtml('ftDensity', MP_DENSITY_METHODS, msSplit(it.density)))}
+    <p class="er-create-error full" id="ftErr" role="alert" hidden></p></form>`;
+  const foot = readOnly ? '<span></span><button type="button" class="btn" id="ftClose">Close</button>'
+    : '<button type="button" class="btn" id="ftSave">Save</button><button type="button" class="btn" id="ftClose">Close</button>';
+  const w = modal('Fuel type and emission factor', body, foot, { className: 'mp-src-dialog' });
+  const f = $('#mpFtForm', w.el);
+  bindMs($('#ftDensity', f));
+  w.el.addEventListener('click', () => f.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; }));
+  $('#ftClose', w.el).onclick = w.close;
+  const type = $('#ftType', f), other = $('#ftOther', f), ref = $('#ftRef', f), factor = $('#ftFactor', f), meth = $('#ftMeth', f);
+  // Default → faktör MEPC.245(66) değeri, salt okunur; Defined by user → faktör ve metodoloji girilir
+  const sync = fromChange => {
+    other.disabled = type.value !== 'Other (OTHER)';
+    if (other.disabled) other.value = '';
+    const user = ref.value === 'Defined by user';
+    factor.disabled = !user; meth.disabled = !user;
+    if (ref.value === MP_FACTOR_REFS[0]) factor.value = MP_DEFAULT_EF[type.value] ?? '';
+    else if (!user) factor.value = '';
+    else if (fromChange && !factor.value) factor.value = MP_DEFAULT_EF[type.value] ?? '';
+    if (!user) meth.value = '';
+  };
+  type.onchange = ref.onchange = () => sync(true);
+  sync(false);
+  if (readOnly) { f.querySelectorAll('input, select, textarea, .mp-ms-btn').forEach(x => { x.disabled = true; }); return; }
+  f.addEventListener('input', e => e.target.classList?.remove('invalid'));
+  f.addEventListener('change', e => e.target.classList?.remove('invalid'));
+  $('#ftSave', w.el).onclick = async () => {
+    const err = $('#ftErr', f);
+    const missing = [$('#ftOrigin', f), type, ref, factor].filter(x => !x.value.trim());
+    if (type.value === 'Other (OTHER)' && !other.value.trim()) missing.push(other);
+    missing.forEach(x => x.classList.add('invalid'));
+    const badFactor = factor.value && !(Number(factor.value) > 0 && factor.checkValidity());
+    if (badFactor) factor.classList.add('invalid');
+    if (missing.length || badFactor) {
+      err.textContent = missing.length ? (ref.value === MP_FACTOR_REFS[0] && !factor.value ? 'No default emission factor exists for this fuel type. Select "Defined by user".' : 'Please fill in all mandatory fields (*).') : 'Please enter a valid emission factor.';
+      err.hidden = false; return;
+    }
+    const value = { origin: $('#ftOrigin', f).value, type: type.value, other: other.value.trim(), reference: ref.value,
+      factor: String(Number(factor.value)), methodology: meth.value.trim(), density: msValues($('#ftDensity', f)).join(', ') };
+    if (others.some(o => o.origin === value.origin && mpFuelTypeName(o) === mpFuelTypeName(value))) {
+      err.textContent = 'This fuel type is already in the table.'; err.hidden = false; return;
+    }
+    const b = $('#ftSave', w.el); b.disabled = true; err.hidden = true;
+    try { await save(value); w.close(); }
+    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+}
 // THETIS belge çıktıları: Actions › Download = resmi MP belgesi (o sürüm); Print to PDF = tüm sekmeler (resmi değil)
 const MP_DOC_CSS = `body{font:12px "Open Sans",Verdana,Arial,sans-serif;margin:0;color:#222;background:#f2f2f2}
   .page{background:#fff;max-width:900px;margin:18px auto;padding:34px 40px 40px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
@@ -4273,6 +4347,9 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
             ${field('Verifier', assessed?.actorOrgName || verifier)}${field('Assessment valid until', assessed ? fmtDMY(new Date(new Date(assessed.at).getTime() + 365 * 864e5).toISOString()) : '')}
             ${field('Verifier comments', assessed?.note || '')}
           </div>`;
+      case 'fuel-types':
+        return mpGrid(MP_FUEL_EF_COLS, (mp.fuelTypes || []).map(r => ({ ...r, type: mpFuelTypeName(r) })), 'fuelTypes').replace('class="grid rtable cols lines"', 'class="grid rtable cols lines mp-ft-grid"')
+          + `<div class="formbtns"><button class="btn" id="mpAddFuel"${plan.canEditEquipment ? '' : ' disabled'}>Add fuel type</button></div>`;
       case 'mp-revision':
         return revisionTable();
       case 'ship':
@@ -4441,6 +4518,23 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       edit: (rowId, value) => eq ? api.updatePlanEquipment(planId, rowId, value) : api.updatePlanEmissionSource(planId, rowId, value),
       remove: rowId => eq ? api.deletePlanEquipment(planId, rowId) : api.deletePlanEmissionSource(planId, rowId),
       apply: result => { if (eq) plan.equipment = result.items; else plan.sources = result.items; return result.items; },
+    });
+  }
+  if (tab === 'fuel-types') {
+    const rowsFt = () => mp.fuelTypes || [];
+    const saveFt = async next => { await api.savePlanSection(planId, 'fuelTypes', next); mp.fuelTypes = next; toast('Saved.'); rerender(); };
+    $('#mpAddFuel').onclick = () => openMpFuelTypeDialog(null, rowsFt(), v => saveFt([...rowsFt(), v]));
+    view.querySelectorAll('[data-grid="fuelTypes"]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const i = Number(btn.dataset.i), row = rowsFt()[i];
+      const menu = plan.canEditEquipment ? '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>'
+        : '<div class="item" data-go="view">View</div>';
+      popup(btn, menu, async action => {
+        if (action === 'view') return openMpFuelTypeDialog(row, [], null, true);
+        if (action === 'edit') return openMpFuelTypeDialog(row, rowsFt().filter((_, j) => j !== i), v => saveFt(rowsFt().map((r, j) => j === i ? v : r)));
+        if (!window.confirm('Delete this fuel type?')) return;
+        try { await saveFt(rowsFt().filter((_, j) => j !== i)); } catch (err) { toast((err && err.message) || 'Could not delete.'); }
+      });
     });
   }
   $('#mpAddSubstitute')?.addEventListener('click', () => toast('This ship has no substitute sources of energy to declare.'));
