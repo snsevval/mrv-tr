@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MRV-TR — Monitoring Plan bulk upload schema (My Fleet › Upload data in bulk › Monitoring Plan).
+     Up to 25 monitoringPlan elements per file. Codes: "Bulk data picklists-v1.1.xlsx". -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="text200"><xs:restriction base="xs:string"><xs:maxLength value="200"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="text500"><xs:restriction base="xs:string"><xs:maxLength value="500"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="text2000"><xs:restriction base="xs:string"><xs:maxLength value="2000"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="code"><xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_]*"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="decimalOrEmpty"><xs:restriction base="xs:string"><xs:pattern value="([0-9]+(\.[0-9]+)?)?"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="dateDdMmYyyy"><xs:restriction base="xs:string"><xs:pattern value="([0-3][0-9]-[01][0-9]-[0-9]{4})?"/></xs:restriction></xs:simpleType>
+
+  <xs:element name="monitoringPlans">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="monitoringPlan" type="MonitoringPlanType" minOccurs="1" maxOccurs="25"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="MonitoringPlanType">
+    <xs:all>
+      <xs:element name="particulars" minOccurs="0">
+        <xs:complexType><xs:all><xs:element name="creationDate" type="dateDdMmYyyy" minOccurs="0"/></xs:all></xs:complexType>
+      </xs:element>
+      <xs:element name="ship" type="ShipType"/>
+      <xs:element name="company" type="CompanyType" minOccurs="0"/>
+      <xs:element name="contactPerson" type="ContactPersonType" minOccurs="0"/>
+      <xs:element name="measuringEquipment" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="measuringEquipmentEntry" type="MeasuringEquipmentEntryType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="emissionSources" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="emissionSourceEntry" type="EmissionSourceEntryType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="fuelTanks" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="fuelTankEntry" type="FuelTankEntryType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="fuelTypes" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="fuelTypeEntry" type="FuelTypeEntryType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="procedures" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="procedureEntry" type="ProcedureEntryType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+    </xs:all>
+    <xs:attribute name="shipImoNumber" use="required">
+      <xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{7}"/></xs:restriction></xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <!-- name, shipType (code) and flag (country code) are mandatory -->
+  <xs:complexType name="ShipType">
+    <xs:all>
+      <xs:element name="name" type="text200"/>
+      <xs:element name="shipType" type="code"/>
+      <xs:element name="grossTonnage" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="flag" type="code"/>
+      <xs:element name="portOfRegistry" type="text500" minOccurs="0"/>
+      <xs:element name="homePort" type="text500" minOccurs="0"/>
+      <xs:element name="iceClassPolarCode" type="text500" minOccurs="0"/>
+      <xs:element name="otherCharacteristics" type="text500" minOccurs="0"/>
+      <xs:element name="deadweight" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="classificationSociety" type="text500" minOccurs="0"/>
+      <xs:element name="technicalEfficiency" type="text500" minOccurs="0"/>
+      <xs:element name="ownerNumber" type="text500" minOccurs="0"/>
+      <xs:element name="ownerName" type="text500" minOccurs="0"/>
+      <xs:element name="ownerTaxNumber" type="text500" minOccurs="0"/>
+      <xs:element name="ownerContactPerson" type="text500" minOccurs="0"/>
+      <xs:element name="ownerEmail" type="text500" minOccurs="0"/>
+      <xs:element name="ownerTelephone" type="text500" minOccurs="0"/>
+      <xs:element name="ownerAddress" type="text500" minOccurs="0"/>
+      <xs:element name="ownerCity" type="text500" minOccurs="0"/>
+      <xs:element name="ownerCountry" type="code" minOccurs="0"/>
+      <xs:element name="ownerPrincipalPlace" type="text500" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="CompanyType">
+    <xs:all>
+      <xs:element name="nature" type="text500" minOccurs="0"/>
+      <xs:element name="number" type="text500" minOccurs="0"/>
+      <xs:element name="name" type="text500" minOccurs="0"/>
+      <xs:element name="principalPlace" type="text500" minOccurs="0"/>
+      <xs:element name="address" type="text500" minOccurs="0"/>
+      <xs:element name="city" type="text500" minOccurs="0"/>
+      <xs:element name="country" type="code" minOccurs="0"/>
+      <xs:element name="countryOfRegistration" type="code" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="ContactPersonType">
+    <xs:all>
+      <xs:element name="name" type="text500" minOccurs="0"/>
+      <xs:element name="title" type="text500" minOccurs="0"/>
+      <xs:element name="jobTitle" type="text500" minOccurs="0"/>
+      <xs:element name="address" type="text500" minOccurs="0"/>
+      <xs:element name="email" type="text500" minOccurs="0"/>
+      <xs:element name="telephone" type="text500" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="MeasuringEquipmentEntryType">
+    <xs:sequence>
+      <xs:element name="name" type="text200"/>
+      <xs:element name="appliedToCode" type="code" maxOccurs="unbounded"/>
+      <xs:element name="otherAppliedTo" type="text200" minOccurs="0"/>
+      <xs:element name="technicalDescription" type="text2000" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="EmissionSourceEntryType">
+    <xs:sequence>
+      <xs:element name="emissionSourceTypeCode" type="code"/>
+      <xs:element name="name" type="text200"/>
+      <xs:element name="identificationNumber" type="text200" minOccurs="0"/>
+      <xs:element name="ratedPower" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="sfoc" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="yearOfInstallation" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="fuelTypeCode" type="code" maxOccurs="unbounded"/>
+      <xs:element name="monitoringMethodCode" type="code" maxOccurs="unbounded"/>
+      <xs:element name="measuringEquipmentName" type="text200" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="uncertaintyTypeCode" type="code"/>
+      <xs:element name="uncertainty" type="decimalOrEmpty"/>
+      <xs:element name="otherTechnicalDescription" type="text2000" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FuelTankEntryType">
+    <xs:sequence>
+      <xs:element name="identification" type="text200"/>
+      <xs:element name="otherTechnicalDescription" type="text2000" minOccurs="0"/>
+      <xs:element name="fuelTypeCode" type="code" maxOccurs="unbounded"/>
+      <xs:element name="monitoringMethodCode" type="code" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="measuringEquipmentName" type="text200" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="uncertaintyTypeCode" type="code"/>
+      <xs:element name="uncertainty" type="decimalOrEmpty"/>
+      <xs:element name="densityMethodCode" type="code" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FuelTypeEntryType">
+    <xs:sequence>
+      <xs:element name="fuelOriginCode" type="code"/>
+      <xs:element name="fuelTypeCode" type="code"/>
+      <xs:element name="otherFuelType" type="text200" minOccurs="0"/>
+      <xs:element name="referenceCode" type="code"/>
+      <xs:element name="emissionFactor" type="decimalOrEmpty" minOccurs="0"/>
+      <xs:element name="methodology" type="text2000" minOccurs="0"/>
+      <xs:element name="densityMethodCode" type="code" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- child elements depend on the procedure code (see sheet "Procedure rows") -->
+  <xs:complexType name="ProcedureEntryType">
+    <xs:sequence>
+      <xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="code" type="code" use="required"/>
+  </xs:complexType>
+</xs:schema>

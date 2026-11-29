@@ -8,8 +8,8 @@ namespace MrvTr.Api.Controllers;
 
 /// <summary>
 /// THETIS C16 "Upload MP through XML" (My Fleet › Upload data in bulk › Monitoring Plan):
-/// Validate file → özet + log (hata varsa Submit file kapalı) → Submit file → planlar dosyadakiyle TAMAMEN değişir
-/// (plan yoksa taslak açılır). Doğrulayıcıya gönderim otomatik değildir.
+/// Validate file → "Data upload validation" (sayaçlar + log; hata varsa Submit file kapalı) → Submit file →
+/// "Data upload results". Planlar dosyadakiyle TAMAMEN değişir (plan yoksa taslak açılır). Doğrulayıcıya gönderim otomatik değil.
 /// </summary>
 public partial class MonitoringPlansController
 {
@@ -29,38 +29,44 @@ public partial class MonitoringPlansController
 
         var (plans, log) = MpXmlParser.Parse(req.Content);
 
-        // Sistem kontrolleri: gemi filoda mı, aynı gemi iki kez mi, mevcut plan üzerine yazılabilir mi
+        // My Fleet kontrolleri: gemi filoda mı, MP açılabilir mi, mevcut plan güncellenebilir mi
         var targets = new Dictionary<int, (Ship Ship, MonitoringPlan? Plan)>();
         var seen = new HashSet<string>();
+        int found = 0, notFound = 0;
         foreach (var p in plans.Where(p => p.Imo.Length == 7))
         {
-            void Err(string m) => log.Add(new("ERROR", p.Index, p.Imo, p.Line, m));
-            if (!seen.Add(p.Imo)) { Err($"Ship IMO {p.Imo} appears more than once in the file."); continue; }
+            void Err(string m) { p.HasErrors = true; log.Add(new("ERROR", p.Imo, p.Line, $"{p.Imo}: {m}")); }
+            if (!seen.Add(p.Imo)) { Err("Ship is included more than once in the file"); continue; }
             var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship).AsNoTracking()
                 .FirstOrDefaultAsync(rp => rp.Ship.Imo == p.Imo && rp.CompanyId == org.Id
                     && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-            if (period is null) { Err($"Ship IMO {p.Imo} is not in your fleet."); continue; }
+            if (period is null) { notFound++; Err("Ship not found in My Fleet list"); continue; }
+            found++;
             var ship = period.Ship;
             if (string.IsNullOrWhiteSpace(ship.Name) || string.IsNullOrWhiteSpace(ship.ShipType) || string.IsNullOrWhiteSpace(ship.Flag))
-            { Err($"Ship IMO {p.Imo} is not eligible for creating a Monitoring Plan (missing mandatory ship particulars)."); continue; }
+            { Err("Ship is not eligible for creating a Monitoring Plan (missing mandatory ship particulars)"); continue; }
             var current = await db.MonitoringPlans.AsNoTracking()
                 .Where(x => x.ShipId == ship.Id && x.Regime == req.Regime
                     && x.Status != MonitoringPlanStatus.GuncelligiYitirdi && x.Status != MonitoringPlanStatus.Silindi)
                 .OrderByDescending(x => x.Version).FirstOrDefaultAsync();
             if (current is not null && !EquipmentIsEditable(current.Status))
-            { Err($"The Monitoring Plan of ship IMO {p.Imo} cannot be overwritten (status {current.Status}); only Draft or Under Revision plans can be overwritten."); continue; }
-            if (!string.Equals(p.ShipName, ship.Name, StringComparison.OrdinalIgnoreCase) && p.ShipName.Length > 0)
-                log.Add(new("WARNING", p.Index, p.Imo, p.Line, $"Ship name '{p.ShipName}' in the file is not the same as in the system ('{ship.Name}')."));
+            { Err($"Monitoring Plan with status {StatusEn(current.Status)} cannot be updated"); continue; }
             targets[p.Index] = (ship, current);
         }
+        foreach (var p in plans.Where(p => p.Imo.Length != 7)) p.HasErrors = true;
 
+        var ok = plans.Where(p => !p.HasErrors && targets.ContainsKey(p.Index)).ToList();
+        var newReady = ok.Count(p => targets[p.Index].Plan is null);
+        var existingReady = ok.Count - newReady;
+        var discarded = plans.Count - ok.Count;
         var errors = log.Count(l => l.Level == "ERROR");
         var warnings = log.Count(l => l.Level == "WARNING");
-        var uploaded = new List<object>();
-        if (req.Submit && errors == 0 && plans.Count > 0)
+
+        var submitted = false;
+        if (req.Submit && errors == 0 && ok.Count > 0)
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
-            foreach (var p in plans)
+            foreach (var p in ok)
             {
                 var (ship, current) = targets[p.Index];
                 MonitoringPlan target;
@@ -82,20 +88,32 @@ public partial class MonitoringPlansController
                 }
                 // planın TÜM içeriği dosyadakiyle değişir (önceki içerik belge sürümlerinde kalır)
                 target.SectionsJson = p.Sections.ToJsonString();
+                if (p.CreationDate is DateOnly created) target.CreationDate = created;
                 target.UpdatedAt = DateTime.UtcNow;
                 foreach (var eq in p.Equipment) { eq.MonitoringPlanId = target.Id; db.MeasurementEquipment.Add(eq); }
                 foreach (var src in p.Sources) { src.MonitoringPlanId = target.Id; db.EmissionSources.Add(src); }
-                uploaded.Add(new { imo = ship.Imo, name = ship.Name, planId = target.Id });
             }
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
-            log.Add(new("INFO", null, null, null, $"{uploaded.Count} Monitoring Plan(s) uploaded successfully."));
+            submitted = true;
         }
 
         return Ok(new
         {
-            fileName, plans = plans.Count, errors, warnings, submitted = uploaded.Count > 0, uploaded,
-            log = log.OrderBy(l => l.Plan ?? 0).ThenBy(l => l.Line ?? 0),
+            fileName, plans = plans.Count, shipsFound = found, shipsNotFound = notFound, errors, warnings,
+            newReady, discarded, existingReady, submitted,
+            uploaded = ok.Where(_ => submitted).Select(p => new { imo = p.Imo, name = targets[p.Index].Ship.Name }),
+            log = log.OrderBy(l => l.Level == "ERROR" ? 0 : 1).ThenBy(l => l.Line ?? 0)
+                .Select(l => new { l.Level, l.Imo, l.Line, l.Message }),
         });
     }
+
+    private static string StatusEn(MonitoringPlanStatus s) => s switch
+    {
+        MonitoringPlanStatus.Dogrulayicida => "Submitted to Verifier",
+        MonitoringPlanStatus.Degerlendirildi => "Assessed",
+        MonitoringPlanStatus.Eskidi => "Outdated",
+        MonitoringPlanStatus.IdareyeSunuldu => "Submitted to Administering Authority",
+        _ => s.ToString(),
+    };
 }

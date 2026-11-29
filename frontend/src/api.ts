@@ -582,9 +582,10 @@ export const api = {
   },
   // THETIS C16: MP XML yükleme — submit=false yalnız doğrular, true ise planları dosyadakiyle değiştirir
   async uploadMpXml(body: { fileName: string, content: string, regime: Regime, submit: boolean }): Promise<{
-    fileName: string, plans: number, errors: number, warnings: number, submitted: boolean,
-    uploaded: { imo: string, name: string, planId: string }[],
-    log: { level: string, plan: number | null, imo: string | null, line: number | null, message: string }[] }> {
+    fileName: string, plans: number, shipsFound: number, shipsNotFound: number, errors: number, warnings: number,
+    newReady: number, discarded: number, existingReady: number, submitted: boolean,
+    uploaded: { imo: string, name: string }[],
+    log: { level: string, imo: string | null, line: number | null, message: string }[] }> {
     return ok(await fetch('/api/monitoring-plans/xml', jsonPost(body)))
   },
   // THETIS Clone: seçilen bölümleri seçilen gemilerin planına yazar (versionId → o sürümün içeriği)

@@ -218,12 +218,9 @@ const REPORT = [
 
 // Public FAQ (text taken from the real site). pub() = a toast-only link to an external resource.
 const pub = (text, dest) => `<a data-info="${esc(dest)}">${esc(text)}</a>`;
+// Support › XML dosyası hazırlama malzemesi (XSD, örnekler, kod listeleri) — tools/build_bulk_upload_material.py
+const BULK_MATERIAL = '<a href="/downloads/Bulk_Upload_Material.zip" download="Bulk_Upload_Material.zip">here</a>';
 const FAQ = [
-  { q: 'How can I upload Monitoring Plans through an XML file?',
-    a: `<p>Use the button <b>Upload data in bulk</b> underneath the main list in the My Fleet page, select <b>MRV Monitoring Plans</b>, browse for the XML file and click <b>Validate file</b>. The validation is technical only (mandatory fields and formats); the content is not assessed. When the validation summary shows no errors, click <b>Submit file</b>.</p>
-       <p>An XML file can hold up to 25 Monitoring Plans for 25 different ships. Submitting a file overwrites the content of the Monitoring Plans of those ships; plans are not submitted to the verifier automatically.</p>
-       <p>Structure, codes and a sample file: <a href="/downloads/mrv-mp-xml-codes.txt" download>MRV MP XML — structure and codes</a> · <a href="/downloads/mrv-mp-xml-sample.xml" download>MRV MP XML — sample file</a></p>
-       <p>Please note that the help desk does not support users on the creation of this file.</p>` },
   { q: 'What to do in case I need support?',
     a: `<p>The first step is to understand what type of support you need. Legal/interpretative related issues shall be addressed to the European Commission (DG-CLIMA or DG-MOVE), while those related to THETIS-MRV system will be addressed by EMSA.</p>` },
   { q: 'Where can I get information on the Legal Regulations?',
@@ -232,7 +229,9 @@ const FAQ = [
   { q: 'Where can I get information on THETIS-MRV system?',
     a: `<p>Training material, including videos demonstrating the use of the system, are available on the following link:<br>${pub('http://emsa.europa.eu/thetis-mrv/thetis-mrv-videos/', 'http://emsa.europa.eu/thetis-mrv/thetis-mrv-videos/')}</p>
        <p>Webinar recordings on ETS and Fuel EU topics are available on the following link:<br>${pub('https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials.html', 'https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials.html')}</p>
-       <p><span class="badge-new">NEW</span>FAQ for using THETIS-MRV is available on the following link:<br>${pub('https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html', 'https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html')}</p>` },
+       <p><span class="badge-new">NEW</span>FAQ for using THETIS-MRV is available on the following link:<br>${pub('https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html', 'https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html')}</p>
+       <p>Supporting material for building XML files to be uploaded in the system can be found ${BULK_MATERIAL}.<br>
+       Please note that the system is not supporting web services. The XML files should be generated outside the system and uploaded through the system interface.</p>` },
   { q: 'To whom can I address questions on the EU MRV Regulation, EU ETS Directive, or Fuel EU Regulation?',
     a: `<p>Questions related to the EU MRV, EU ETS, or Fuel EU Maritime regulatory framework shall be addressed to:<br>${pub('fitfor55@emsa.europa.eu', 'fitfor55@emsa.europa.eu')}</p>` },
   { q: 'To whom can I address questions on THETIS-MRV system?',
@@ -240,7 +239,7 @@ const FAQ = [
   { q: 'Where can I get information about the XML interface?',
     a: `<p>The files below were updated on <b>14/09/2026</b> for v12.0.2 and contain the updated schemas for the bulk download and uploads.</p>
        <p>The content of the XML files and the controls processed during the upload are described ${pub('here', 'XML interface documentation')}.</p>
-       <p>The XML Schemas and XML examples related to uploads can be find ${pub('here', 'XML upload schemas and examples')}.</p>
+       <p>The XML Schemas and XML examples related to uploads can be find ${BULK_MATERIAL}.</p>
        <p>The XML Schema related to downloads can be find ${pub('here', 'XML download schema')}.</p>
        <p>Please note that the system is not supporting web services. The XML files should be generated outside the system and uploaded through the system interface.</p>` },
 ];
@@ -373,7 +372,7 @@ function openBulkUpload() {
     if (!type) return toast('Please select a data type.');
     if (!chosen) return toast('Please select a file to upload.');
     const regime = { 'MRV Monitoring Plans': 'Mrv', 'FEU Monitoring Plans': 'FuelEu' }[type];
-    if (regime && CURRENT_ME) return mpXmlValidate(chosen, regime, $('#bulkValidate'));
+    if (regime && CURRENT_ME) return mpXmlValidate(chosen, regime, $('#bulkValidate'), m);
     toast(`Validating "${chosen.name}" as ${type}…`);
     setTimeout(() => { m.close(); toast(`File validated: ${chosen.name} (${type}) — no errors found.`); }, 700);
   };
@@ -3892,59 +3891,61 @@ function mpSubTabsHtml(tab, mp) {
       const html = procBlock(title, mpBlockValues(mp, key), key, rows);
       return cls ? html.replace('<table class="kv">', `<table class="kv ${cls}">`) : html; }).join('');
 }
-// THETIS C16 "Upload MP through XML": Validate file → özet (hata varsa Submit file kapalı) → log → Submit file → özet
-const mpXmlLogText = r => (r.log || []).length ? r.log.map(l => `[${l.level}]${l.line ? ` Line ${l.line}` : ''}${l.plan ? ` · Monitoring plan ${l.plan}${l.imo ? ` (IMO ${l.imo})` : ''}` : ''}: ${l.message}`).join('\n')
-  : 'No errors or warnings.';
+// THETIS C16 "Upload MP through XML": Validate file (Validating…) → "Data upload validation" (hata varsa Submit file kapalı)
+//   → Open log file → Submit file → "Data upload results"
 function openMpXmlLog(r) {
-  const w = modal(`Log file — ${r.fileName}`, `<pre class="mpx-log">${esc(mpXmlLogText(r))}</pre>`,
-    '<button type="button" class="btn" id="mpxLogDl">Download</button><button type="button" class="btn" id="mpxLogClose">Close</button>',
-    { stacked: true, className: 'mp-xml-dialog' });
+  const errs = (r.log || []).filter(l => l.level === 'ERROR'), warns = (r.log || []).filter(l => l.level === 'WARNING');
+  const block = (title, list) => list.length ? `<p class="mpx-h">${title}</p>${list.map(l => `<p class="mpx-line">${esc(l.message)}</p>`).join('')}` : '';
+  const w = modal('Log file', errs.length || warns.length ? block('Errors', errs) + block('Warnings', warns) : '<p class="mpx-h">No Errors or Warnings</p>',
+    '<button type="button" class="btn" id="mpxLogClose">Close</button>', { stacked: true, className: 'mp-xml-log' });
   $('#mpxLogClose', w.el).onclick = w.close;
-  $('#mpxLogDl', w.el).onclick = () => download(`${r.fileName.replace(/\.xml$/i, '')}-log.txt`, new Blob([mpXmlLogText(r)], { type: 'text/plain' }));
 }
 async function mpXmlRead(file) {
   if (!/\.xml$/i.test(file.name)) throw new Error('Please select an XML file (.xml).');
   if (file.size > 5_000_000) throw new Error('The file is too large (maximum 5 MB).');
   try { return await file.text(); } catch (e) { throw new Error('The file could not be read. Please select it again.'); }
 }
-async function mpXmlValidate(file, regime, btn) {
+const mpxBusy = (dialogEl, text) => {
+  const m = $('.modal', dialogEl); m.style.position = 'relative';
+  m.insertAdjacentHTML('beforeend', `<div class="mpc-loading" role="status"><div><span class="mpc-spin"></span>${esc(text)}</div></div>`);
+  return () => $('.mpc-loading', m)?.remove();
+};
+const mpxCounts = (r, done) => `<div class="mpx-sum">
+    <p>${r.shipsFound} Ships found in My Fleet list</p><p>${r.shipsNotFound} Ships not found in My Fleet list</p>
+    <p class="gap">${r.warnings} Warnings were found</p><p>${r.errors} Errors were found</p>
+    <p class="gap">${r.newReady} New MP ${done ? 'added' : 'ready to be added'}</p><p>${r.discarded} New MP ${done ? 'discarded' : 'will be discarded'}</p>
+    <p>${r.existingReady} Existing MP ${done ? 'updated' : 'ready to be updated'}</p>
+    <p class="gap">Please check Log file for more details</p></div>`;
+async function mpXmlValidate(file, regime, btn, uploadDialog) {
   let r;
+  const done = mpxBusy(uploadDialog.el, 'Validating...');
   btn.disabled = true;
   try { r = await api.uploadMpXml({ fileName: file.name, content: await mpXmlRead(file), regime, submit: false }); }
   catch (e) { toast((e && e.message) || 'The file could not be validated.'); return; }
-  finally { btn.disabled = false; }
-  const row = (k, v, cls = '') => `<span class="k">${k}</span><span class="v${cls}">${v}</span>`;
-  const w = modal('Validation summary', `<div class="mpx-sum">
-      ${row('File', esc(r.fileName))}${row('Monitoring plans in file', r.plans)}
-      ${row('Errors', r.errors, r.errors ? ' bad' : '')}${row('Warnings', r.warnings, r.warnings ? ' warn' : '')}</div>
-      <p class="mpx-note">${r.errors ? 'The file contains errors and cannot be submitted. Open the log file, correct the file and validate it again.'
-        : 'The file is valid. Submitting the file will overwrite the content of the Monitoring Plans of the ships in the file.'}</p>
-      <p class="er-create-error" id="mpxErr" role="alert" hidden></p>`,
-    `<span><button type="button" class="btn" id="mpxSubmit"${r.errors || !r.plans ? ' disabled' : ''}>Submit file</button><button type="button" class="btn" id="mpxLog">Open log file</button></span>
+  finally { btn.disabled = false; done(); }
+  const w = modal('Data upload validation', mpxCounts(r, false) + '<p class="er-create-error" id="mpxErr" role="alert" hidden></p>',
+    `<span><button type="button" class="btn" id="mpxSubmit"${r.errors || !(r.newReady + r.existingReady) ? ' disabled' : ''}>Submit file</button><button type="button" class="btn" id="mpxLog">Open log file</button></span>
      <button type="button" class="btn" id="mpxClose">Close</button>`,
     { stacked: true, className: 'mp-xml-dialog' });
   $('#mpxClose', w.el).onclick = w.close;
   $('#mpxLog', w.el).onclick = () => openMpXmlLog(r);
   $('#mpxSubmit', w.el).onclick = async () => {
     const b = $('#mpxSubmit', w.el), err = $('#mpxErr', w.el); b.disabled = true; err.hidden = true;
-    let done;
-    try { done = await api.uploadMpXml({ fileName: file.name, content: await mpXmlRead(file), regime, submit: true }); }
-    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'The file could not be submitted.'; err.hidden = false; return; }
-    w.close();
-    if (!done.submitted) { toast('The file could not be submitted. Please validate it again.'); return openMpXmlLog(done); }
-    const up = modal('Upload summary', `<div class="mpx-sum">${row('File', esc(done.fileName))}
-        ${row('Monitoring plans uploaded', done.uploaded.length)}${row('Warnings', done.warnings, done.warnings ? ' warn' : '')}</div>
-        <p class="mpx-note">${done.uploaded.length} Monitoring Plan(s) uploaded successfully: ${done.uploaded.map(x => esc(`${x.name} (${x.imo})`)).join(', ')}.
-        Plans are not submitted to the verifier automatically.</p>`,
+    const stop = mpxBusy(w.el, 'Uploading...');
+    let res;
+    try { res = await api.uploadMpXml({ fileName: file.name, content: await mpXmlRead(file), regime, submit: true }); }
+    catch (e) { stop(); b.disabled = false; err.textContent = (e && e.message) || 'The file could not be submitted.'; err.hidden = false; return; }
+    stop(); w.close();
+    const up = modal('Data upload results', mpxCounts(res.submitted ? res : { ...res, newReady: 0, existingReady: 0, discarded: res.plans }, true),
       '<button type="button" class="btn" id="mpxLog2">Open log file</button><button type="button" class="btn" id="mpxClose2">Close</button>',
       { stacked: true, className: 'mp-xml-dialog' });
-    $('#mpxLog2', up.el).onclick = () => openMpXmlLog(done);
+    $('#mpxLog2', up.el).onclick = () => openMpXmlLog(res);
     $('#mpxClose2', up.el).onclick = up.close;
     await loadRealShips(CURRENT_ME);
-    if (location.hash.startsWith('#private/myfleet')) route();   // My Fleet MP Status güncellensin
+    if (location.hash.startsWith('#private/myfleet') && !location.hash.includes('/ship/')) route();   // My Fleet MP Status güncellensin
   };
 }
-// MP mesaj panosu: içerik tutarlılığı (THETIS: armatör farkı uyarısı, yakıt türü tutarsızlığı hatası)
+// MP mesaj panosu (THETIS): yakıt türleri tutarsızsa Error, gemi bilgileri Ship sayfasından farklıysa Warning
 const mpKnownFuelCodes = () => MP_SOURCE_FUELS.map(f => (f.match(/\(([A-Z_]+)\)$/) || [])[1]).filter(Boolean);
 const mpFuelCodes = text => String(text || '').split(/,\s*|\n/).map(v => {
   const m = v.match(/\(([A-Z_]+)\)\s*$/);
@@ -3954,15 +3955,15 @@ const mpFuelCodes = text => String(text || '').split(/,\s*|\n/).map(v => {
 }).filter(Boolean);
 function mpContentMessages(mp, sources, ship) {
   const out = [];
-  const sysOwner = String(shipParticulars(ship).owner?.name || '').trim(), mpOwner = String(mp.owner?.name || '').trim();
-  if (sysOwner && mpOwner && sysOwner.toLowerCase() !== mpOwner.toLowerCase())
-    out.push(['warn', `The shipowner in the Monitoring Plan (${mpOwner}) is not the same as the shipowner in the system (${sysOwner}).`]);
   const used = new Set([...(sources || []).flatMap(x => mpFuelCodes(x.fuelTypes)), ...(mp.tanks || []).flatMap(t => mpFuelCodes(t.fuelTypes))]);
   const declared = new Set((mp.fuelTypes || []).map(f => (String(f.type).match(/\(([A-Z_]+)\)$/) || [])[1]).filter(Boolean));
-  const missing = [...used].filter(c => !declared.has(c)), unused = [...declared].filter(c => !used.has(c));
-  if ((used.size || declared.size) && (missing.length || unused.length))
-    out.push(['err', `Discrepancy between the fuel types reported in the emission sources and the fuel types set in tab Fuel types and EF${
-      missing.length ? ` (not set: ${missing.join(', ')})` : ''}${unused.length ? ` (not used: ${unused.join(', ')})` : ''}.`]);
+  if ((used.size || declared.size) && ([...used].some(c => !declared.has(c)) || [...declared].some(c => !used.has(c))))
+    out.push(['err', 'Fuel type(s) identified in the Emission Sources table and in the Fuel types and EF table are not in line.']);
+  const sys = shipParticulars(ship), norm = v => String(v ?? '').trim().toLowerCase();
+  const diff = [['Name', mp.ship?.name, ship.name], ['Ship type', mp.ship?.type, ship.type], ['Flag', mp.ship?.flag, ship.flag],
+    ['Gross tonnage', mp.ship?.gt, sys.ship.gt], ['Shipowner', mp.owner?.name, sys.owner.name]]
+    .filter(([, a, b]) => norm(a) && norm(b) && norm(a) !== norm(b)).map(([k]) => k);
+  if (diff.length) out.push(['warn', `The following ship particulars are different from those recorded in the Ship page: [${diff.join(', ')}]`]);
   return out;
 }
 // MRV MP › Clone (THETIS): 1. Select sections to Clone · 2. Select ships · 3. Confirmation
@@ -4834,8 +4835,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   const infoBand = lastEv && lastEv.to === plan.status && lastEv.actorOrgType !== myType && !infoSeen
     ? `<div class="cfg-band info cfg-band-x mp-info-band"><b>ℹ Info!</b> Ship ${esc(ship.name || plan.shipName)} MP ${esc(MP_STATUS_EN[lastEv.to] || lastEv.to)}<button type="button" class="cfg-band-close" id="mpInfoX" aria-label="Close">×</button></div>` : '';
 
-  const contentBands = mpContentMessages(mp, plan.sources, ship).map(([lvl, text]) =>
-    `<div class="cfg-band ${lvl} mp-info-band"><b>${lvl === 'err' ? '⊘ Error!' : '⚠ Warning!'}</b> ${esc(text)}</div>`).join('');
+  const seenMsg = text => { try { return localStorage.getItem(`mpMsg:${planId}:${text}`) === '1'; } catch (e) { return false; } };
+  const contentBands = mpContentMessages(mp, plan.sources, ship).filter(([lvl, text]) => lvl === 'err' || !seenMsg(text)).map(([lvl, text]) =>
+    `<div class="cfg-band ${lvl} mp-msg-band${lvl === 'warn' ? ' cfg-band-x' : ''}"><b>${lvl === 'err' ? '⊘ Error!' : '⚠ Warning!'}</b> ${esc(text)}${
+      lvl === 'warn' ? `<button type="button" class="cfg-band-close" data-msg-x="${esc(text)}" aria-label="Close">×</button>` : ''}</div>`).join('');
   view.innerHTML = `
   ${infoBand}${contentBands}
   <section class="detail">
@@ -4877,6 +4880,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     $('#mpHistClose', w.el).onclick = w.close;
   };
 
+  view.querySelectorAll('[data-msg-x]').forEach(b => b.onclick = () => {
+    try { localStorage.setItem(`mpMsg:${planId}:${b.dataset.msgX}`, '1'); } catch (e) { /* depolama yok */ }
+    b.parentElement.remove();
+  });
   $('#mpInfoX')?.addEventListener('click', e => {
     try { localStorage.setItem(infoKey, '1'); } catch (err) { /* depolama yok */ }
     e.currentTarget.parentElement.remove();
@@ -6806,7 +6813,20 @@ function renderQuality() {
 
 /* ===================== Router ===================== */
 // Verification = doğrulayıcının GERÇEK rapor iş listesi (prototip sahte listesi yerine)
-const ROLE_RENDER = { config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+function renderSupport() {
+  $('#view').innerHTML = `<section class="support-page"><div class="faq">${FAQ.map((f, i) => `
+      <div class="faq-item${i === state.faqOpen ? ' open' : ''}">
+        <div class="faq-q" data-i="${i}"><span>${esc(f.q)}</span><span class="faq-sign"></span></div>
+        <div class="faq-a">${f.a}</div>
+      </div>`).join('')}</div></section>`;
+  document.querySelectorAll('.support-page .faq-q').forEach(q => q.onclick = () => {
+    const i = +q.dataset.i;
+    state.faqOpen = state.faqOpen === i ? -1 : i;
+    renderSupport();
+  });
+  document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
+}
+const ROLE_RENDER = { support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');

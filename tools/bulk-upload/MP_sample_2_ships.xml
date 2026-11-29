@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<monitoringPlans>
+  <monitoringPlan shipImoNumber="9127459">
+    <particulars>
+      <creationDate>29-11-2026</creationDate>
+    </particulars>
+    <ship>
+      <name>ALLEGRI</name>
+      <shipType>CONTAINER</shipType>
+      <flag>MT</flag>
+      <ownerName>Örnek Denizcilik A.Ş.</ownerName>
+    </ship>
+    <company>
+      <number>1000102</number>
+      <name>Örnek Denizcilik A.Ş.</name>
+    </company>
+    <measuringEquipment>
+      <measuringEquipmentEntry>
+        <name>Flow meter ME</name>
+        <appliedToCode>FUEL_LINE</appliedToCode>
+        <technicalDescription>Coriolis mass flow meter</technicalDescription>
+      </measuringEquipmentEntry>
+    </measuringEquipment>
+    <emissionSources>
+      <emissionSourceEntry>
+        <emissionSourceTypeCode>MAIN_ENGINE</emissionSourceTypeCode>
+        <name>Main engine</name>
+        <fuelTypeCode>HFO</fuelTypeCode>
+        <monitoringMethodCode>METHOD_C</monitoringMethodCode>
+        <measuringEquipmentName>Flow meter ME</measuringEquipmentName>
+        <uncertaintyTypeCode>SHIP_SPECIFIC</uncertaintyTypeCode>
+        <uncertainty>2.5</uncertainty>
+      </emissionSourceEntry>
+    </emissionSources>
+    <fuelTypes>
+      <fuelTypeEntry>
+        <fuelOriginCode>FOSSIL</fuelOriginCode>
+        <fuelTypeCode>HFO</fuelTypeCode>
+        <referenceCode>DEFAULT</referenceCode>
+      </fuelTypeEntry>
+    </fuelTypes>
+  </monitoringPlan>
+  <monitoringPlan shipImoNumber="9126742">
+    <particulars>
+      <creationDate>29-11-2026</creationDate>
+    </particulars>
+    <ship>
+      <name>ROZA A</name>
+      <shipType>CONTAINER</shipType>
+      <flag>TR</flag>
+      <ownerName>Örnek Denizcilik A.Ş.</ownerName>
+    </ship>
+    <company>
+      <number>1000102</number>
+      <name>Örnek Denizcilik A.Ş.</name>
+    </company>
+    <fuelTypes>
+      <fuelTypeEntry>
+        <fuelOriginCode>FOSSIL</fuelOriginCode>
+        <fuelTypeCode>LNG</fuelTypeCode>
+        <referenceCode>USER</referenceCode>
+        <emissionFactor>2.750</emissionFactor>
+        <methodology>Laboratory analysis of the fuel</methodology>
+        <densityMethodCode>LABORATORY_TEST</densityMethodCode>
+      </fuelTypeEntry>
+    </fuelTypes>
+  </monitoringPlan>
+</monitoringPlans>
