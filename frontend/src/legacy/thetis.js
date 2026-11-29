@@ -3079,7 +3079,7 @@ async function confirmEmissionReportPeriod(form, imo, period) {
     <p>Do you confirm creating the Emission Report before the end of the year?</p>`);
   if (partial) steps.push(`<p>Document of Compliance is not foreseen for partial emission reports.</p>
     <p>The Document of Compliance is issued only on the basis of the full emission report. Do you confirm creating the partial Emission Report?</p>`);
-  steps.push(`<p>Once selected, Reporting period cannot be changed.</p>
+  if (!partial) steps.push(`<p>Once selected, Reporting period cannot be changed.</p>
     <p>Please confirm that this Emission Report refers to the Reporting period ${period}.</p>`);
   let step = 0;
   const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
@@ -6276,6 +6276,10 @@ async function renderEmissionReportDetail(id, tab) {
           category: f.category, ch4: em.ch4, co2: em.co2, n2o: em.n2o, co2e: em.co2e };
       }));
   } catch (e) { /* yalnız şirket shipVoyages görebilir; diğer roller için boş kalır */ }
+  // THETIS (şirket değişimi): tam rapor dönemin TÜM yıllık kayıtlarını toplar — MRV iki şirketi, ETS yalnız raporu veren şirketi kapsar
+  let erAnnual = [];
+  try { erAnnual = ((await api.shipAnnualEmissions(report.imo)).items || []).filter(a => +a.period === +report.period); }
+  catch (e) { /* yalnız şirket görebilir */ }
   if (!detail.isConnected) return;
 
   const ship = SHIPS.find(item => (item._imo || item.imo) === report.imo);
@@ -6339,6 +6343,10 @@ async function renderEmissionReportDetail(id, tab) {
               <tbody><tr><td colspan="4" class="none">No records found!</td></tr></tbody></table></div>`;
         } else if (sub === 'totals') {
           const reg = erTotalsRegime === 'ets' ? 'ets' : 'mrv';
+          const annualRows = erAnnual.flatMap(a => (a.rows || []).map(x => ({ category: x.category, amount: +x.amount || 0, own: !a.readOnly,
+            mrv: { ch4: +x.mrvGas?.ch4 || 0, co2: +x.mrvGas?.co2 || 0, n2o: +x.mrvGas?.n2o || 0, co2e: +x.mrv || 0 },
+            ets: { ch4: +x.etsGas?.ch4 || 0, co2: +x.etsGas?.co2 || 0, n2o: +x.etsGas?.n2o || 0, co2e: +x.ets || 0 } })));
+          const fromAnnual = annualRows.length > 0;
           const yr = +report.period;
           const phase = yr <= 2024 ? 0.40 : yr === 2025 ? 0.70 : 1;
           const nonCo2 = yr >= 2026 ? 1 : 0;
@@ -6347,13 +6355,21 @@ async function renderEmissionReportDetail(id, tab) {
             const f = (CAT_FACTOR[r.category] ?? 1) * phase;
             return { ch4: r.ch4 * f * nonCo2, co2: r.co2 * f, n2o: r.n2o * f * nonCo2, co2e: (r.co2 + nonCo2 * (r.ch4 * GWP.ch4 + r.n2o * GWP.n2o)) * f };
           };
-          const sum = rows => rows.reduce((a, r) => { const v = gas(r); a.ch4 += v.ch4; a.co2 += v.co2; a.n2o += v.n2o; a.co2e += v.co2e; return a; }, { ch4: 0, co2: 0, n2o: 0, co2e: 0 });
-          const by = cat => sum(erFuelRows.filter(r => r.category === cat));
+          const base = fromAnnual ? annualRows.filter(r => reg === 'mrv' || r.own) : erFuelRows;
+          const val = fromAnnual ? r => r[reg] : gas;
+          const sum = rows => rows.reduce((a, r) => { const v = val(r); a.ch4 += v.ch4; a.co2 += v.co2; a.n2o += v.n2o; a.co2e += v.co2e; return a; }, { ch4: 0, co2: 0, n2o: 0, co2e: 0 });
+          const by = cat => sum(base.filter(r => r.category === cat));
           const line = (label, t) => `<tr><td class="k">${label}</td><td>${num(t.ch4)}</td><td>${num(t.co2)}</td><td>${num(t.n2o)}</td><td>${num(t.co2e)}</td></tr>`;
           const port = by('Within port');
-          const fuelT = erFuelRows.reduce((s, r) => s + (+r.amount || 0), 0);
+          const fuelT = base.reduce((s, r) => s + (+r.amount || 0), 0);
           const mrvTotal = erFuelRows.reduce((s, r) => s + (+r.co2e || 0), 0) || +report.total || 0;
           const whole = v => v == null || v === '' ? '' : String(Math.round(+v));
+          const dm = d => d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}` : '';
+          const annualTable = fromAnnual ? erAnnual.slice().sort((a, b) => String(a.fromDate).localeCompare(String(b.fromDate))).map(a => `<tr>
+              <td>${esc(a.period)}<br>(${dm(a.fromDate)} - ${dm(a.toDate)})</td><td>${a.automaticFill === false ? 'Manual' : 'Automatic'}</td>
+              <td>${whole(a.distanceNm)}</td><td>${whole(a.seaHours)}</td><td>${num((a.rows || []).reduce((s, x) => s + (+x.mrv || 0), 0))}</td>
+              <td>${esc(a.emissionReportStatus ? erDetailStatus(a.emissionReportStatus) : '')}</td><td>${esc(a.company || '')}</td></tr>`).join('')
+            : `<tr><td>${esc(report.period)}<br>(01/01 - 31/12)</td><td>Automatic</td><td>${whole(report.distanceNm)}</td><td>${whole(report.seaHours)}</td><td>${num(mrvTotal)}</td><td></td><td>${esc(company || '')}</td></tr>`;
           content = `
             <div class="subtabs er-sub er-sub2">${[['mrv', 'MRV'], ['ets', 'ETS']].map(([k, l]) =>
               `<button type="button" data-er-tot="${k}"${k === reg ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
@@ -6363,7 +6379,7 @@ async function renderEmissionReportDetail(id, tab) {
             <div class="er-res"><table class="grid compact"><colgroup><col style="width:50%"><col span="4" style="width:12.5%"></colgroup>
               <thead><tr><th class="nosort k">Emissions</th><th class="nosort">CH<sub>4</sub><br>[m tonnes]</th><th class="nosort">CO<sub>2</sub><br>[m tonnes]</th><th class="nosort">N<sub>2</sub>O<br>[m tonnes]</th><th class="nosort">CO<sub>2eq</sub><br>[m tonnes]</th></tr></thead>
               <tbody>
-                ${line('Total', sum(erFuelRows))}
+                ${line('Total', sum(base))}
                 ${line('From voyages between ports under a MS jurisdiction', by('EU–EU'))}
                 ${line('From voyages which departed from ports under a MS jurisdiction', by('EU→non-EU'))}
                 ${line('From voyages to ports under a MS jurisdiction', by('non-EU→EU'))}
@@ -6373,7 +6389,7 @@ async function renderEmissionReportDetail(id, tab) {
             <p class="er-res er-note">The figures above refer to the reporting period ${esc(report.period)} by aggregating the following Annual record(s):</p>
             <div class="er-res"><table class="grid compact">
               <thead><tr><th class="nosort">Reporting<br>period</th><th class="nosort">Data<br>filling</th><th class="nosort">Distance travelled<br>[n miles]</th><th class="nosort">Time at sea<br>[hours]</th><th class="nosort">CO<sub>2eq</sub> emissions<br>[m tonnes]</th><th class="nosort">Emission report<br>status</th><th class="nosort">Company</th></tr></thead>
-              <tbody><tr><td>${esc(report.period)}<br>(01/01 - 31/12)</td><td>Automatic</td><td>${whole(report.distanceNm)}</td><td>${whole(report.seaHours)}</td><td>${num(mrvTotal)}</td><td></td><td>${esc(company || '')}</td></tr></tbody></table></div>`;
+              <tbody>${annualTable}</tbody></table></div>`;
         } else if (sub === 'voluntary') {
           const v = erVolGet(id);
           content = `<div class="er-res er-vol">
