@@ -3837,6 +3837,47 @@ const MP_EXTRA_PROCS = {
 // THETIS MRV MP prosedür satırları (v2: "Description of EU MRV procedures if not already existing outside the MP")
 const MP_PROC_ROWS = PROCEDURE_ROWS.map((l, j) => j === 3 ? 'Description of EU MRV procedures if not already existing outside the MP' : l);
 const mpProcs = (tab, mp) => (MP_EXTRA_PROCS[tab] || []).map(([key, title]) => { mp[key] ||= emptyProc(); return procBlock(title, mp[key], key, MP_PROC_ROWS); }).join('');
+// MRV MP › Navigation / Cargo: THETIS alt sekmeleri ve bloklar (satır etiketleri, varsayılan başlıklar)
+const MP_GAP_ROWS = ['Title of method', 'Formulae used', 'Description of method to treat data gaps',
+  'Name of person or position responsible for this method', 'Data sources', 'Location where records are kept', 'Name of IT system used (where applicable)'];
+const mpActRows = what => ['Title of procedure', 'Reference to existing procedure', 'Version of existing procedure',
+  `Description of EU MRV procedures (including ${what}) if not already existing outside the MP`,
+  'Name of person or position responsible for this procedure', 'Formulae and data sources', 'Location where records are kept', 'Name of IT system used (where applicable)'];
+const MP_CARGO_ROWS = ['Title of procedure', 'Reference to existing procedure', 'Version of existing procedure',
+  'Description of EU MRV procedures (including recording and determining the amount of cargo carried and/or the number of passengers and the use of default values for the mass of cargo units, if applicable) if not already existing outside the MP',
+  'Unit of cargo/passengers', 'Name of person or position responsible for this procedure', 'Formulae and data sources', 'Location where records are kept', 'Name of IT system used (where applicable)'];
+const MP_EXEMPT_ROWS = ["Minimum number of expected voyages per reporting period falling under the scope of the EU MRV Regulation according to the ship's schedule",
+  'Do all voyages either start or end at a port under the jurisdiction of a Member State?',
+  'Conditions of exemption related to Article 9(2) fulfilled'];
+// key → [başlık, satırlar, varsayılan değerler, tablo sınıfı]
+const MP_BLOCKS = {
+  navExempt: ['Conditions of exemption related to Article 9(2)', MP_EXEMPT_ROWS, []],
+  navVoyages: ['Procedures for recording and safeguarding completeness of the list of voyages', mpActRows('recording and safeguarding completeness of the list of voyages'), ['Recording and safeguarding completeness of the list of voyages']],
+  navDistance: ['Procedures for recording and determining the distance per voyage', mpActRows('recording and determining the distance per voyage'), ['Recording and determining the distance per voyage']],
+  navTime: ['Procedures for recording and determining the time spent at sea', mpActRows('recording and determining the time spent at sea'), ['Recording and determining the time spent at sea']],
+  navGapDist: ['Methods to be used to treat data gaps regarding distance travelled', MP_GAP_ROWS, ['Method to treat data gaps regarding distance travelled'], 'mp-kv-gap'],
+  navGapTime: ['Methods to be used to treat data gaps regarding time spent at sea', MP_GAP_ROWS, ['Method to treat data gaps regarding time spent at sea'], 'mp-kv-gap'],
+  cargoAmount: ['Amount of cargo carried &amp; Number of passengers', MP_CARGO_ROWS, ['Recording and determining the amount of cargo carried and/ or the number of passengers', '', '', '', 'dwt carried, m tonnes'], 'mp-kv-cargo'],
+  cargoGap: ['Methods to be used to treat data gaps regarding cargo carried', MP_GAP_ROWS, ['Method to treat data gaps regarding cargo carried'], 'mp-kv-gap'],
+};
+const MP_SUBTABS = {
+  navigation: [['exemptions', 'Exemptions', ['navExempt']], ['voyages', 'Voyages', ['navVoyages']], ['distance', 'Distance', ['navDistance']],
+    ['time', 'Time at sea', ['navTime']], ['gaps', 'Data Gaps', ['navGapDist', 'navGapTime']]],
+  cargo: [['cargo', 'Cargo', ['cargoAmount']], ['gaps', 'Data Gaps', ['cargoGap']]],
+};
+const mpBlockValues = (mp, key) => {
+  const [, rows, def] = MP_BLOCKS[key];
+  if (!Array.isArray(mp[key])) mp[key] = rows.map((_, j) => def[j] || '');
+  return mp[key];
+};
+function mpSubTabsHtml(tab, mp) {
+  const subs = MP_SUBTABS[tab];
+  const cur = subs.find(([k]) => k === state.mpSub) || subs[0];
+  return `<div class="subtabs mp-subnav">${subs.map(([k, l]) => `<button data-sub="${k}"${k === cur[0] ? ' class="active"' : ''}>${l}</button>`).join('')}</div>`
+    + cur[2].map(key => { const [title, rows, , cls] = MP_BLOCKS[key];
+      const html = procBlock(title, mpBlockValues(mp, key), key, rows);
+      return cls ? html.replace('<table class="kv">', `<table class="kv ${cls}">`) : html; }).join('');
+}
 // THETIS prosedür "Edit" penceresi: alt alta etiket + kutu; Save / Reset / Clear … Cancel
 function openMpProcDialog(labels, values, save) {
   const body = `<form class="mp-proc-form" id="mpProcForm">${labels.map((l, j) =>
@@ -4512,7 +4553,9 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         return `<table class="grid cfg-grid"><thead><tr><th>Number</th><th>Type of energy source</th><th>Identification</th><th>Monitoring method</th><th>Measuring equipment description</th></tr></thead>
           <tbody><tr><td colspan="5">No records found!</td></tr></tbody></table>
           <div class="formbtns"><button class="btn" id="mpAddSubstitute">Add substitute source of energy</button></div>` + mpProcs(tab, mp);
-      case 'navigation': case 'cargo': case 'control-activities': case 'further-info':
+      case 'navigation': case 'cargo':
+        return mpSubTabsHtml(tab, mp);
+      case 'control-activities': case 'further-info':
         return mpProcs(tab, mp);
       case 'docs':
         return `<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
@@ -4787,7 +4830,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   });
   view.querySelectorAll('[data-gproc-edit]').forEach(b => b.onclick = () => {
     const key = b.dataset.gprocEdit;
-    openMpProcDialog(MP_PROC_ROWS, mp[key] || emptyProc(), async next => { mp[key] = next; await saveSections([key]); });
+    const rows = MP_BLOCKS[key]?.[1] || MP_PROC_ROWS;
+    openMpProcDialog(rows, MP_BLOCKS[key] ? mpBlockValues(mp, key) : mp[key] || emptyProc(), async next => { mp[key] = next; await saveSections([key]); });
   });
   view.querySelectorAll('[data-gproc-save]').forEach(b => b.onclick = () => {
     const key = b.dataset.gprocSave;

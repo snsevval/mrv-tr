@@ -1814,3 +1814,11 @@ textarea { resize: none !important; }
 .mp-thetis .mp-ft-grid col.c-act { width: 92px; }
 .mp-thetis .mp-ft-grid tbody tr, .mp-thetis .mp-ft-grid tbody tr td { background: #fff; }
 .mp-thetis .mp-ft-grid tbody tr:hover td { background: #b9d5e0; }
+
+/* MRV MP › Navigation / Cargo (THETIS): Data Gaps etiket sütunu dar, Cargo geniş */
+.mp-thetis table.kv.mp-kv-gap td.kv-k { width: 30%; }
+.mp-thetis table.kv.mp-kv-cargo td.kv-k { width: 52%; }
+/* MP prosedür blokları: THETIS oranında satır yüksekliği, dar Edit, bloklar arası kısa boşluk */
+.mp-thetis table.kv td { padding: 6px 10px; border-bottom: 1px solid #e6e6e6; }
+.mp-thetis .formbtns .btn.wide { min-width: 0; padding: 4px 14px; }
+.mp-thetis .formbtns + .section-title.small { margin-top: 10px; }
