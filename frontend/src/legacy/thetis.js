@@ -3789,7 +3789,7 @@ const MP_TRIG_EN = {
   YenidenDogrula: 'Revalidated', Sil: 'Deleted', Eskit: 'Outdated (1 year after assessment)',
 };
 const MP_REGIME = {
-  Mrv: { code: 'MRV', title: 'MRV Monitoring Plan', status: 'MRV MP status', company: 'MRV Company', verifier: 'MRV Verifier', planStatus: 'MRV Monitoring plan status' },
+  Mrv: { code: 'MRV', title: 'MRV Monitoring Plan', status: 'MRV MP status', company: 'MRV Company', verifier: 'MRV Verifier', planStatus: 'Monitoring plan status' },
   FuelEu: { code: 'FEU', title: 'Fuel EU Monitoring Plan', status: 'FEU MP status', company: 'FEU Company', verifier: 'FEU Verifier', planStatus: 'Fuel EU Monitoring plan status' },
 };
 // THETIS Fuel EU MP sekmeleri (MRV'den farklı: Fuel consumers, Substitute sources of energy, Assessment)
@@ -4011,7 +4011,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       case 'mp-particulars':
         return `<div class="mp-part-grid">
             ${field('Creation date', fmtDMY(plan.creationDate || plan.createdAt))}${field(R.planStatus, status)}
-            ${field('Version', mpVersionLabel(plan))}
+            ${feu ? field('Version', mpVersionLabel(plan)) : ''}
           </div>
           <div class="formbtns"><button class="btn" id="mpPartEdit"${plan.canEditEquipment ? '' : ' disabled'}>Edit</button></div>`;
       case 'measuring-equipment':
