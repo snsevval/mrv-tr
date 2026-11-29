@@ -566,40 +566,59 @@ const mpStatusOf = (r, code) => {
   return '';
 };
 
+// THETIS v10.2 My Fleet: Verifier "MRV: … / FEU: …", Company "MRV/FEU: …" (rapor satırında yalnız o rejim)
+const fleetFeuVerifier = r => (r._assignments || []).find(a => a.regime === 'FuelEu')?.verifierName || r._feuVerifier || '';
+const fleetHasFeu = r => Boolean(fleetFeuVerifier(r) || (r._mpPlans || {}).FuelEu);
+const fleetVerifierText = r => {
+  const f = fleetFeuVerifier(r);
+  if (r._feu) return f ? `FEU: ${f}` : '';
+  if (r._er) return mrv(r.verifier);
+  return [mrv(r.verifier), f ? `FEU: ${f}` : ''].filter(Boolean).join('\n');
+};
+const fleetCompanyText = r => {
+  const c = r.companyName || '';
+  if (!c) return '';
+  if (r._feu) return `FEU: ${c}`;
+  return !r._er && fleetHasFeu(r) ? `MRV/FEU: ${c}` : `MRV: ${c}`;
+};
+const fleetGt = r => { const g = r.gt ?? (r._imo ? shipParticulars(r).ship.gt : ''); return g === '' || g == null || isNaN(+g) ? null : +g; };
+
 const LIST_PAGES = {
   myfleet: {
     data: fleetRows,
     sort: { col: 'period', dir: -1 },
     selected: -1,
+    // THETIS v10.2 My Fleet filtre düzeni (5 sütun)
     filters: [
       [fText('imo', 'IMO Number', imoMatch), fSelect('type', 'Ship type', () => SHIP_TYPES, eq('type')),
+       fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')),
        fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],
       [fSelect('name', 'Ship Name', () => uniq(SHIPS.map(s => s.name)), eq('name')), fSelect('flag', 'Flag', () => uniq(SHIPS.map(s => s.flag)), eq('flag')),
+       fSelect('verifier', 'Verifier', () => uniq([...SHIPS.map(s => s.verifier), ...SHIPS.map(fleetFeuVerifier)].filter(Boolean)),
+         (r, v) => r.verifier === v || fleetFeuVerifier(r) === v),
        fSelect('inFleet', 'In Fleet', () => ['Both', 'Yes', 'No'], (r, v) => v === 'Both' || r.inFleet === (v === 'Yes'), 'Yes')],
-      [fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')),
-       fSelect('verifier', 'Verifier', () => uniq(SHIPS.map(s => s.verifier)), eq('verifier')),
-       fSelect('mp', 'MRV MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'MRV') === v)],
+      [fSelect('er', 'MRV ER Status', () => ER_STATUSES, (r, v) => String(r.er || '').toLowerCase() === v.toLowerCase()),
+       fSelect('vr', 'MRV VR Status', () => VR_STATUSES, prefixed('vr')),
+       fSelect('mp', 'MRV MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'MRV') === v),
+       fRange('gt', 'Gross Tonnage', (r, v) => { const g = fleetGt(r); return g != null && (v.from === '' || v.from == null || g >= +v.from) && (v.to === '' || v.to == null || g <= +v.to); })],
+      [fSelect('feuRp', 'FEU RP Status', () => ER_STATUSES, (r, v) => Boolean(r._feu) && erDetailStatus(r._feu.status).toLowerCase() === v.toLowerCase()),
+       fSelect('feuVr', 'FEU VR Status', () => VR_STATUSES, (r, v) => r.vr === 'FEU: ' + v),
+       fSelect('feuMp', 'FEU MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'FEU') === v)],
       [{ ...fMulti('period', 'Reporting Period', () => ['None', ...PERIODS], (r, v) => v.includes(String(r.period || 'None'))), none: true },
-       fSelect('er', 'ER Status', () => ER_STATUSES, (r, v) => String(r.er || '').toLowerCase() === v.toLowerCase()),
-       fSelect('feuMp', 'Fuel EU MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'FEU') === v)],
-      [fSelect('vr', 'VR Status', () => VR_STATUSES, prefixed('vr')),
-       fSelect('doc', 'DoC Status', () => DOC_STATUSES, eq('doc')), fSelect('scope', 'Legal scope', () => SCOPES, (r, v) => r.scope.split(', ').includes(v))],
+       fSelect('doc', 'DoC Status', () => DOC_STATUSES, eq('doc')), fSelect('scope', 'Legal scope', () => SCOPES, (r, v) => String(r.scope || '').split(', ').includes(v))],
     ],
     cols: [
       { key: 'imo', label: 'IMO' },
-      { key: 'alert', label: 'Alert', html: r => r.alert ? `<span class="ship-alert" data-tip="${esc(r.alert)}" title="${esc(r.alert)}" aria-label="${esc(r.alert)}">⚠</span>` : '' },
       { key: 'name', label: 'Name', tip: true, wide: true },
       { key: 'flag', label: 'Flag', html: r => flag(r.flag) },
       { key: 'type', label: 'Ship Type', tip: true },
       { key: 'mp', label: 'MP Status', wide: true, html: r => esc(r.mp).split('\n').join('<br>'), value: r => r.mp },
-      { key: 'report', label: 'ER Status', tip: true, wide: true },
+      { key: 'report', label: 'Report Status', tip: true, wide: true },
       { key: 'vr', label: 'VR Status', tip: true },
       { key: 'period', label: 'Reporting Period', html: r => r.period ? r.period + (r.periodNote ? `<br>(${esc(r.periodNote)})` : '') : '',
         value: r => r.period ? r.period + (r.periodNote ? ` (${r.periodNote})` : '') : '' },
-      { key: 'verifier', label: 'Verifier', html: r => esc(r._feu ? (r._feuVerifier ? `FEU: ${r._feuVerifier}` : '') : mrv(r.verifier)),
-        value: r => r._feu ? (r._feuVerifier ? `FEU: ${r._feuVerifier}` : '') : mrv(r.verifier) },
-      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(r._feu ? `FEU: ${r.companyName || ''}` : mrv(r.companyName)),
-        value: r => r._feu ? `FEU: ${r.companyName || ''}` : mrv(r.companyName) },
+      { key: 'verifier', label: 'Verifier', html: r => esc(fleetVerifierText(r)).split('\n').join('<br>'), value: fleetVerifierText },
+      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)), value: fleetCompanyText },
     ],
     actions: openShipActions,
     footer: () => `

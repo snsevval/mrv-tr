@@ -180,11 +180,11 @@
   .g-mycompanies col.c-company { width: 8.08%; }
   .g-mycompanies col.c-country, .g-mycompanies col.c-ships, .g-mycompanies col.c-shipsErs, .g-mycompanies col.c-cer, .g-mycompanies col.c-cvr,
   .g-mycompanies col.c-period, .g-mycompanies col.c-co2, .g-mycompanies col.c-verifier, .g-mycompanies col.c-ms { width: 8.06%; }
-  .g-myfleet col.c-imo, .g-myfleet col.c-alert { width: 6.7%; }
+  .g-myfleet col.c-imo { width: 6.7%; }
   .g-myfleet col.c-name, .g-myfleet col.c-flag, .g-myfleet col.c-type, .g-myfleet col.c-mp, .g-myfleet col.c-report, .g-myfleet col.c-vr { width: 8.3%; }
   .g-myfleet col.c-period { width: 8.9%; }
-  .g-myfleet col.c-verifier { width: 9.1%; }
-  .g-myfleet col.c-companyName { width: 9.9%; }
+  .g-myfleet col.c-verifier { width: 11.5%; }
+  .g-myfleet col.c-companyName { width: 14.2%; }
 
   /* Dropdown menus */
   .menu { position: absolute; z-index: 50; min-width: 230px; background: #fff; border: 1px solid var(--menu-border); box-shadow: 0 3px 10px rgba(0,0,0,.18); }
@@ -1435,7 +1435,7 @@
     .g-mycompanies col.c-co2, .g-mycompanies col.c-ms { width: 8%; }
     .g-mycompanies col.c-verifier { width: 6%; }
     .g-myfleet col.c-imo, .g-myfleet col.c-verifier { width: 7%; }
-    .g-myfleet col.c-alert, .g-myfleet col.c-mp { width: 5%; }
+    .g-myfleet col.c-mp { width: 7%; }
     .g-myfleet col.c-name, .g-myfleet col.c-report, .g-myfleet col.c-companyName { width: 10%; }
     .g-myfleet col.c-flag { width: 8%; }
     .g-myfleet col.c-type, .g-myfleet col.c-vr, .g-myfleet col.c-period { width: 9%; }
