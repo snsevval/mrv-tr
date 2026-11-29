@@ -771,6 +771,12 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("PartialFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PartialTo")
+                        .HasColumnType("date");
+
                     b.Property<int>("Period")
                         .HasColumnType("integer");
 

@@ -840,7 +840,7 @@ function openShipActions(btn, s) {
     ${blocked ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
     ${blocked ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
     ${blocked ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
-    ${s._imo ? off('FEU Report') : ''}
+    ${s._imo ? (blocked ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`}`,
   async (go, it) => {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
@@ -921,6 +921,10 @@ function openShipActions(btn, s) {
     if (go === 'er-create' && s._imo) { openEmissionReportParticulars(s._imo); return; }
     if (go === 'er-edit' && s._er) { showShipEmissionReport(s._er.id); return; }
     if (go === 'er-delete' && s._er) { openErDelete(s._er, async () => { toast('Emission report deleted'); await reloadFleet(); }); return; }
+    // FEU Report (THETIS): Create → "FuelEU Report particulars"; Edit / Delete satırın FEU raporu üzerinde
+    if (go === 'feu-rp-create' && s._imo) { openFeuReportParticulars(s._imo); return; }
+    if (go === 'feu-rp-edit' && s._feu) { showShipEmissionReport(s._feu.id); return; }
+    if (go === 'feu-rp-delete' && s._feu) { openErDelete(s._feu, async () => { toast('FuelEU report deleted'); await reloadFleet(); }); return; }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
@@ -960,7 +964,7 @@ function renderShipEdit(imo, tab) {
     </div>
     <div class="summary mp">
       ${field('IMO', s.imo)}${field('Name', s.name)}${field('MRV MP status', mpSt('Mrv'))}${field('MRV ER status', s.er || '')}
-      ${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}${field('FEU MP status', mpSt('FuelEu'))}${field('FEU RP status', '')}
+      ${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}${field('FEU MP status', mpSt('FuelEu'))}${field('FEU RP status', s._feus?.[0] ? erDetailStatus(s._feus[0].status) : '')}
     </div>
     <div class="tabs mp-tabs">${SHIP_TABS.map(([k, l]) => `<button data-stab="${k}"${k === tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
     <div id="shipTab"><span class="l">loading…</span></div>
@@ -3038,12 +3042,18 @@ async function renderAnnualEmissions(imo, box, company) {
 
 function openShipEmissionReportMenu(anchor, imo) {
   const canCreate = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
-  const ers = SHIPS.find(x => x._imo === imo || x.imo === imo)?._ers || [];
+  const sh = SHIPS.find(x => x._imo === imo || x.imo === imo);
+  const ers = sh?._ers || [], feus = sh?._feus || [];
+  const create = go => canCreate ? `<div class="item" data-go="${go}">Create new</div>` : '<div class="item" data-go="open-reports">View reports</div>';
   popup(anchor, `<div class="item">MRV <span>›</span><div class="menu sub">
-    ${canCreate ? '<div class="item" data-go="create-report">Create new</div>' : '<div class="item" data-go="open-reports">View reports</div>'}
+    ${create('create-report')}
     ${ers.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
-    </div></div><div class="item disabled" aria-disabled="true">FEU <span>›</span></div>`, action => {
+    </div></div><div class="item">FEU <span>›</span><div class="menu sub">
+    ${create('create-feu')}
+    ${feus.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
+    </div></div>`, action => {
     if (action === 'create-report') openEmissionReportParticulars(imo);
+    else if (action === 'create-feu') openFeuReportParticulars(imo);
     else if (action.startsWith('er:')) showShipEmissionReport(action.slice(3));
     else location.hash = '#private/ereports';
   });
@@ -3166,6 +3176,87 @@ async function confirmEmissionReportPeriod(form, imo, period) {
       message.hidden = false;
     } finally {
       confirmButton.disabled = closeButton.disabled = closeIcon.disabled = false;
+    }
+  };
+}
+
+// THETIS "FuelEU Report particulars": dönem (2025'ten itibaren, raporu olmayan yıllar) + kısmi raporlama From/To
+function openFeuReportParticulars(imo) {
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  const creationDate = `${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${now.getFullYear()} ${p2(now.getHours())}:${p2(now.getMinutes())}`;
+  const reporter = CURRENT_ME?.fullName || CURRENT_ME?.userName || '—';
+  const taken = new Set((SHIPS.find(x => x._imo === imo || x.imo === imo)?._feus || []).map(r => +r.period));
+  const periods = Array.from({ length: Math.max(0, now.getFullYear() - 2025 + 1) }, (_, i) => 2025 + i).filter(y => !taken.has(y));
+  const form = modal('FuelEU Report particulars', `<dl class="er-particulars-fields feu-particulars">
+    <div><dt>Creation date</dt><dd>${esc(creationDate)}</dd></div>
+    <div><dt>Reporter</dt><dd>${esc(reporter)}</dd></div>
+    <div><dt><label for="feuPeriod">Reporting period *</label></dt>
+      <dd><select id="feuPeriod" required><option value=""></option>${periods.map(y => `<option value="${y}">${y}</option>`).join('')}</select></dd></div>
+    <div class="feu-partial"><label><input type="checkbox" id="feuPartial"> Partial reporting not covering the full Reporting Period</label></div>
+    <div><dt><label for="feuFrom">From *</label></dt><dd><input type="date" id="feuFrom" disabled></dd></div>
+    <div><dt><label for="feuTo">To *</label></dt><dd><input type="date" id="feuTo" disabled></dd></div>
+    </dl><p class="er-create-error" id="feuMessage" role="alert" hidden></p>`,
+    '<button type="button" class="btn" id="feuSave">Save</button><button type="button" class="btn" id="feuClose">Close</button>',
+    { className: 'er-create-dialog' });
+  const q = sel => $(sel, form.el);
+  const select = q('#feuPeriod'), partial = q('#feuPartial'), from = q('#feuFrom'), to = q('#feuTo'), msg = q('#feuMessage');
+  const showMsg = text => { msg.textContent = text; msg.hidden = !text; };
+  // dönem seçilince From/To dönemin ilk/son günü (kısmi değilse pasif)
+  const fill = () => {
+    const y = select.value;
+    from.value = y ? `${y}-01-01` : ''; to.value = y ? `${y}-12-31` : '';
+    from.min = to.min = y ? `${y}-01-01` : ''; from.max = to.max = y ? `${y}-12-31` : '';
+  };
+  select.onchange = () => { fill(); showMsg(''); };
+  partial.onchange = () => { from.disabled = to.disabled = !partial.checked; if (!partial.checked) fill(); };
+  q('#feuClose').onclick = form.close;
+  q('#feuSave').onclick = () => {
+    const y = +select.value;
+    if (!y) { showMsg('Reporting period is required.'); return; }
+    if (partial.checked) {
+      if (!from.value || !to.value) { showMsg('From and To are required.'); return; }
+      if (!from.value.startsWith(`${y}-`) || !to.value.startsWith(`${y}-`) || from.value > to.value) {
+        showMsg('From and To must be within the reporting period and From must not be after To.'); return;
+      }
+    }
+    showMsg('');
+    confirmFeuReportPeriod(form, imo, y, partial.checked ? from.value : `${y}-01-01`, partial.checked ? to.value : `${y}-12-31`);
+  };
+  select.focus();
+}
+
+// "FEU Report Reporting period warning message" → Confirm → rapor oluşturulur ve açılır
+function confirmFeuReportPeriod(form, imo, period, fromIso, toIso) {
+  const dm = iso => `${+iso.slice(8, 10)}/${+iso.slice(5, 7)}`;
+  const warning = modal('FEU Report Reporting period warning message', `<div class="annual-fill-message">
+    <span class="annual-fill-icon" aria-hidden="true">!</span>
+    <div><p>Once selected, Reporting period cannot be changed.</p>
+    <p>Please confirm that this FuelEU Report refers to the Reporting period ${period} (from ${dm(fromIso)} to ${dm(toIso)})</p></div>
+    <p class="er-create-error" id="feuPeriodError" role="alert" hidden></p></div>`,
+    '<button type="button" class="btn" id="feuPeriodConfirm">Confirm</button><button type="button" class="btn" id="feuPeriodCancel">Close</button>',
+    { stacked: true, className: 'annual-fill-dialog' });
+  const parent = form.el.firstElementChild;
+  const confirmButton = $('#feuPeriodConfirm', warning.el), closeButton = $('#feuPeriodCancel', warning.el);
+  const message = $('#feuPeriodError', warning.el);
+  const close = warning.close;
+  warning.close = () => { if (confirmButton.disabled) return; close(); parent.inert = false; $('#feuSave', form.el)?.focus(); };
+  closeButton.onclick = $('.modal-x', warning.el).onclick = warning.close;
+  parent.inert = true;
+  confirmButton.focus();
+  confirmButton.onclick = async () => {
+    confirmButton.disabled = closeButton.disabled = true;
+    message.hidden = true;
+    const full = fromIso === `${period}-01-01` && toIso === `${period}-12-31`;
+    try {
+      const report = await api.createReport(imo, 'FuelEu', period, false, full ? undefined : fromIso, full ? undefined : toIso);
+      close(); form.close();
+      await reloadFleet();
+      showShipEmissionReport(report.id);
+    } catch (error) {
+      message.textContent = error.message || 'Could not create the FuelEU report.';
+      message.hidden = false;
+    } finally {
+      confirmButton.disabled = closeButton.disabled = false;
     }
   };
 }
@@ -6212,6 +6303,11 @@ const ER_DETAIL_STATUS = {
   DuzeltmeIstendi: 'Under Revision', OlumsuzSonuclandi: 'Verified as not satisfactory',
   Dogrulandi: 'Verified as satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
 };
+// THETIS FuelEU report sekmeleri (FuelEU report tutorial)
+const FEU_DETAIL_TABS = [
+  ['particulars', 'FEU particulars'], ['ship', 'Ship, Company and Verifier details'], ['consumers', 'Fuel consumers'],
+  ['results', 'Annual monitoring results'], ['report-revision', 'FuelEU report revision'], ['docs', 'Docs'],
+];
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
 const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
   `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
@@ -6235,7 +6331,7 @@ function erParticularsWarning(report, ship) {
 // THETIS "Company deletes" (Draft / Under Revision) — onay penceresi
 function openErDelete(report, after) {
   const w = modal('Delete', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>
-    <p>The MRV Emission Report for reporting period ${esc(report.period)} will be deleted. Do you want to continue?</p>
+    <p>The ${report.regime === 'FuelEu' ? 'FuelEU Report' : 'MRV Emission Report'} for reporting period ${esc(report.period)} will be deleted. Do you want to continue?</p>
     <p class="er-create-error" id="erDelErr" role="alert" hidden></p></div>`,
     '<button type="button" class="btn" id="erDelYes">Confirm</button><button type="button" class="btn" id="erDelNo">Cancel</button>', { className: 'annual-fill-dialog' });
   $('#erDelNo', w.el).onclick = w.close;
@@ -6287,7 +6383,7 @@ const erFlashStatus = root => {
 const erVolGet = id => { try { return JSON.parse(localStorage.getItem('erVol:' + id) || '{}'); } catch (e) { return {}; } };
 const erVolSet = (id, v) => { try { localStorage.setItem('erVol:' + id, JSON.stringify(v)); } catch (e) { /* depolama yoksa yok say */ } };
 async function renderEmissionReportDetail(id, tab) {
-  if (!ER_DETAIL_TABS.some(([key]) => key === tab)) tab = 'particulars';
+  if (![...ER_DETAIL_TABS, ...FEU_DETAIL_TABS].some(([key]) => key === tab)) tab = 'particulars';
   const view = $('#view');
   view.innerHTML = '<section class="detail er-detail" aria-label="Emission report"><p role="status">Loading emission report…</p></section>';
   const detail = $('.er-detail', view);
@@ -6332,8 +6428,12 @@ async function renderEmissionReportDetail(id, tab) {
   }
   const role = state.role;
   const canWrite = role === 'company' && CURRENT_ME && CURRENT_ME.orgRole !== 'SaltOkuyucu';
-  const regime = report.regime?.toUpperCase() || 'MRV';
+  const isFeu = report.regime === 'FuelEu';
+  const regime = isFeu ? 'FEU' : report.regime?.toUpperCase() || 'MRV';
   const isMrv = regime === 'MRV';
+  const tabs = isFeu ? FEU_DETAIL_TABS : ER_DETAIL_TABS;
+  if (!tabs.some(([key]) => key === tab)) tab = 'particulars';
+  const dmy = iso => iso ? `${String(iso).slice(8, 10)}-${String(iso).slice(5, 7)}-${String(iso).slice(0, 4)}` : '';
   const status = () => erDetailStatus(report.status);
   const flagMarkup = flag(report.flag || ship?.flag);
   const company = report.company || ship?.companyName;
@@ -6346,6 +6446,12 @@ async function renderEmissionReportDetail(id, tab) {
 
   function panel() {
     const events = report.events || [];
+    if (isFeu && tab === 'particulars') return `<div class="er-detail-info er-detail-particulars">
+        ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period],
+          ...(report.partialFrom ? [['From', dmy(report.partialFrom)], ['To', dmy(report.partialTo)]] : [])])}
+        ${erDetailPairs([['FEU Report status', status()], ['Deadline to submit FuelEU report to Verifier', erDaysLeft(`${+report.period + 1}-01-31`)]])}
+      </div>`;
+    if (isFeu && (tab === 'consumers' || tab === 'results')) return erDetailEmpty('No records found!');
     switch (tab) {
       case 'ship': return info(shipPairs.slice(0, 2), shipPairs.slice(2), companyPairs);
       case 'equipment': return monitoringTableHtml(MEASURING_EQUIPMENT_TABLE, report.equipment || [], report.canEditEquipment, true);
@@ -6504,7 +6610,7 @@ async function renderEmissionReportDetail(id, tab) {
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${role !== 'company' || !ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
-      <button type="button" class="btn dark split" data-er-menu="reports">Emission Report<i></i></button>
+      <button type="button" class="btn dark split" data-er-menu="reports">${isFeu ? 'FuelEU Report' : 'Emission Report'}<i></i></button>
       <div class="right">
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
@@ -6520,9 +6626,9 @@ async function renderEmissionReportDetail(id, tab) {
     <p data-er-error class="er-detail-empty" role="alert" hidden></p>
     <div class="er-detail-info er-detail-summary">
       ${erDetailPairs(shipPairs.slice(0, 2))}${erDetailPairs(shipPairs.slice(2))}${erDetailPairs(companyPairs)}
-      ${erDetailPairs([[`${regime} ER status`, status()], ['Reporting period', report.period]])}
+      ${erDetailPairs([[isFeu ? 'FEU RP status' : `${regime} ER status`, status()], ['Reporting period', report.period]])}
     </div>
-    <nav id="er-detail-tabs" class="tabs mp-tabs" aria-label="Emission report sections">${ER_DETAIL_TABS.map(([key, label]) =>
+    <nav id="er-detail-tabs" class="tabs mp-tabs" aria-label="Emission report sections">${tabs.map(([key, label]) =>
       `<button type="button" data-er-tab="${key}"${key === tab ? ' class="active" aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>
     <div class="er-detail-panel">${panel()}</div>`;
     if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
@@ -7056,12 +7162,16 @@ function fleetRows() {
   const out = [];
   for (const s of [...SHIPS, ...FORMER_SHIPS]) {
     if (!s._imo || !s._ers) { out.push(s); continue; }
-    out.push({ ...s, report: '', period: '', periodNote: '', er: '', erStatus: '', _er: null });
+    out.push({ ...s, report: '', period: '', periodNote: '', er: '', erStatus: '', _er: null, _feu: null });
     for (const r of s._ers) {
       const st = erDetailStatus(r.status);
       // kısmi rapor: "2024 (from 01/01 to 15/05)"
       const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';
       out.push({ ...s, report: `MRV: ${st}`, period: r.period, periodNote, er: st, erStatus: st, _er: r });
+    }
+    for (const r of s._feus || []) {
+      const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';
+      out.push({ ...s, report: `FEU: ${erDetailStatus(r.status)}`, period: r.period, periodNote, er: '', erStatus: '', _er: null, _feu: r });
     }
   }
   return out.map((r, i) => (r.key === i ? r : { ...r, key: i }));
@@ -7087,16 +7197,18 @@ async function applyReportStatuses() {
   } catch (e) { /* MP durumu boş kalsın */ }
   try {
     const { reports } = await api.emissionReports();
-    const byShip = new Map();
+    const byShip = new Map(), feuByShip = new Map();
     for (const r of reports || []) {
-      if (r.regime !== 'Mrv') continue;
+      const m = r.regime === 'Mrv' ? byShip : r.regime === 'FuelEu' ? feuByShip : null;
+      if (!m) continue;
       const k = String(r.imo);
-      byShip.set(k, [...(byShip.get(k) || []), r].sort((a, b) => b.period - a.period));
+      m.set(k, [...(m.get(k) || []), r].sort((a, b) => b.period - a.period));
     }
     let changed = false;
     for (const s of [...SHIPS, ...FORMER_SHIPS]) {
       if (!s._imo) continue;
       s._ers = byShip.get(String(s._imo)) || [];
+      s._feus = feuByShip.get(String(s._imo)) || [];
       const r = s._ers[0];
       const report = r ? `MRV: ${erDetailStatus(r.status)}` : '';
       const period = r ? r.period : '';

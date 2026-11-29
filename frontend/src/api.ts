@@ -659,8 +659,8 @@ export const api = {
     return ok<ReportEmissionSourceUpdate>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}`,
       { ...opts, method: 'DELETE' }))
   },
-  async createReport(imo: string, regime: Regime, period: number, fromAnnual?: boolean): Promise<ErReport> {
-    return ok<ErReport>(await fetch('/api/emission-reports', jsonPost({ imo, regime, period, fromAnnual })))
+  async createReport(imo: string, regime: Regime, period: number, fromAnnual?: boolean, partialFrom?: string, partialTo?: string): Promise<ErReport> {
+    return ok<ErReport>(await fetch('/api/emission-reports', jsonPost({ imo, regime, period, fromAnnual, partialFrom, partialTo })))
   },
   async deleteReport(id: string): Promise<void> {
     const response = await fetch(`/api/emission-reports/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' })

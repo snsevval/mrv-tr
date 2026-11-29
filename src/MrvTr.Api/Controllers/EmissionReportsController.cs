@@ -24,7 +24,8 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false);
+    public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false,
+        DateOnly? PartialFrom = null, DateOnly? PartialTo = null);
     public record TransitionRequest(ErTrigger Trigger, string? Note);
 
     private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
@@ -75,6 +76,22 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
 
         if (req.FromAnnual && req.Regime != Regime.Mrv)
             return UnprocessableEntity(new { message = "Yıllık kayıttan yalnızca MRV raporu oluşturulabilir." });
+
+        // FuelEU raporu (THETIS "FuelEU Report particulars"): dönem 2025'ten itibaren; kısmi ise From/To dönem içinde
+        DateOnly? partialFrom = null, partialTo = null;
+        if (req.Regime == Regime.FuelEu)
+        {
+            if (req.Period < 2025 || req.Period > Today.Year)
+                return UnprocessableEntity(new { message = "FuelEU reporting period must be between 2025 and the current year." });
+            if (req.PartialFrom is not null || req.PartialTo is not null)
+            {
+                if (req.PartialFrom is not { } f || req.PartialTo is not { } t)
+                    return UnprocessableEntity(new { message = "From and To are required for partial reporting." });
+                if (f.Year != req.Period || t.Year != req.Period || f > t)
+                    return UnprocessableEntity(new { message = "From and To must be within the reporting period and From must not be after To." });
+                if (f != new DateOnly(req.Period, 1, 1) || t != new DateOnly(req.Period, 12, 31)) { partialFrom = f; partialTo = t; }
+            }
+        }
 
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await LockShipForReportChangesAsync(db, period.ShipId, token);
@@ -132,6 +149,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         var report = new EmissionReport
         {
             ShipId = period.ShipId, CompanyId = org.Id, Regime = req.Regime, Period = req.Period,
+            PartialFrom = partialFrom, PartialTo = partialTo,
             Revision = 1, Status = EmissionReportStatus.Taslak, Total = total,
         };
         db.EmissionReports.Add(report);
@@ -424,7 +442,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             .OrderByDescending(r => r.UpdatedAt).Select(r => new
             {
                 r.Id, r.ShipId, r.CompanyId, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
-                r.Period, r.Revision, status = r.Status.ToString(), r.Total, r.UpdatedAt,
+                r.Period, r.Revision, status = r.Status.ToString(), r.Total, r.UpdatedAt, r.PartialFrom, r.PartialTo,
             }).ToListAsync();
         // Kısmi rapor: aynı şirketin o dönemki yıllık kaydı tam yılı kapsamıyorsa tarih aralığı (THETIS My Fleet)
         var shipIds = plans.Select(p => p.ShipId).Distinct().ToList();
@@ -438,8 +456,8 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             return new
             {
                 p.Id, p.imo, p.shipName, p.regime, p.Period, p.Revision, p.status, p.Total, p.UpdatedAt,
-                partialFrom = partial ? range!.Value.Item1 : (DateOnly?)null,
-                partialTo = partial ? range!.Value.Item2 : (DateOnly?)null,
+                partialFrom = partial ? range!.Value.Item1 : p.PartialFrom,
+                partialTo = partial ? range!.Value.Item2 : p.PartialTo,
             };
         }).ToList();
         return Ok(new { count = reports.Count, reports });
@@ -519,6 +537,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             company = r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag, canDelete,
             equipment, sources, canEditEquipment,
             r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
+            r.PartialFrom, r.PartialTo,
             sourceVoyages,
             distanceNm = annualFigures?.DistanceNm, seaHours = annualFigures?.SeaHours,
             fuelConsumption = annualFigures?.FuelConsumption,

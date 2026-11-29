@@ -36,6 +36,9 @@ public class EmissionReport
     public Regime Regime { get; set; } = Regime.Mrv;
     /// <summary>Raporlama dönemi (yıl).</summary>
     public int Period { get; set; }
+    /// <summary>FuelEU kısmi raporlama ("Partial reporting not covering the full Reporting Period"): dönem içi başlangıç/bitiş.</summary>
+    public DateOnly? PartialFrom { get; set; }
+    public DateOnly? PartialTo { get; set; }
     /// <summary>Revizyon numarası (n). n+1 yalnız yetkili düzeltmede açılır (YG-052).</summary>
     public int Revision { get; set; } = 1;
 

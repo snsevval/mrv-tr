@@ -1953,3 +1953,12 @@ textarea { resize: none !important; }
 .sv-edit-form { display: grid; grid-template-columns: 110px 1fr; align-items: center; font: 12px Verdana, sans-serif; color: #777; }
 .sv-edit-form select { height: 22px; font-size: 12px; }
 .sv-dialog .modal-foot .btn + .btn { margin-left: 6px; }
+
+/* THETIS "FuelEU Report particulars" — kısmi raporlama kutusu + From/To */
+.feu-particulars .feu-partial { grid-template-columns: minmax(0, 1fr); }
+.feu-particulars .feu-partial label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.feu-particulars input[type="date"] {
+  width: 100%; min-width: 0; height: 30px; padding: 3px 7px;
+  border: 1px solid var(--input-border); border-radius: 4px; background: #fff; font: inherit;
+}
+.feu-particulars input[type="date"]:disabled { background: #f3f6f7; color: #9aa8ae; }
