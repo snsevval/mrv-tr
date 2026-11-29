@@ -1,0 +1,43 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace MrvTr.Tests;
+
+/// <summary>THETIS V01 Registration: kayıt formu → aktivasyon bağlantısı → kullanıcı adı/parola → giriş.</summary>
+public class RegistrationTests(PostgresApiFactory factory) : IClassFixture<PostgresApiFactory>
+{
+    private static object Form(string email, bool robot = true, string retype = "") => new
+    {
+        name = "Vitor Helm", email, retypeEmail = retype == "" ? email : retype, registeringAs = "Verifier", telephone = "962548775",
+        address = "Rua Santo Antonio 2", city = "Lisboa", country = "Portugal", notRobot = robot,
+    };
+
+    [Fact]
+    public async Task Verifier_registers_activates_and_logs_in()
+    {
+        var c = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await c.PostAsJsonAsync("/api/registration", Form("v@example.com", robot: false))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await c.PostAsJsonAsync("/api/registration", Form("v@example.com", retype: "x@example.com"))).StatusCode);
+
+        var created = await c.PostAsJsonAsync("/api/registration", Form("vitor.helm@myverifier.com"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var link = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("activationLink").GetString()!;
+        var token = link[(link.LastIndexOf('/') + 1)..];
+
+        var info = JsonDocument.Parse(await c.GetStringAsync($"/api/registration/activation/{token}")).RootElement;
+        Assert.Equal("Vitor Helm", info.GetProperty("name").GetString());
+
+        var mismatch = await c.PostAsJsonAsync("/api/registration/activate", new { token, username = "vhelm", password = "Deneme!123", retypePassword = "Deneme!124" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
+        (await c.PostAsJsonAsync("/api/registration/activate", new { token, username = "vhelm", password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
+
+        // bağlantı tek kullanımlık
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/registration/activation/{token}")).StatusCode);
+
+        var login = await c.PostAsJsonAsync("/api/auth/login", new { username = "vhelm", password = "Deneme!123" });
+        login.EnsureSuccessStatusCode();
+        var me = JsonDocument.Parse(await login.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Dogrulayici", me.GetProperty("workspace").GetString());
+    }
+}

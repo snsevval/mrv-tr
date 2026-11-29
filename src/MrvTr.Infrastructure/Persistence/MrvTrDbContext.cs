@@ -24,6 +24,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Ship> Ships => Set<Ship>();
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
+    public DbSet<UserRegistration> UserRegistrations => Set<UserRegistration>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
@@ -65,6 +66,19 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.ShipType).HasMaxLength(100);
             e.Property(x => x.Flag).HasMaxLength(100);
+        });
+
+        builder.Entity<UserRegistration>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Email).HasMaxLength(256);
+            e.Property(x => x.Telephone).HasMaxLength(40);
+            e.Property(x => x.Address).HasMaxLength(500);
+            e.Property(x => x.City).HasMaxLength(200);
+            e.Property(x => x.Country).HasMaxLength(100);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.Email);
         });
 
         builder.Entity<ResponsibilityPeriod>(e =>

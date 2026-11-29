@@ -5426,6 +5426,84 @@ function registerPage() {
     </section>`;
 }
 
+// THETIS "User registration form" (V01 Registration)
+function renderRegistrationForm() {
+  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" maxlength="${type === 'email' ? 256 : 200}" autocomplete="off">`;
+  const row = (label, field) => `<label class="k">${label} *</label>${field}`;
+  $('#view').innerHTML = `<section class="public-page reg-page">
+      <h2 class="pub-title">User registration form</h2>
+      <p>In this form you can create a user account in THETIS MRV. Once the account is created, you will be informed by email on further actions to activate your account.</p>
+      <form class="reg-form" id="regForm" novalidate>
+        <div class="reg-grid">
+          ${row('Name', inp('rgName', 'Your name here'))}
+          ${row('Email', inp('rgEmail', 'Your email here', 'email'))}
+          ${row('Retype email', inp('rgEmail2', 'Retype your email here', 'email'))}
+          ${row('Registering as', `<div class="reg-radios">${['Company', 'Verifier', 'Flag State'].map(v =>
+            `<label><input type="radio" name="rgAs" value="${v}"> ${v}</label>`).join('')}</div>`)}
+          ${row('Telephone', inp('rgPhone', 'Your telephone contact here', 'tel'))}
+          ${row('Address', '<textarea id="rgAddress" rows="3" placeholder="Your address here" maxlength="500"></textarea>')}
+          ${row('City', inp('rgCity', 'Your city of residence here'))}
+          ${row('Country', `<select id="rgCountry" class="${''}"><option value="">Your country of residence here</option>${CFG_COUNTRIES.map(c => `<option>${esc(c)}</option>`).join('')}</select>`)}
+          <span></span><label class="reg-robot"><input type="checkbox" id="rgRobot"><span>I'm not a robot</span></label>
+          <input type="text" id="rgWebsite" class="reg-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <span></span><div><button type="submit" class="btn" id="rgCreate">Create user account</button>
+            <p class="er-create-error" id="rgErr" role="alert" hidden></p></div>
+        </div>
+      </form></section>`;
+  const v = id => $(id).value.trim();
+  $('#rgCountry').onchange = e => e.target.classList.toggle('chosen', Boolean(e.target.value));
+  $('#regForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#rgErr'), b = $('#rgCreate');
+    err.hidden = true; b.disabled = true;
+    try {
+      const r = await api.register({ name: v('#rgName'), email: v('#rgEmail'), retypeEmail: v('#rgEmail2'),
+        registeringAs: document.querySelector('input[name="rgAs"]:checked')?.value || '', telephone: v('#rgPhone'),
+        address: v('#rgAddress'), city: v('#rgCity'), country: v('#rgCountry'), notRobot: $('#rgRobot').checked, website: $('#rgWebsite').value });
+      $('#view').innerHTML = `<section class="public-page reg-page">
+          <div class="reg-done">${esc(r.message)}<br>If you do not get any email, please contact EMSA trough the email
+            <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+          ${r.activationLink ? `<p class="reg-dev">No mail server is configured yet — <a href="${esc(r.activationLink)}">open the activation link</a>.</p>` : ''}
+          <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
+      bindPublicLinks();
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The user account could not be created.'; err.hidden = false; b.disabled = false; }
+  };
+}
+
+// THETIS "Activate user account": e-postadaki bağlantı → kullanıcı adı + parola
+async function renderActivateAccount(token) {
+  $('#view').innerHTML = '<section class="public-page reg-page"><h2 class="pub-title">Activate user account</h2><p role="status">Loading…</p></section>';
+  let reg;
+  try { reg = await api.registrationActivation(token); }
+  catch (e) {
+    $('#view').innerHTML = `<section class="public-page reg-page"><h2 class="pub-title">Activate user account</h2>
+      <p role="alert">${esc((e && e.message) || 'This activation link is invalid or has expired.')}</p><a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
+    return;
+  }
+  $('#view').innerHTML = `<section class="public-page reg-page">
+      <h2 class="pub-title">Activate user account</h2>
+      <form class="reg-form" id="actForm" novalidate><div class="reg-grid act-grid">
+        <span class="k">Name</span><span class="reg-name">${esc(reg.name)}</span>
+        <label class="k" for="acUser">Username</label><input id="acUser" maxlength="50" autocomplete="username">
+        <label class="k" for="acPw">Password</label><input id="acPw" type="password" autocomplete="new-password">
+        <label class="k" for="acPw2">Retype Password</label><input id="acPw2" type="password" autocomplete="new-password">
+        <span></span><div><button type="submit" class="btn" id="acSubmit">Submit</button><p class="er-create-error" id="acErr" role="alert" hidden></p></div>
+      </div></form></section>`;
+  $('#actForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#acErr'), b = $('#acSubmit');
+    err.hidden = true; b.disabled = true;
+    try {
+      await api.activateRegistration(token, $('#acUser').value.trim(), $('#acPw').value, $('#acPw2').value);
+      $('#view').innerHTML = `<section class="public-page reg-page">
+          <div class="reg-done">Your password has been recorded and your account is now activated.<br>Please check your email for further instructions.<br>
+            If you do not get any email, please contact EMSA trough the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+          <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
+      bindPublicLinks();
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The account could not be activated.'; err.hidden = false; b.disabled = false; }
+  };
+}
+
 function faqPage() {
   return `
     <section class="public-page">
@@ -5438,8 +5516,10 @@ function faqPage() {
     </section>`;
 }
 
-function renderPublic(page) {
+function renderPublic(page, sub) {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.toggle('active', a.dataset.pub === page));
+  // aktivasyon sayfası: üst çubukta yalnız logo (THETIS "Activate user account")
+  document.body.classList.toggle('pub-bare', page === 'activate');
   if (page === 'eumrv') {
     $('#view').innerHTML = publicLanding();
     // Ana sayfadaki Login de sağ üstteki gerçek girişi (kullanıcı adı + parola) açar
@@ -5448,10 +5528,14 @@ function renderPublic(page) {
     bindPublicLinks();
   } else if (page === 'emission-report') {
     renderListPage('emissionReport');
+  } else if (page === 'register' && sub === 'form') {
+    renderRegistrationForm();
   } else if (page === 'register') {
     $('#view').innerHTML = registerPage();
-    $('#agreeBtn').onclick = () => toast('Registration is not part of this demo.');
+    $('#agreeBtn').onclick = () => { location.hash = '#public/register/form'; };
     bindPublicLinks();
+  } else if (page === 'activate') {
+    renderActivateAccount(sub || '');
   } else if (page === 'faq') {
     $('#view').innerHTML = faqPage();
     document.querySelectorAll('.faq-q').forEach(q => q.onclick = () => {
@@ -7785,7 +7869,7 @@ function route() {
   document.querySelectorAll('header.top').forEach(h => h.classList.remove('navopen'));
   const parts = (location.hash.replace(/^#/, '') || ROLES[state.role].home.replace(/^#/, '')).split('/');
   document.body.classList.toggle('public', parts[0] === 'public');
-  if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv');
+  if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2]);
   renderNav();
   const section = parts[1] || ROLES[state.role].home.split('/')[1];
   document.querySelectorAll('#privNav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));

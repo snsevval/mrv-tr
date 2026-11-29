@@ -1,0 +1,146 @@
+using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MrvTr.Domain;
+using MrvTr.Infrastructure.Identity;
+using MrvTr.Infrastructure.Persistence;
+
+namespace MrvTr.Api.Controllers;
+
+/// <summary>
+/// THETIS kayıt akışı (V01 Registration): Registration Disclaimer → User registration form → aktivasyon e-postası
+/// (24 saat) → "Activate user account" (kullanıcı adı + parola) → kurum + kullanıcı oluşur.
+/// E-posta gönderimi henüz yapılandırılmadı: içerik loglanır; geliştirmede bağlantı yanıtla da döner.
+/// </summary>
+[ApiController]
+[Route("api/registration")]
+public class RegistrationController(
+    MrvTrDbContext db,
+    UserManager<ApplicationUser> userManager,
+    IWebHostEnvironment env,
+    IConfiguration config,
+    ILogger<RegistrationController> log) : ControllerBase
+{
+    public record RegisterRequest(string? Name, string? Email, string? RetypeEmail, string? RegisteringAs, string? Telephone,
+        string? Address, string? City, string? Country, bool NotRobot = false, string? Website = null);
+    public record ActivateRequest(string? Token, string? Username, string? Password, string? RetypePassword);
+
+    private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+    private static OrganizationType? ParseRole(string? v) => v switch
+    {
+        "Company" => OrganizationType.Sirket,
+        "Verifier" => OrganizationType.Dogrulayici,
+        "Flag State" => OrganizationType.YetkiliIdare,
+        _ => null,
+    };
+
+    [HttpPost]
+    public async Task<IActionResult> Register(RegisterRequest req, CancellationToken token)
+    {
+        // "I'm not a robot" + gizli bal küpü alanı (otomatik doldurulursa reddedilir)
+        if (!req.NotRobot || !string.IsNullOrEmpty(req.Website))
+            return UnprocessableEntity(new { message = "Please confirm that you are not a robot." });
+
+        string T(string? v) => (v ?? "").Trim();
+        var missing = new List<string>();
+        if (T(req.Name) == "") missing.Add("Name");
+        if (T(req.Email) == "") missing.Add("Email");
+        if (T(req.RetypeEmail) == "") missing.Add("Retype email");
+        var role = ParseRole(req.RegisteringAs);
+        if (role is null) missing.Add("Registering as");
+        if (T(req.Telephone) == "") missing.Add("Telephone");
+        if (T(req.Address) == "") missing.Add("Address");
+        if (T(req.City) == "") missing.Add("City");
+        if (T(req.Country) == "") missing.Add("Country");
+        if (missing.Count > 0)
+            return UnprocessableEntity(new { message = $"Please fill in the mandatory fields: {string.Join(", ", missing)}." });
+
+        var email = T(req.Email);
+        if (!MailAddress.TryCreate(email, out _) || email.Length > 256)
+            return UnprocessableEntity(new { message = "Please enter a valid email address." });
+        if (!string.Equals(email, T(req.RetypeEmail), StringComparison.OrdinalIgnoreCase))
+            return UnprocessableEntity(new { message = "The email addresses do not match." });
+        if (T(req.Name).Length > 200 || T(req.Telephone).Length > 40 || T(req.Address).Length > 500 || T(req.City).Length > 200 || T(req.Country).Length > 100)
+            return UnprocessableEntity(new { message = "One or more fields are too long." });
+        if (await userManager.FindByEmailAsync(email) is not null)
+            return Conflict(new { message = "A user account with this email already exists." });
+
+        var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        // aynı e-postanın bekleyen eski kayıtları geçersiz olur
+        var old = await db.UserRegistrations.Where(r => r.Email == email && r.ActivatedAt == null).ToListAsync(token);
+        foreach (var o in old) o.ExpiresAt = DateTime.UtcNow;
+        db.UserRegistrations.Add(new UserRegistration
+        {
+            Name = T(req.Name), Email = email, RegisteringAs = role!.Value, Telephone = T(req.Telephone),
+            Address = T(req.Address), City = T(req.City), Country = T(req.Country), TokenHash = Hash(raw),
+        });
+        await db.SaveChangesAsync(token);
+
+        var link = $"/#public/activate/{raw}";
+        log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email}: {Link} (valid 24 hours)", email, link);
+        return Created("", new
+        {
+            message = "Your user account has been created. Please check your email and follow the link provided to activate your account.",
+            // e-posta sunucusu (Email:Smtp:Host) yapılandırılana kadar bağlantı ekranda gösterilir
+            activationLink = env.IsDevelopment() || string.IsNullOrEmpty(config["Email:Smtp:Host"]) ? link : null,
+        });
+    }
+
+    [HttpGet("activation/{token}")]
+    public async Task<IActionResult> Activation(string token, CancellationToken ct)
+    {
+        var reg = await Pending(token, ct);
+        return reg is null
+            ? NotFound(new { message = "This activation link is invalid or has expired." })
+            : Ok(new { name = reg.Name });
+    }
+
+    [HttpPost("activate")]
+    public async Task<IActionResult> Activate(ActivateRequest req, CancellationToken ct)
+    {
+        var reg = await Pending(req.Token ?? "", ct);
+        if (reg is null) return NotFound(new { message = "This activation link is invalid or has expired." });
+        var username = (req.Username ?? "").Trim();
+        if (username.Length is < 3 or > 50)
+            return UnprocessableEntity(new { message = "Username must be between 3 and 50 characters." });
+        if (string.IsNullOrEmpty(req.Password) || req.Password != req.RetypePassword)
+            return UnprocessableEntity(new { message = "The passwords do not match." });
+        if (await userManager.FindByNameAsync(username) is not null)
+            return Conflict(new { message = "This username is already taken." });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var org = new Organization
+        {
+            Type = reg.RegisteringAs, Name = reg.Name, Address = reg.Address, City = reg.City, Country = reg.Country,
+            IsApproved = false,   // kurum bilgileri (şirket / doğrulayıcı / akreditasyon) ayrıca kaydedilir
+        };
+        db.Organizations.Add(org);
+        await db.SaveChangesAsync(ct);
+
+        var user = new ApplicationUser
+        {
+            UserName = username, Email = reg.Email, EmailConfirmed = true, FullName = reg.Name, PhoneNumber = reg.Telephone,
+            OrganizationId = org.Id, Role = OrgRole.KurumYoneticisi,
+        };
+        var created = await userManager.CreateAsync(user, req.Password);
+        if (!created.Succeeded)
+            return UnprocessableEntity(new { message = string.Join(" ", created.Errors.Select(e => e.Description)) });
+
+        reg.ActivatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        log.LogInformation("[THETIS-MRV] Welcome email → {Email}: account activated, user {User} can now log in", reg.Email, username);
+        return Ok(new { message = "Your password has been recorded and your account is now activated." });
+    }
+
+    private Task<UserRegistration?> Pending(string token, CancellationToken ct)
+    {
+        var hash = Hash(token);
+        var now = DateTime.UtcNow;
+        return db.UserRegistrations.FirstOrDefaultAsync(r => r.TokenHash == hash && r.ActivatedAt == null && r.ExpiresAt > now, ct);
+    }
+}

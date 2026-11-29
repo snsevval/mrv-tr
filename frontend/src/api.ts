@@ -494,6 +494,16 @@ export const api = {
   async lookupShip(imo: string): Promise<ShipLookup> {
     return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
   },
+  // THETIS kayıt akışı (Register → aktivasyon bağlantısı → kullanıcı adı + parola)
+  async register(form: Record<string, unknown>): Promise<{ message: string; activationLink?: string | null }> {
+    return ok<{ message: string; activationLink?: string | null }>(await fetch('/api/registration', jsonPost(form)))
+  },
+  async registrationActivation(token: string): Promise<{ name: string }> {
+    return ok<{ name: string }>(await fetch(`/api/registration/activation/${encodeURIComponent(token)}`, opts))
+  },
+  async activateRegistration(token: string, username: string, password: string, retypePassword: string): Promise<{ message: string }> {
+    return ok<{ message: string }>(await fetch('/api/registration/activate', jsonPost({ token, username, password, retypePassword })))
+  },
   async releaseShip(imo: string, scope?: string): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/release`, jsonPost(scope ? { scope } : {})))
   },
