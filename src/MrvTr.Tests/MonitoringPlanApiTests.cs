@@ -23,7 +23,8 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
     }
 
     private sealed record PlanDto(Guid Id, string Imo, string Regime, int Version, string Status,
-        string[] AvailableTriggers, bool Terminal, EventDto[] Events);
+        string[] AvailableTriggers, bool Terminal, EventDto[] Events, DocVersionDto[] DocumentVersions);
+    private sealed record DocVersionDto(string Version, string Status);
     private sealed record EventDto(string From, string To, string Trigger, string ActorOrgType, bool Rejected);
 
     [Fact]
@@ -39,18 +40,22 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Equal("Taslak", plan!.Status);
         var id = plan.Id;
 
-        // Doğrulayıcı TASLAĞI göremez (henüz sunulmadı)
+        // THETIS: atanmış doğrulayıcı TASLAĞI görüntüler ama değerlendiremez (409 + kayıt)
         var dogrulayici = await LoginAsync("dogrulayici");
-        Assert.Equal(HttpStatusCode.NotFound, (await dogrulayici.GetAsync($"/api/monitoring-plans/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/monitoring-plans/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await dogrulayici.PostAsJsonAsync($"/api/monitoring-plans/{id}/assess", new { })).StatusCode);
 
         // İzinsiz AKTÖR: doğrulayıcı submit yapamaz (gönderim şirket işi) → 403 + kayıt
         Assert.Equal(HttpStatusCode.Forbidden,
             (await dogrulayici.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { })).StatusCode);
 
         // 2) Şirket submit → Doğrulayıcıda
-        var submit = await sirket.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { });
+        var submit = await sirket.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { generateVersion = true });
         submit.EnsureSuccessStatusCode();
-        Assert.Equal("Dogrulayicida", (await submit.Content.ReadFromJsonAsync<PlanDto>(J))!.Status);
+        var submitted = await submit.Content.ReadFromJsonAsync<PlanDto>(J);
+        Assert.Equal("Dogrulayicida", submitted!.Status);
+        Assert.Single(submitted.DocumentVersions);   // "Generate MP document version" işaretli → bir sürüm
 
         // İzinsiz AKTÖR: şirket assess yapamaz (doğrulama ≠ gönderim) → 403
         Assert.Equal(HttpStatusCode.Forbidden,
@@ -61,7 +66,9 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Equal("Dogrulayicida", seen!.Status);
         var assess = await dogrulayici.PostAsJsonAsync($"/api/monitoring-plans/{id}/assess", new { });
         assess.EnsureSuccessStatusCode();
-        Assert.Equal("Degerlendirildi", (await assess.Content.ReadFromJsonAsync<PlanDto>(J))!.Status);
+        var assessed = await assess.Content.ReadFromJsonAsync<PlanDto>(J);
+        Assert.Equal("Degerlendirildi", assessed!.Status);
+        Assert.Single(assessed.DocumentVersions);    // işaretsiz → yeni sürüm yok
 
         // İzinsiz DURUM: Değerlendirildi'de tekrar assess → 409 + kayıt
         Assert.Equal(HttpStatusCode.Conflict,
@@ -84,7 +91,7 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Contains("Dogrulayicida", ok);
         Assert.Contains("Degerlendirildi", ok);
         Assert.Contains("IdareyeSunuldu", ok);
-        Assert.True(idareView.Events.Count(e => e.Rejected) >= 3,
+        Assert.True(idareView.Events.Count(e => e.Rejected) >= 4,
             $"reddedilen kayıt sayısı {idareView.Events.Count(e => e.Rejected)}");
     }
 
@@ -110,6 +117,30 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
         var old = await sirket.GetFromJsonAsync<PlanDto>($"/api/monitoring-plans/{p1.Id}", J);
         Assert.Equal("GuncelligiYitirdi", old!.Status);
         Assert.True(old.Terminal);
+    }
+
+    [Fact]
+    public async Task Clone_copies_plan_to_another_ship_as_draft_without_ship_sections()
+    {
+        var sirket = await LoginAsync("sirket");
+        var created = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9308182", regime = "FuelEu", title = "src" });
+        var src = await created.Content.ReadFromJsonAsync<PlanDto>(J);
+        (await sirket.PutAsJsonAsync($"/api/monitoring-plans/{src!.Id}/sections/cargoGap", new[] { "Gap method" })).EnsureSuccessStatusCode();
+        (await sirket.PutAsJsonAsync($"/api/monitoring-plans/{src.Id}/sections/ship", new { name = "SRC" })).EnsureSuccessStatusCode();
+
+        // aynı gemiye klon reddedilir
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/monitoring-plans",
+            new { imo = "9308182", regime = "FuelEu", cloneFromPlanId = src.Id })).StatusCode);
+
+        // hedef: başka gemi (FEU rejimi — diğer testlerin MRV planlarına dokunmaz)
+        var resp = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9126742", regime = "FuelEu", cloneFromPlanId = src.Id });
+        if (resp.StatusCode == HttpStatusCode.Conflict) return;   // hedef gemide zaten plan var (test sırası)
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+        var json = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Taslak", json.GetProperty("status").GetString());
+        var sections = json.GetProperty("sections");
+        Assert.Equal("Gap method", sections.GetProperty("cargoGap")[0].GetString());
+        Assert.False(sections.TryGetProperty("ship", out _));
     }
 
     [Fact]

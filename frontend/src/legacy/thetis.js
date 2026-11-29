@@ -4597,23 +4597,31 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     }
   };
 
+  // THETIS mesaj panosu: karşı tarafın son durum değişikliği "Info! Ship X MP <durum>" (× ile kapanır)
+  const lastEv = events.filter(e => e.trigger !== 'Olusturuldu' && e.from !== e.to).pop();
+  const myType = CURRENT_ME?.workspace;
+  const infoKey = lastEv ? `mpInfo:${planId}:${lastEv.at}` : '';
+  let infoSeen = false;
+  try { infoSeen = !!infoKey && localStorage.getItem(infoKey) === '1'; } catch (e) { /* depolama yok */ }
+  const infoBand = lastEv && lastEv.to === plan.status && lastEv.actorOrgType !== myType && !infoSeen
+    ? `<div class="cfg-band info cfg-band-x mp-info-band"><b>ℹ Info!</b> Ship ${esc(ship.name || plan.shipName)} MP ${esc(MP_STATUS_EN[lastEv.to] || lastEv.to)}<button type="button" class="cfg-band-close" id="mpInfoX" aria-label="Close">×</button></div>` : '';
+
   view.innerHTML = `
-  
+  ${infoBand}
   <section class="detail">
     <div class="bar">
       <button class="btn" id="toFleet">MyFleet</button>
       <button class="btn" id="toShip">Ship</button>
       <button class="btn dark split" id="mpMenu">Monitoring Plan<i></i></button>
       <button class="btn split" id="reportsMenu">Emission Report<i></i></button>
-      <span class="right">${isVerifier ? `
-        <button class="btn" id="mpAssess"${canV('Degerlendir') ? '' : ' disabled'}>Assess</button>
-        <button class="btn" id="mpReqRevision"${canV('RevizyonIste') ? '' : ' disabled'}>Request revision</button>
-        <button class="btn" id="mpHistory">Data history</button>` : `
-        ${feu ? '' : '<button class="btn" id="mpPrint">Print to PDF</button>'}
+      <span class="right">${feu ? '' : '<button class="btn" id="mpPrint">Print to PDF</button>'}
+        <button class="btn" id="mpHistory">Data history</button>${isVerifier ? `
+        <button class="btn" id="mpReqRevision"${canV('RevizyonIste') ? '' : ' disabled'}>Submit to Company</button>
+        <button class="btn" id="mpAssess"${canV('Degerlendir') ? '' : ' disabled'}>Assessed</button>` : `
         <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button class="btn" id="mpRevise"${can('RevizyonaAl') ? '' : ' disabled'}>Revise plan</button>
         <button class="btn" id="mpRevalidate"${can('YenidenDogrula') ? '' : ' disabled'}>Revalidate</button>
-        <button class="btn" id="mpHistory">Data history</button>
+        <button class="btn" id="mpClone"${isCompany && !['Silindi', 'GuncelligiYitirdi'].includes(plan.status) ? '' : ' disabled'}>Clone</button>
         <button class="btn" id="mpDelete"${can('Sil') ? '' : ' disabled'}>Delete</button>`}
       </span>
     </div>
@@ -4639,34 +4647,62 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     $('#mpHistClose', w.el).onclick = w.close;
   };
 
-  // Durum geçişleri → onay → sunucudaki durum makinesi (izinsiz geçiş reddedilir + kaydedilir)
-  const transition = (ep, title, text, after) => {
-    const w = modal(title, `<div class="mp-confirm"><p>${text}</p></div>`,
+  $('#mpInfoX')?.addEventListener('click', e => {
+    try { localStorage.setItem(infoKey, '1'); } catch (err) { /* depolama yok */ }
+    e.currentTarget.parentElement.remove();
+  });
+  // Durum geçişleri → THETIS onay penceresi ("Generate MP document version" kutusu) → sunucudaki durum makinesi
+  const MPN = feu ? 'Fuel EU Monitoring Plan' : 'Monitoring Plan';
+  const transition = (ep, title, text, after, withVersion = true) => {
+    const w = modal(title, `<div class="mp-tr-body"><p>${text}</p>${withVersion
+      ? '<p>Please indicate if a new document version should be generated and confirm the status change.</p><label class="mp-tr-chk"><input type="checkbox" id="mpTrGen"> Generate MP document version</label>' : ''}
+      <p class="er-create-error" id="mpTrErr" role="alert" hidden></p></div>`,
       '<button type="button" class="btn" id="mpTrYes">Confirm</button><button type="button" class="btn" id="mpTrNo">Cancel</button>',
-      { className: 'annual-fill-dialog' });
+      { className: 'mp-src-dialog' });
     $('#mpTrNo', w.el).onclick = w.close;
     $('#mpTrYes', w.el).onclick = async () => {
-      const b = $('#mpTrYes', w.el); b.disabled = true;
-      try { await api.planAction(planId, ep); w.close(); toast(`${title}: done`); await loadRealShips(CURRENT_ME); (after || rerender)(); }
-      catch (e) { b.disabled = false; toast((e && e.message) || 'The action could not be completed.'); }
+      const b = $('#mpTrYes', w.el), err = $('#mpTrErr', w.el); b.disabled = true; err.hidden = true;
+      try { await api.planAction(planId, ep, undefined, !!$('#mpTrGen', w.el)?.checked); w.close(); await loadRealShips(CURRENT_ME); (after || rerender)(); }
+      catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'The action could not be completed.'; err.hidden = false; }
     };
   };
-  const docNote = `Please confirm the status change. A ${feu ? 'Fuel EU' : 'MRV'} MP document version will be generated.`;
   $('#mpSubmit')?.addEventListener('click', () => { if (can('DogrulayiciyaGonder')) transition('submit', 'Submit to Verifier',
-    `${R.title} status will be changed to <b>Submitted to Verifier</b>.</p>
-     <p>Company will not be able to amend its ${R.title} content while the plan is submitted to the verifier.</p><p>${docNote}`); });
-  $('#mpAssess')?.addEventListener('click', () => { if (canV('Degerlendir')) transition('assess', 'Assess',
-    `${R.title} status will be changed to <b>Assessed</b>.</p><p>${docNote}`); });
-  $('#mpReqRevision')?.addEventListener('click', () => { if (canV('RevizyonIste')) transition('request-revision', 'Request revision',
-    `${R.title} status will be changed to <b>Under Revision</b>.</p>
-     <p>The company will be able to amend the plan and submit it to the verifier again.</p><p>${docNote}`); });
+    `${MPN} status will be changed to <b>Submitted to Verifier</b>.</p>
+     <p>Company will not be able to amend its ${MPN} content while the plan is submitted to the verifier.`); });
+  $('#mpAssess')?.addEventListener('click', () => { if (canV('Degerlendir')) transition('assess', 'Assessed',
+    `${MPN} status will be changed to <b>Assessed</b>.`); });
+  $('#mpReqRevision')?.addEventListener('click', () => { if (canV('RevizyonIste')) transition('request-revision', 'Submit to Company',
+    `${MPN} status will be changed to <b>Under Revision</b>.</p>
+     <p>Company will be able to amend its ${MPN} content and submit it to the verifier again.`); });
   $('#mpRevise')?.addEventListener('click', () => { if (can('RevizyonaAl')) transition('revise', 'Revise plan',
-    `${R.title} status will be changed to <b>Under Revision</b>.</p>
-     <p>After the amendments the plan must be submitted to the verifier again for assessment.</p><p>${docNote}`); });
+    `${MPN} status will be changed to <b>Under Revision</b>.</p>
+     <p>After the amendments the plan must be submitted to the verifier again for assessment.`); });
   $('#mpRevalidate')?.addEventListener('click', () => { if (can('YenidenDogrula')) transition('revalidate', 'Revalidate',
-    `No amendments are required: ${R.title} status will be changed back to <b>Assessed</b>.</p><p>${docNote}`); });
+    `Company acknowledges no changes in the ${MPN}: status will be changed back to <b>Assessed</b>.`); });
   $('#mpDelete')?.addEventListener('click', () => { if (can('Sil')) transition('delete', 'Delete',
-    `The ${R.title} of ${esc(ship.name || plan.shipName)} will be deleted. Do you want to continue?`, () => { location.hash = '#private/myfleet'; }); });
+    `The ${MPN} of ${esc(ship.name || plan.shipName)} will be deleted. Do you want to continue?`, () => { location.hash = '#private/myfleet'; }, false); });
+  // Clone: planın içeriği filodaki başka bir gemi için yeni taslak plana kopyalanır
+  $('#mpClone')?.addEventListener('click', () => {
+    const others = SHIPS.filter(x => String(x._imo || x.imo) !== String(imo) && (x._imo || x.imo));
+    const w = modal(`Clone ${MPN}`, `<div class="mp-tr-body"><p>The content of this ${MPN} will be copied to a new ${MPN} in <b>Draft</b> status for the selected ship.</p>
+      <form class="mp-src-form" id="mpCloneForm" novalidate><label class="k full" for="mpCloneShip">Ship *</label>
+      <select id="mpCloneShip" class="full"><option value=""></option>${others.map(x => `<option value="${esc(x._imo || x.imo)}">${esc(`${x.name || ''} (${x._imo || x.imo})`)}</option>`).join('')}</select></form>
+      <p class="er-create-error" id="mpCloneErr" role="alert" hidden></p></div>`,
+      '<button type="button" class="btn" id="mpCloneYes">Confirm</button><button type="button" class="btn" id="mpCloneNo">Cancel</button>',
+      { className: 'mp-src-dialog' });
+    const close = () => { mpReqTip(null); w.close(); };
+    $('#mpCloneNo', w.el).onclick = close;
+    w.el.querySelector('.modal-x').onclick = close;
+    $('#mpCloneYes', w.el).onclick = async () => {
+      const sel = $('#mpCloneShip', w.el), err = $('#mpCloneErr', w.el);
+      if (!sel.value) { sel.classList.add('invalid'); mpReqTip(sel); return; }
+      const b = $('#mpCloneYes', w.el); b.disabled = true; err.hidden = true;
+      try {
+        const created = await api.clonePlan(planId, sel.value, plan.regime);
+        close(); await loadRealShips(CURRENT_ME); location.hash = mpPath(sel.value, created.id, 'mp-particulars');
+      } catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not clone the monitoring plan.'; err.hidden = false; }
+    };
+  });
   // MP revision: belge sürümleri
   $('#mpPrint')?.addEventListener('click', () => printMpAllTabs(plan, ship, R, verifier, mp));
   // Generate MP document version / Edit: THETIS penceresi (Date, Version, Status, User, Entity, Entity name, Observations)
@@ -4798,6 +4834,16 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   $('#mpAddSubstitute')?.addEventListener('click', () => toast('This ship has no substitute sources of energy to declare.'));
   if (!plan.canEditEquipment) view.querySelectorAll('#tabBody [data-proc-edit], #tabBody [data-gproc-edit], #mpEdit, #mpPartEdit, #mpAddSubstitute')
     .forEach(b => { b.disabled = true; });
+  if (CURRENT_ME?.workspace !== 'Sirket') {
+    const body = $('#tabBody');
+    body.querySelectorAll('.formbtns, .er-equipment-actions').forEach(x => { if (!x.querySelector('#mpGenDoc')) x.remove(); });
+    body.querySelectorAll('.er-equipment-row-actions').forEach(x => x.remove());
+    body.querySelectorAll('table.rtable:not(.mp-docv-grid)').forEach(t => {
+      t.querySelector('col.c-act')?.remove();
+      t.querySelectorAll('tr').forEach(tr => { const c = tr.firstElementChild; if (c && (c.classList.contains('act') || (c.tagName === 'TH' && !c.textContent.trim()))) c.remove(); });
+      t.querySelectorAll('td.none[colspan]').forEach(td => { td.colSpan = Math.max(1, td.colSpan - 1); });
+    });
+  }
   if (tab === 'docs') {
     $('#mpUpDoc').onclick = () => $('#mpDocFile').click();
     $('#mpDocFile').onchange = e => {
@@ -5637,10 +5683,10 @@ function bindPendingDialog(dialog, closeSelector, onClose) {
 }
 
 function confirmMonitoringPlanImport(loadData, onLoaded, onClose) {
-  const dialog = modal('Load data from MP',
-    '<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>' +
-      '<p>Please note that loading table from Monitoring Plan will overwrite any data already entered in ' +
-      '<strong>Measuring equipment</strong> and <strong>Emission sources</strong>.</p>' +
+  const dialog = modal('Confirm data overwritted from MP',
+    '<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>' +
+      '<p>Please note that loading table from Monitoring Plan will override any data already entered in ' +
+      'tabs Measuring equipment and Emission sources.</p>' +
       '<p>Please confirm loading data previously recorded in the MP.</p>' +
       '<p class="er-equipment-status" role="alert" hidden></p></div>',
     '<button type="button" class="btn" data-mp-import-confirm>Confirm</button><button type="button" class="btn" data-mp-import-cancel>Cancel</button>',

@@ -1822,3 +1822,12 @@ textarea { resize: none !important; }
 .mp-thetis table.kv td { padding: 6px 10px; border-bottom: 1px solid #e6e6e6; }
 .mp-thetis .formbtns .btn.wide { min-width: 0; padding: 4px 14px; }
 .mp-thetis .formbtns + .section-title.small { margin-top: 10px; }
+
+/* MP durum geçişi / Clone onay pencereleri (THETIS) ve Info! bandı */
+.mp-tr-body { padding: 12px 14px 6px; font-size: 12.5px; line-height: 1.45; color: #222; }
+.mp-tr-body p { margin: 0 0 12px; }
+.mp-tr-chk { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; cursor: pointer; }
+.mp-tr-chk input { margin: 0; }
+.mp-tr-body .mp-src-form { padding: 0; }
+.mp-info-band { margin: 10px 0 4px; }
+.mp-tr-body b { font-weight: 700; }

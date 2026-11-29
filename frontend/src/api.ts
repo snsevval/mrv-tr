@@ -576,8 +576,13 @@ export const api = {
     return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, title, cloneFromMrv })))
   },
   // action: submit | assess | request-revision | revise | submit-to-authority | revalidate | delete
-  async planAction(id: string, action: string, note?: string): Promise<MpPlan> {
-    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note })))
+  // generateVersion: onay penceresindeki "Generate MP document version" kutusu
+  async planAction(id: string, action: string, note?: string, generateVersion = false): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch(`/api/monitoring-plans/${encodeURIComponent(id)}/${action}`, jsonPost({ note, generateVersion })))
+  },
+  // Clone: planı başka bir geminin yeni taslak planına kopyalar
+  async clonePlan(id: string, imo: string, regime: Regime): Promise<MpPlan> {
+    return ok<MpPlan>(await fetch('/api/monitoring-plans', jsonPost({ imo, regime, cloneFromPlanId: id })))
   },
   // MP revision: belge sürümleri + MP particulars
   async generateMpDocVersion(id: string, observations?: string): Promise<MpPlan> {
