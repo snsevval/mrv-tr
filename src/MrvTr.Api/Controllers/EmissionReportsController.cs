@@ -27,6 +27,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
     public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false,
         DateOnly? PartialFrom = null, DateOnly? PartialTo = null);
     public record TransitionRequest(ErTrigger Trigger, string? Note);
+    public record VersionRequest(string? Observations);
 
     private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
     {
@@ -181,7 +182,38 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         return deleted != 0 ? NoContent() : Conflict(new { message = "Only an emission report in Draft or Under Revision status can be deleted." });
     }
 
-    /// <summary>FuelEU rapor içeriği (yalnız düzenlenebilir raporda, raporu veren şirket). En fazla 256 KB JSON nesnesi.</summary>
+    /// <summary>
+    /// THETIS "Generate FEU RP / ER document version": durumu değiştirmeden belge sürümü olayı ekler (gözlem notuyla).
+    /// Raporu veren şirket veya atanmış doğrulayıcı üretebilir.
+    /// </summary>
+    [HttpPost("{id:guid}/versions")]
+    public async Task<IActionResult> GenerateVersion(Guid id, VersionRequest req, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var report = await db.EmissionReports.FirstOrDefaultAsync(r => r.Id == id, token);
+        if (report is null) return NotFound();
+        var allowed = org!.Type switch
+        {
+            OrganizationType.Sirket => report.CompanyId == org.Id,
+            OrganizationType.Dogrulayici => report.Status != EmissionReportStatus.Taslak && await HasActiveAssignment(report.ShipId, report.Regime, org.Id),
+            _ => false,
+        };
+        if (!allowed) return Forbid();
+        var obs = (req.Observations ?? "").Replace("|", "/").Trim();
+        if (obs.Length > 400) return UnprocessableEntity(new { message = "Observations must be at most 400 characters." });
+        var name = string.IsNullOrWhiteSpace(user.FullName) ? user.UserName : user.FullName;
+        var ev = Event(report, report.Status, report.Status, ErTrigger.Gonder, "", org, user, false,
+            $"ER document version generated|{name}|{obs}");
+        ev.Trigger = "SurumUretildi";
+        db.EmissionReportEvents.Add(ev);
+        report.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(token);
+        return Ok(await DetailAsync(report.Id, user, org));
+    }
+
+    /// <summary>FuelEU rapor içeriği (yalnız düzenlenebilir raporda, raporu veren şirket). En fazla 4 MB JSON nesnesi.</summary>
     [HttpPut("{id:guid}/content")]
     public async Task<IActionResult> SaveContent(Guid id, [FromBody] System.Text.Json.JsonElement content, CancellationToken token)
     {
@@ -194,7 +226,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (content.ValueKind != System.Text.Json.JsonValueKind.Object)
             return UnprocessableEntity(new { message = "Content must be a JSON object." });
         var raw = content.GetRawText();
-        if (raw.Length > 262_144) return UnprocessableEntity(new { message = "Content is too large." });
+        if (raw.Length > 4_194_304) return UnprocessableEntity(new { message = "Content is too large." });
         report.ContentJson = raw;
         report.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(token);

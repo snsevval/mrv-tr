@@ -2016,3 +2016,28 @@ textarea { resize: none !important; }
 .feu-foot { display: flex; gap: 6px; }
 .feu-aec td, .feu-aec th { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .feu-totedit td:first-child { white-space: normal; min-width: 260px; }
+/* FEU Figures / Distance and time / Voluntary (THETIS video) */
+.feu-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 12px; }
+.feu-chart { margin: 0; background: #f6f8f9; padding: 0 6px 10px; }
+.feu-chart figcaption { text-align: center; padding: 8px 0 6px; border-bottom: 1px solid #d6e0e4; margin-bottom: 8px; font-size: 13px; color: #222; }
+.feu-chart-body { display: flex; align-items: center; gap: 10px; background: #fff; padding: 10px; }
+.feu-chart svg { flex: 1; min-width: 0; height: auto; font: 11px Verdana, sans-serif; }
+.feu-chart svg .g { stroke: #e3e7ea; }
+.feu-chart svg .a { stroke: #888; }
+.feu-chart svg text { fill: #333; }
+.feu-chart svg .t { font-size: 12px; }
+.feu-legend { list-style: none; margin: 0; padding: 0; border: 1px solid #e3e7ea; font-size: 11px; min-width: 150px; }
+.feu-legend li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #eef1f3; }
+.feu-legend li:last-child { border-bottom: 0; }
+.feu-legend i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.feu-param td.feu-indent { padding-left: 32px; }
+.feu-vol-k { font-weight: 700; text-decoration: underline; margin: 6px 0 10px; font-size: 12px; }
+.feu-vol .btn { margin-top: 18px; }
+.modal.feu-warn { width: 470px; }
+.feu-totedit td:first-child { text-align: left; }
+.feu-totedit input { max-width: 82px; }
+.feu-totedit table { table-layout: fixed; width: 100%; }
+.feu-totedit th, .feu-totedit td { padding: 3px 4px; font-size: 11px; }
+.feu-totedit th:first-child, .feu-totedit td:first-child { width: 24%; }
+.feu-totedit input { width: 100%; min-width: 0; max-width: none; height: 22px; font-size: 11px; }
+.feu-totedit input::-webkit-inner-spin-button { display: none; }

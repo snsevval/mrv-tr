@@ -596,8 +596,10 @@ const LIST_PAGES = {
       { key: 'vr', label: 'VR Status', tip: true },
       { key: 'period', label: 'Reporting Period', html: r => r.period ? r.period + (r.periodNote ? `<br>(${esc(r.periodNote)})` : '') : '',
         value: r => r.period ? r.period + (r.periodNote ? ` (${r.periodNote})` : '') : '' },
-      { key: 'verifier', label: 'Verifier', html: r => esc(mrv(r.verifier)), value: r => mrv(r.verifier) },
-      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(mrv(r.companyName)), value: r => mrv(r.companyName) },
+      { key: 'verifier', label: 'Verifier', html: r => esc(r._feu ? (r._feuVerifier ? `FEU: ${r._feuVerifier}` : '') : mrv(r.verifier)),
+        value: r => r._feu ? (r._feuVerifier ? `FEU: ${r._feuVerifier}` : '') : mrv(r.verifier) },
+      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(r._feu ? `FEU: ${r.companyName || ''}` : mrv(r.companyName)),
+        value: r => r._feu ? `FEU: ${r.companyName || ''}` : mrv(r.companyName) },
     ],
     actions: openShipActions,
     footer: () => `
@@ -6284,6 +6286,7 @@ const ER_ACTIONS = {
   IdariKararVer:           { label: 'İdari karar ver', role: 'authority' },
 };
 const ER_TRIG_TR = {
+  SurumUretildi: 'Document version generated',
   Olusturuldu: 'Oluşturuldu', Gonder: 'Gönderildi', DogrulamayaBasla: 'Doğrulamaya alındı',
   DuzeltmeIste: 'Düzeltme istendi', OlumsuzSonucla: 'Olumsuz sonuçlandırıldı', Dogrula: 'Doğrulandı',
   YenidenDuzenle: 'Yeniden düzenlendi', IdareyeSun: 'İdareye sunuldu', EkBilgiIste: 'Ek bilgi istendi',
@@ -6425,7 +6428,7 @@ const FEU_TOT_COLS = [
   ['wtt', 'WtT CO<sub>2eq</sub><br>[m tonnes]'], ['ttw', 'TtW CO<sub>2eq</sub><br>[m tonnes]'],
   ['wttI', 'WtT GHG<br>Intensity<br>[gCO<sub>2eq</sub>/MJ]'], ['ttwI', 'TtW GHG<br>Intensity<br>[gCO<sub>2eq</sub>/MJ]'], ['ghgI', 'GHG Intensity<br>[gCO<sub>2eq</sub>/MJ]'],
 ];
-const FEU_TOT_EDIT = ['fuelC', 'fuel', 'elec', 'energyC', 'energy', 'wtt', 'ttw'];
+const FEU_TOT_EDIT = ['fuelC', 'fuel', 'elec', 'energyC', 'energy', 'wtt', 'ttw', 'wttI', 'ttwI', 'ghgI'];
 const FEU_TOT_DIGITS = { fuelC: 6, fuel: 2, elec: 2, energyC: 2, energy: 2, wtt: 5, ttw: 5, wttI: 2, ttwI: 2, ghgI: 2 };
 const FEU_TOT_ROWS = [
   ['total', 'Total'], ['EU–EU', 'From Voyages between ports under a MS jurisdiction'], ['EU→non-EU', 'From Voyages which departed from ports under a MS jurisdiction'],
@@ -6445,7 +6448,7 @@ function feuLines(voyages) {
     const ttwG = (1 - cs) * (F.co2 + F.ch4 * FEU_GWP.ch4 + F.n2o * FEU_GWP.n2o) + cs * FEU_GWP.ch4;   // gCO2eq / g yakıt
     const gj = mass * F.lcv * 1000;
     return { voyage: v, key: f.fuelKey, F, mass, gj, gjScope: gj * (FEU_SCOPE[f.category] ?? 1), category: f.category, machine: f.machine || '',
-      ice: Boolean(v.iceClass), ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port' };
+      ice: Boolean(v.iceClass), ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port', portActivity: f.portActivity || v.portActivity || '' };
   }));
 }
 // THETIS FuelEU hesabı: kapsam içi enerji − buz muafiyetleri kadar enerji, GHG yoğunluğu en düşük yakıttan başlanarak "considered" sayılır
@@ -6462,7 +6465,11 @@ function feuCalc(lines, content, period) {
   const addIce = d.sailingIce ? Math.max(0, eIce - edOpen * dIce) : 0;
   const addClass = d.iceClass ? 0.05 * (eTot - addIce) : 0;
   const ice = { eTot, eIce, edOpen, addIce, addClass };
-  const time = { dTot, dIce, sea: sum(seaVoy, v => +v.seaHours || feuHours(v)), berth: sum([...new Set(lines.filter(l => l.port).map(l => l.voyage))], feuHours) };
+  const portVoy = [...new Set(lines.filter(l => l.port).map(l => l.voyage))];
+  const hoursOf = v => +v.seaHours || feuHours(v), anchor = v => /anchorage/i.test(v.portActivity || v.fuels?.[0]?.portActivity || '');
+  const time = { dTot, dIce, sea: sum(seaVoy, hoursOf), seaIce: sum(iceVoy, hoursOf),
+    quay: sum(portVoy.filter(v => !anchor(v)), feuHours), anch: sum(portVoy.filter(anchor), feuHours) };
+  time.berth = time.quay + time.anch;
   // Annual Energy Consumption satırları: yakıt × kaynak × faaliyet × buz
   const groups = new Map();
   for (const l of lines) {
@@ -6491,6 +6498,7 @@ function feuCalc(lines, content, period) {
     if ('wtt' in e) {
       const den = e.energyC;
       e.wttI = den ? e.wtt * 1000 / den : 0; e.ttwI = den ? e.ttw * 1000 / den : 0; e.ghgI = den ? fwind * (e.wtt + e.ttw) * 1000 / den : 0;
+      for (const k of ['wttI', 'ttwI', 'ghgI']) { const o = ovr[`${rk}.${k}`]; if (o != null && o !== '' && isFinite(o)) e[k] = +o; }
     }
     eff[rk] = e;
   }
@@ -6706,29 +6714,29 @@ function feuResultsHtml(ctx) {
         <p class="feu-note">Note: Values marked in <b class="feu-ovr">blue bold</b> do not match (or are different from) current calculated values from the respective Ship Port and Voyage emissions</p>
         <button type="button" class="btn feu-edit" data-feu-totals${canEdit ? '' : ' disabled'}>Edit</button></div>`;
   } else if (sub === 'figures') {
-    const by = new Map();
-    res.rows.forEach(r => by.set(r.F.label, (by.get(r.F.label) || 0) + r.cons));
-    const items = [...by].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...items.map(x => x[1]));
-    const gMax = Math.max(1, res.ghgie, res.target) * 1.1;
-    const bar = (label, v, m, txt, cls = '') => `<div class="feu-bar"><span class="l">${label}</span><span class="t"><i class="${cls}" style="width:${Math.max(0, v / m * 100)}%"></i></span><span class="n">${txt}</span></div>`;
-    body = `<div class="er-res feu-figs">
-        <figure><figcaption>Energy considered per fuel type [GJ]</figcaption>
-          ${items.map(([l, v]) => bar(esc(feuShort(l)), v, max, feuNum(v))).join('') || '<p class="none">No records found!</p>'}</figure>
-        <figure><figcaption>GHG intensity of energy used on board [gCO<sub>2eq</sub>/MJ]</figcaption>
-          ${bar('Reporting period ' + esc(period), res.ghgie, gMax, feuNum(res.ghgie), res.ghgie > res.target ? 'over' : '')}
-          ${bar('Target', res.target, gMax, feuNum(res.target), 'target')}</figure></div>`;
+    const kind = l => l.port ? (/anchorage/i.test(l.portActivity) ? 'Voyage - At anchorage' : /movement/i.test(l.portActivity) ? 'In Port - Movement' : 'In Port - At berth')
+      : l.ice ? 'Voyage - Through ice' : 'Voyage - Regular';
+    const fuels = [...new Set(L.map(l => feuShort(l.F.label)))];
+    const data = {};
+    L.forEach(l => { const f = feuShort(l.F.label), k = kind(l); (data[f] ||= {})[k] = (data[f][k] || 0) + l.mass; });
+    body = `<div class="er-res feu-charts">
+        ${feuStackChart('Fuel Consumption', '[m tonnes]', 'm tonnes', 'Fuel type', fuels, data)}
+        ${feuStackChart('SSE', '[GWh]', 'GWh', 'SSE', [], {})}</div>`;
   } else if (sub === 'distance') {
     const t = res.time;
-    body = `<div class="er-res"><table class="grid compact feu-kv">
+    const row = (k, v, u, sub = false) => `<tr><td class="${sub ? 'feu-indent' : ''}">${k}</td><td>${feuNum(v)}&nbsp; ${u}</td></tr>`;
+    body = `<div class="er-res"><table class="grid compact feu-kv feu-param">
         <thead><tr><th class="nosort">Parameter</th><th class="nosort">Value</th></tr></thead>
-        <tbody><tr><td>Distance travelled</td><td>${feuNum(t.dTot)} n miles</td></tr><tr><td>Distance travelled through ice</td><td>${feuNum(t.dIce)} n miles</td></tr>
-          <tr><td>Time at sea</td><td>${feuNum(t.sea)} hours</td></tr><tr><td>Time at berth</td><td>${feuNum(t.berth)} hours</td></tr></tbody></table></div>`;
+        <tbody>${row('Total distance travelled', t.dTot, 'n miles')}${row('Regular navigation', t.dTot - t.dIce, 'n miles', true)}${row('Through ice', t.dIce, 'n miles', true)}
+          ${row('Total time spent at sea', t.sea, 'hours')}${row('Regular navigation', t.sea - t.seaIce, 'hours', true)}${row('Through ice', t.seaIce, 'hours', true)}
+          ${row('At Anchorage', 0, 'hours')}
+          ${row('Total time spent at berth', t.berth, 'hours')}${row('Quayside', t.quay, 'hours', true)}${row('At Anchorage', t.anch, 'hours', true)}</tbody></table></div>`;
   } else {
     const v = content.voluntary || {};
-    body = `<div class="er-res er-vol">
-        <p class="er-vol-k"><span>Additional information to facilitate the understanding of the reported data</span>:</p>
-        <p class="er-vol-v">${esc(v.info || '')}</p>
-        <button type="button" class="btn dark" data-feu-vol${canEdit ? '' : ' disabled'}>Edit</button></div>`;
+    body = `<div class="er-res er-vol feu-vol">
+        <p class="feu-vol-k">Additional information to facilitate the understanding of FuelEU Report:</p>
+        <p class="er-vol-v">${esc(v.info || '').replace(/\n/g, '<br>')}</p>
+        <button type="button" class="btn" data-feu-vol${canEdit ? '' : ' disabled'}>Edit</button></div>`;
   }
   return bar + body;
 }
@@ -6742,33 +6750,133 @@ function feuGhgHtml(res, period) {
         <tr><td>Compliance balance</td><td>${feuNum(res.cb, 5)} t CO<sub>2eq</sub></td></tr>
         <tr><td>FuelEU penalty</td><td>${feuNum(res.penalty)} EUR</td></tr></tbody></table></div>`;
 }
+// THETIS Figures: faaliyete göre yığılmış sütun grafiği (SVG) + sağda açıklama
+const FEU_CHART_SERIES = [['Voyage - Regular', '#97bf0d'], ['Voyage - Through ice', '#1f5fa8'], ['Voyage - At anchorage', '#a0153e'],
+  ['Voyage - Unspecified', '#f0892b'], ['In Port - At berth', '#f7d23e'], ['In Port - Movement', '#a01a8c']];
+function feuStackChart(title, unit, yLabel, xLabel, cats, data) {
+  const W = 600, H = 330, L = 62, R = 14, T = 20, B = 58, pw = W - L - R, ph = H - T - B;
+  const totals = cats.map(c => FEU_CHART_SERIES.reduce((s, [k]) => s + (data[c]?.[k] || 0), 0));
+  const raw = Math.max(0, ...totals);
+  let step = 1;
+  if (raw > 0) { const p = 10 ** Math.floor(Math.log10(raw / 10)); step = [1, 2, 2.5, 5, 10].map(m => m * p).find(x => raw / x <= 12) || 10 * p; }
+  else step = 0.05;
+  const max = raw > 0 ? Math.ceil(raw / step) * step || step : 0.5;
+  const y = v => T + ph - v / max * ph;
+  const ticks = []; for (let v = 0; v <= max + 1e-9; v += step) ticks.push(+v.toFixed(6));
+  const bw = cats.length ? Math.min(80, pw / cats.length * 0.45) : 0;
+  const bars = cats.map((c, i) => {
+    const cx = L + pw * (i + 0.5) / cats.length; let acc = 0;
+    return `<line x1="${cx}" x2="${cx}" y1="${T}" y2="${T + ph}" class="g"/>` + FEU_CHART_SERIES.map(([k, col]) => {
+      const v = data[c]?.[k] || 0; if (!v) return '';
+      const r = `<rect x="${cx - bw / 2}" y="${y(acc + v)}" width="${bw}" height="${Math.max(0.5, y(acc) - y(acc + v))}" fill="${col}"><title>${esc(c)} · ${k}: ${feuNum(v)}</title></rect>`;
+      acc += v; return r;
+    }).join('') + `<text x="${cx}" y="${T + ph + 16}" text-anchor="middle">${esc(c)}</text>`;
+  }).join('');
+  return `<figure class="feu-chart"><figcaption><b>${title}</b><br>${unit}</figcaption><div class="feu-chart-body">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">
+        ${ticks.map(v => `<line x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${feuNum(v, 2)}</text>`).join('')}
+        <line x1="${L}" x2="${L}" y1="${T}" y2="${T + ph}" class="a"/><line x1="${L}" x2="${L + pw}" y1="${T + ph}" y2="${T + ph}" class="a"/>
+        ${bars}
+        <text x="16" y="${T + ph / 2}" text-anchor="middle" transform="rotate(-90 16 ${T + ph / 2})" class="t">${yLabel}</text>
+        <text x="${L + pw / 2}" y="${H - 10}" text-anchor="middle" class="t">${xLabel}</text>
+      </svg>
+      <ul class="feu-legend">${FEU_CHART_SERIES.map(([k, c]) => `<li><i style="background:${c}"></i>${k}</li>`).join('')}</ul></div></figure>`;
+}
+
+// THETIS Docs: Upload Date ↑ | User | Entity | Type | Reporting Period | File | Description + "Add document"
+function feuDocsHtml(docs, canEdit) {
+  const rows = [...docs].sort((a, b) => String(a.at).localeCompare(String(b.at))).map((d, i) => `<tr><td>${erDateTime(d.at)}</td><td>${esc(d.user)}</td>
+      <td>${esc(d.entity)}</td><td>${esc(d.type)}</td><td>${esc(d.period)}</td><td><a href="#" data-feu-doc="${i}">${esc(d.file)}</a></td><td>${esc(d.description || '')}</td></tr>`).join('');
+  return `<div class="er-res"><table class="grid compact feu-tbl">
+      <thead><tr><th class="nosort">Upload Date <span class="arrow">↑</span></th><th class="nosort">User</th><th class="nosort">Entity</th><th class="nosort">Type</th>
+        <th class="nosort">Reporting Period</th><th class="nosort">File</th><th class="nosort">Description</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="none">No records found!</td></tr>'}</tbody></table>
+      <div class="pager">${pagerHtml(docs.length ? 1 : 0, docs.length ? 1 : 0)}<span class="right">${docs.length ? `Displaying 1 - ${docs.length} of ${docs.length}` : 'No data to display'}</span></div></div>
+    <div class="er-res"><button type="button" class="btn" data-feu-adddoc${canEdit ? '' : ' disabled'}>Add document</button></div>`;
+}
+function openFeuAddDocument(period, onSave) {
+  const w = modal('Add document', `<form id="feuDocForm" class="feu-form" novalidate>
+      <label class="k" for="fdType">Type *</label><select id="fdType"><option>FuelEU Report supporting document</option><option>Other</option></select>
+      <label class="k" for="fdFile">File *</label><input type="file" id="fdFile">
+      <label class="k" for="fdDesc">Description</label><textarea id="fdDesc" rows="3" maxlength="500"></textarea>
+      <p class="er-create-error" id="fdErr" role="alert" hidden></p></form>`,
+    '<button type="submit" form="feuDocForm" class="btn" id="fdSave">Save</button><button type="button" class="btn" id="fdClose">Close</button>',
+    { className: 'mp-xml-dialog feu-dlg' });
+  const q = x => $(x, w.el), err = q('#fdErr');
+  q('#fdClose').onclick = w.close;
+  q('#feuDocForm').onsubmit = e => {
+    e.preventDefault();
+    const file = q('#fdFile').files[0];
+    if (!file) { err.textContent = 'Please select a file.'; err.hidden = false; return; }
+    if (file.size > 1048576) { err.textContent = 'The file must not be larger than 1 MB.'; err.hidden = false; return; }
+    const rd = new FileReader();
+    rd.onload = async () => {
+      q('#fdSave').disabled = true;
+      try {
+        await onSave({ at: new Date().toISOString(), user: CURRENT_ME?.fullName || CURRENT_ME?.userName || '', entity: 'Company', type: q('#fdType').value,
+          period, file: file.name, description: q('#fdDesc').value.trim(), data: rd.result });
+        w.close();
+      } catch (ex) { q('#fdSave').disabled = false; err.textContent = (ex && ex.message) || 'Could not save.'; err.hidden = false; }
+    };
+    rd.readAsDataURL(file);
+  };
+}
+// THETIS "Generate FEU RP / ER document version" penceresi
+function openGenerateVersion(title, report, versions, onSave) {
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
+  const w = modal(title, `<form id="gvForm" class="feu-form" novalidate>
+      <span class="k">Date</span><span>${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${now.getFullYear()} ${p2(now.getHours())}:${p2(now.getMinutes())}</span>
+      <span class="k">Version</span><span>${versions + 1}</span>
+      <span class="k">Status</span><span>${esc(erDetailStatus(report.status))}</span>
+      <span class="k">Responsibility</span><span>${isVer ? 'Verifier' : 'Company'}</span>
+      <span class="k">Generated by</span><span>${esc(CURRENT_ME?.fullName || CURRENT_ME?.userName || '')}</span>
+      <label class="k" for="gvObs">Observations</label><textarea id="gvObs" rows="3" maxlength="400"></textarea>
+      <p class="er-create-error" id="gvErr" role="alert" hidden></p></form>`,
+    '<button type="submit" form="gvForm" class="btn" id="gvSave">Save</button><button type="button" class="btn" id="gvClose">Close</button>',
+    { className: 'mp-xml-dialog feu-dlg' });
+  const q = x => $(x, w.el);
+  q('#gvClose').onclick = w.close;
+  q('#gvForm').onsubmit = async e => {
+    e.preventDefault();
+    q('#gvSave').disabled = true;
+    try { await onSave(q('#gvObs').value.trim()); w.close(); }
+    catch (ex) { q('#gvSave').disabled = false; const er = q('#gvErr'); er.textContent = (ex && ex.message) || 'Could not generate the document version.'; er.hidden = false; }
+  };
+}
 // Totals › Edit: hesaplanan değerler düzeltilebilir; farklı girilen değerler mavi kalın gösterilir, Reset hesaplanana döner
 function openFeuTotalsEdit(res, save) {
-  const editable = (rk, k, only) => FEU_TOT_EDIT.includes(k) && (!only || only.includes(k)) && !(rk === 'rfnbo' && k === 'elec');
-  const cols = FEU_TOT_COLS.filter(([k]) => FEU_TOT_EDIT.includes(k));
-  const w = modal('Edit Totals', `<div class="feu-totedit"><table class="grid compact feu-tbl">
-      <thead><tr><th class="nosort">Energy consumption</th>${cols.map(([, l]) => `<th class="nosort">${l}</th>`).join('')}</tr></thead>
-      <tbody>${FEU_TOT_ROWS.map(([rk, l, only]) => `<tr><td>${esc(l)}</td>${cols.map(([k]) => editable(rk, k, only)
-        ? `<td><input type="number" step="any" data-tk="${esc(rk)}.${k}" value="${esc(feuNum(res.eff[rk]?.[k], FEU_TOT_DIGITS[k]) || '0')}"></td>` : '<td></td>').join('')}</tr>`).join('')}</tbody></table>
+  const editable = (rk, k, only) => (!only || only.includes(k)) && !(rk === 'rfnbo' && k === 'elec');
+  const fmt = (rk, k, src) => feuNum(src[rk]?.[k], FEU_TOT_DIGITS[k]) || '0';
+  const calcVal = (rk, k) => {
+    if (['wttI', 'ttwI', 'ghgI'].includes(k)) {
+      const c = res.calc[rk]; if (!c || !('wtt' in c)) return '';
+      const den = c.energyC;
+      const v = !den ? 0 : k === 'wttI' ? c.wtt * 1000 / den : k === 'ttwI' ? c.ttw * 1000 / den : res.fwind * (c.wtt + c.ttw) * 1000 / den;
+      return feuNum(v, 2) || '0';
+    }
+    return fmt(rk, k, res.calc);
+  };
+  const w = modal('Edit Fuel EU Totals', `<div class="feu-totedit"><table class="grid compact feu-tbl">
+      <thead><tr><th class="nosort">Energy consumption</th>${FEU_TOT_COLS.map(([, l, h]) => `<th class="nosort">${l}${h ? ` <span class="feu-help" title="${esc(h)}">?</span>` : ''}</th>`).join('')}</tr></thead>
+      <tbody>${FEU_TOT_ROWS.map(([rk, l, only]) => `<tr><td>${esc(l)}</td>${FEU_TOT_COLS.map(([k]) => editable(rk, k, only)
+        ? `<td><input type="number" step="any" data-tk="${esc(rk)}.${k}" value="${esc(fmt(rk, k, res.eff))}"></td>` : '<td></td>').join('')}</tr>`).join('')}</tbody></table>
       <p class="er-create-error" id="feuTotErr" role="alert" hidden></p></div>`,
     '<span class="feu-foot"><button type="button" class="btn" id="feuTotSave">Save</button><button type="button" class="btn" id="feuTotReset">Reset</button></span><button type="button" class="btn" id="feuTotClose">Close</button>',
     { className: 'mp-xml-dialog feu-totedit-dialog' });
   const q = x => $(x, w.el), err = q('#feuTotErr');
+  const key = i => { const t = i.dataset.tk, d = t.lastIndexOf('.'); return [t.slice(0, d), t.slice(d + 1)]; };
   q('#feuTotClose').onclick = w.close;
-  const run = async totals => {
+  q('#feuTotReset').onclick = () => w.el.querySelectorAll('[data-tk]').forEach(i => { const [rk, k] = key(i); i.value = calcVal(rk, k); });
+  q('#feuTotSave').onclick = async () => {
+    const totals = {};
+    for (const i of w.el.querySelectorAll('[data-tk]')) {
+      const [rk, k] = key(i);
+      if (i.value.trim() !== '' && +i.value !== +calcVal(rk, k)) totals[i.dataset.tk] = +i.value;
+    }
     q('#feuTotSave').disabled = q('#feuTotReset').disabled = true;
     try { await save({ totals }); w.close(); }
     catch (e) { q('#feuTotSave').disabled = q('#feuTotReset').disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
-  };
-  q('#feuTotReset').onclick = () => run({});
-  q('#feuTotSave').onclick = () => {
-    const totals = {};
-    for (const i of w.el.querySelectorAll('[data-tk]')) {
-      const [rk, k] = [i.dataset.tk.slice(0, i.dataset.tk.lastIndexOf('.')), i.dataset.tk.slice(i.dataset.tk.lastIndexOf('.') + 1)];
-      const calc = feuNum(res.calc[rk]?.[k], FEU_TOT_DIGITS[k]) || '0';
-      if (i.value.trim() !== '' && +i.value !== +calc) totals[i.dataset.tk] = +i.value;
-    }
-    run(totals);
   };
 }
 // Küçük düzenleme pencereleri (Wind / Ice, Voluntary)
@@ -6885,6 +6993,7 @@ async function renderEmissionReportDetail(id, tab) {
       if (tab === 'consumers') return feuConsumersHtml(report.sources || [], feuCanEdit());
       if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period, company });
       if (tab === 'ghg') return feuGhgHtml(feuRes(), report.period);
+      if (tab === 'docs') return feuDocsHtml(feuContent().docs || [], feuCanEdit());
       if (tab === 'noncompliant') return `<div class="er-res"><table class="grid compact feu-tbl">
           <thead><tr><th class="nosort">Port</th><th class="nosort">ATA / From Date</th><th class="nosort">ATD / To Date</th><th class="nosort">Time at Berth</th><th class="nosort">Reason</th></tr></thead>
           <tbody><tr><td colspan="5" class="none">No records found!</td></tr></tbody></table></div>`;
@@ -7011,14 +7120,14 @@ async function renderEmissionReportDetail(id, tab) {
       case 'report-revision': {
         const versions = events.filter(e => !e.rejected && (e.note || '').startsWith(ER_DOCV))
           .sort((a, b) => new Date(a.at) - new Date(b.at))
-          .map((e, i) => ({ ...e, version: i + 1, user: (e.note.split('|')[1] || '').trim() }))
+          .map((e, i) => ({ ...e, version: i + 1, user: (e.note.split('|')[1] || '').trim(), obs: (e.note.split('|')[2] || '').trim() }))
           .reverse();
         const entity = t => ({ Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System' })[t] || t || '';
         const rows = versions.map(v => `<tr>
             <td class="act"><button type="button" class="actbtn split" data-er-ver="${v.version}">Actions<i></i></button></td>
             <td>${erDateTime(v.at)}</td><td>${v.version}</td><td>${esc(erDetailStatus(v.to))}</td>
-            <td>${esc(v.user)}</td><td>${esc(entity(v.actorOrgType))}</td><td>${esc(v.actorOrgName || '')}</td><td></td></tr>`).join('');
-        const canGen = canWrite && (report.editable ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status));
+            <td>${esc(v.user)}</td><td>${esc(entity(v.actorOrgType))}</td><td>${esc(v.actorOrgName || '')}</td><td>${esc(v.obs)}</td></tr>`).join('');
+        const canGen = canWrite && (isFeu || (report.editable ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status)));
         return `<div class="er-res"><table class="grid compact">
             <colgroup><col class="c-act"><col style="width:10%"><col style="width:8%"><col style="width:15%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col></colgroup>
             <thead>
@@ -7161,12 +7270,21 @@ async function renderEmissionReportDetail(id, tab) {
       return true;
     }
     if ('feuDerog' in d) {
-      const g = feuContent().derog || {}, ice = String(feuSnap().ship?.ice || '');
-      feuFormDialog('Edit ice/wind derogations', [
-        { type: 'checkbox', key: 'iceClass', label: 'Benefit from the Ice Class (FuelEU Annex V)', value: g.iceClass, disabled: !ice || ice === 'No Ice Class' },
+      const g = feuContent().derog || {}, ice = String(feuSnap().ship?.ice || ''), iceShip = Boolean(ice) && ice !== 'No Ice Class';
+      const dlg = feuFormDialog('Edit ice/wind derogations', [
+        { type: 'checkbox', key: 'iceClass', label: 'Benefit from the Ice Class (FuelEU Annex V)', value: iceShip, disabled: true },
         { type: 'checkbox', key: 'sailingIce', label: 'Benefit from sailing in ice (FuelEU Annex V)', value: g.sailingIce },
         { type: 'checkbox', key: 'wind', label: 'Benefit from wind factor (FuelEU Annex I)', value: g.wind },
-      ], v => feuSave({ derog: v }));
+      ], v => feuSave({ derog: { ...v, iceClass: iceShip } }));
+      $('[data-f="sailingIce"]', dlg.el).addEventListener('change', e => {
+        if (!e.target.checked) return;
+        const m = modal('Warning', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+          <p>To exclude the additional energy used due to sailing in ice conditions from the calculation of the compliance balance the following information shall be reported:
+          the date, time and position when entering and leaving the ice conditions, the amount of each type of fuel consumed and the distance travelled when sailing in ice
+          conditions as well as the total distance travelled for all voyages during the reporting period.</p></div>`,
+          '<button type="button" class="btn" id="feuIceOk">OK</button>', { stacked: true, className: 'annual-fill-dialog feu-warn' });
+        $('#feuIceOk', m.el).onclick = m.close;
+      });
       return true;
     }
     if ('feuWind' in d) {
@@ -7177,8 +7295,9 @@ async function renderEmissionReportDetail(id, tab) {
       return true;
     }
     if ('feuTotals' in d) { openFeuTotalsEdit(feuRes(), feuSave); return true; }
+    if ('feuAdddoc' in d) { openFeuAddDocument(report.period, doc => feuSave({ docs: [...(feuContent().docs || []), doc] })); return true; }
     if ('feuVol' in d) {
-      feuFormDialog('Voluntary Reporting', [{ type: 'textarea', key: 'info', label: 'Additional information to facilitate the understanding of the reported data', value: feuContent().voluntary?.info }],
+      feuFormDialog('Voluntary Reporting', [{ type: 'textarea', key: 'info', label: 'Additional information to facilitate the understanding of FuelEU Report', value: feuContent().voluntary?.info }],
         v => feuSave({ voluntary: v }));
       return true;
     }
@@ -7203,10 +7322,25 @@ async function renderEmissionReportDetail(id, tab) {
     }
   }
 
+  detail.addEventListener('click', event => {
+    const a = event.target.closest('[data-feu-doc]');
+    if (!a) return;
+    event.preventDefault();
+    const d = (feuContent().docs || []).slice().sort((x, y) => String(x.at).localeCompare(String(y.at)))[+a.dataset.feuDoc];
+    if (d?.data) { const l = document.createElement('a'); l.href = d.data; l.download = d.file; l.click(); }
+  });
   detail.onclick = event => {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
     if (isFeu && feuClick(button, event)) return;
+    if (button.hasAttribute('data-er-genver')) {
+      const n = (report.events || []).filter(e => !e.rejected && (e.note || '').startsWith(ER_DOCV)).length;
+      openGenerateVersion(isFeu ? 'Generate FEU RP document version' : 'Generate ER document version', report, n, async obs => {
+        report = await api.generateReportVersion(id, obs);
+        if (detail.isConnected) { draw(); erFlashStatus(detail); }
+      });
+      return;
+    }
     const { erNav, erMenu, erTab, erTransition } = button.dataset;
     if (erNav) {
       location.hash = erNav === 'ship' ? shipPath : state.role === 'company' ? '#private/myfleet' : ROLES[state.role].home;
@@ -7249,8 +7383,6 @@ async function renderEmissionReportDetail(id, tab) {
       event.stopPropagation();
       popup(button, '<div class="item" data-go="download">Download</div><div class="item disabled">Edit</div><div class="item disabled">Delete</div>',
         go => { if (go === 'download') window.print(); });
-    } else if (button.hasAttribute('data-er-genver')) {
-      toast('A new ER document version is generated when the report is submitted to the verifier.');
     } else if (erTransition === 'Gonder' || erTransition === 'IdareyeSun') {
       // THETIS: onay → yükleniyor → durum "Submitted to Verifier" / "Submitted to Commission" (isteğe bağlı belge sürümü)
       const toCommission = erTransition === 'IdareyeSun';
@@ -7259,12 +7391,13 @@ async function renderEmissionReportDetail(id, tab) {
           <p>${isFeu ? 'FuelEU Report' : 'Emission Report'} status will be changed to <b>${target}</b>.</p>
           <p>${toCommission ? 'This finalizes the emission report workflow. The report can no longer be amended by the company.'
             : 'Company will not be able to amend the report while report is submitted to verifier.'}</p>
+          ${isFeu && !toCommission ? '<p>Please confirm the status change. A FuelEU Report document version will be generated.</p>' : `
           <p>Please indicate if a new document version should be generated and confirm the status change.</p>
-          <label class="l"><input type="checkbox" id="erGenVer"> ${isFeu ? 'Generate FEU RP document version' : 'Generate ER document version'}</label></div>`,
+          <label class="l"><input type="checkbox" id="erGenVer"> Generate ER document version</label>`}</div>`,
         '<button type="button" class="btn dark" id="erSubOk">Confirm</button><button type="button" class="btn" id="erSubCancel">Cancel</button>');
       $('#erSubCancel').onclick = m.close;
       $('#erSubOk').onclick = () => {
-        const genVer = $('#erGenVer').checked;
+        const genVer = isFeu && !toCommission ? true : $('#erGenVer').checked;
         m.close();
         const user = (CURRENT_ME && (CURRENT_ME.fullName || CURRENT_ME.userName)) || '';
         perform(button, async () => {
@@ -7275,8 +7408,9 @@ async function renderEmissionReportDetail(id, tab) {
               new Promise(resolve => setTimeout(resolve, 700)),
             ]);
           } finally { overlay.remove(); }
+          if (CURRENT_ME) loadRealShips(CURRENT_ME);
           if (!detail.isConnected) return;
-          if (genVer && tab !== 'report-revision') { erFlashNext = true; location.hash = erDetailPath(id, 'report-revision'); return; }
+          if (genVer && !isFeu && tab !== 'report-revision') { erFlashNext = true; location.hash = erDetailPath(id, 'report-revision'); return; }
           draw(); erFlashStatus(detail);
         }, 'The report status could not be updated.');
       };
@@ -7291,6 +7425,7 @@ async function renderEmissionReportDetail(id, tab) {
         m.close();
         perform(button, async () => {
           report = await api.reportTransition(id, erTransition);
+          if (CURRENT_ME) loadRealShips(CURRENT_ME);
           if (detail.isConnected) { draw(); erFlashStatus(detail); }
         }, 'The report status could not be updated.');
       };
@@ -7675,7 +7810,8 @@ function fleetRows() {
     }
     for (const r of s._feus || []) {
       const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';
-      out.push({ ...s, report: `FEU: ${erDetailStatus(r.status)}`, period: r.period, periodNote, er: '', erStatus: '', _er: null, _feu: r });
+      out.push({ ...s, report: `FEU: ${erDetailStatus(r.status)}`, period: r.period, periodNote, er: '', erStatus: '', _er: null, _feu: r, mp: '',
+        _feuVerifier: (s._assignments || []).find(a => a.regime === 'FuelEu')?.verifierName || '' });
     }
   }
   return out.map((r, i) => (r.key === i ? r : { ...r, key: i }));

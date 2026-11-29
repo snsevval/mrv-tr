@@ -42,5 +42,13 @@ public class FeuReportTests(PostgresApiFactory factory) : IClassFixture<Postgres
         Assert.Equal(90, detail.GetProperty("content").GetProperty("totals").GetProperty("target").GetInt32());
         var bad = await c.PutAsJsonAsync($"/api/emission-reports/{id}/content", new[] { 1, 2 });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+
+        // "Generate FEU RP document version": durum değişmeden sürüm olayı + gözlem notu
+        var ver = await c.PostAsJsonAsync($"/api/emission-reports/{id}/versions", new { observations = "ilk sürüm" });
+        ver.EnsureSuccessStatusCode();
+        var after = JsonDocument.Parse(await ver.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Taslak", after.GetProperty("status").GetString());
+        Assert.Contains(after.GetProperty("events").EnumerateArray(), e => e.GetProperty("trigger").GetString() == "SurumUretildi"
+            && e.GetProperty("note").GetString()!.EndsWith("|ilk sürüm"));
     }
 }
