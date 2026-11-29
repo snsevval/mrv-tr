@@ -2041,3 +2041,7 @@ textarea { resize: none !important; }
 .feu-totedit th:first-child, .feu-totedit td:first-child { width: 24%; }
 .feu-totedit input { width: 100%; min-width: 0; max-width: none; height: 22px; font-size: 11px; }
 .feu-totedit input::-webkit-inner-spin-button { display: none; }
+/* Ship › Company (kapsam başına şirket) */
+.ship-company .sv-grid { grid-template-columns: 175px minmax(0, 1fr) 175px minmax(0, 1fr) 195px minmax(0, 1fr); }
+.ship-company .sv-grid .k { white-space: nowrap; }
+.ship-company .feu-help { vertical-align: middle; }

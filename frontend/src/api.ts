@@ -36,6 +36,10 @@ export interface Assignment {
 
 export interface FleetShip extends Ship {
   assignments: Assignment[]
+  /** Şirketin üstlendiği yasal kapsamlar: MrvEts / FuelEu */
+  scopes?: string[]
+  /** Her kapsamı üstlenen şirket (THETIS Company sütunu) */
+  scopeCompanies?: { scope: string; company: string; mine: boolean; effectiveDate: string }[]
 }
 
 export interface FleetResponse {
@@ -94,6 +98,7 @@ export interface ShipLookup {
   flag?: string
   inActiveFleet?: boolean
   inMyFleet?: boolean
+  freeScopes?: string[]
   lastCompany?: string | null
   lastEndDate?: string | null
   partialReports?: { period: number; company: string; status: string; fromDate?: string | null; toDate?: string | null }[]
@@ -450,7 +455,7 @@ export const api = {
   async authorizedVerifiers(): Promise<{ verifiers: AuthorizedVerifier[] }> {
     return ok<{ verifiers: AuthorizedVerifier[] }>(await fetch('/api/fleet/verifiers', opts))
   },
-  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string }): Promise<void> {
+  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[] }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },
   // Add ship: IMO ile ara → gemi bilgisi + önceki şirketin doğrulanmış kısmi raporları
@@ -489,8 +494,8 @@ export const api = {
   async lookupShip(imo: string): Promise<ShipLookup> {
     return ok<ShipLookup>(await fetch(`/api/fleet/ships/lookup/${encodeURIComponent(imo)}`, opts))
   },
-  async releaseShip(imo: string): Promise<void> {
-    await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/release`, jsonPost({})))
+  async releaseShip(imo: string, scope?: string): Promise<void> {
+    await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/release`, jsonPost(scope ? { scope } : {})))
   },
   async assignVerifier(imo: string, verifierId: string, regime: Regime): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/assign-verifier`, jsonPost({ verifierId, regime })))

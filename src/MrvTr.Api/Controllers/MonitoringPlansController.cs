@@ -40,8 +40,8 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         return (user, org, null);
     }
 
-    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId) =>
-        db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId
+    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
+        db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
 
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
@@ -67,7 +67,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
 
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-            .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
         if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
@@ -233,7 +233,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
             SELECT * FROM "MonitoringPlans" WHERE "Id" = {id} AND "CompanyId" = {org.Id} FOR UPDATE
             """).FirstOrDefaultAsync(token);
         if (plan is null) return NotFound();
-        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Forbid();
         if (!EquipmentIsEditable(plan.Status))
             return Conflict(new { message = "This monitoring plan no longer allows equipment or emission source changes." });
 
@@ -303,7 +303,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (plan is null) return (null, null, null, NotFound());
         bool allowed = org!.Type switch
         {
-            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id),
+            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime),
             OrganizationType.Dogrulayici => plan.Status != MonitoringPlanStatus.Taslak && await HasActiveAssignment(plan.ShipId, plan.Regime, org.Id),
             _ => false,
         };
@@ -399,7 +399,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         var source = await db.MonitoringPlans.Include(p => p.Ship).AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id && p.Status != MonitoringPlanStatus.Silindi);
         if (source is null) return NotFound();
-        if (!await HasActiveResponsibility(source.ShipId, org.Id)) return Forbid();
+        if (!await HasActiveResponsibility(source.ShipId, org.Id, source.Regime)) return Forbid();
 
         var sections = (req.Sections ?? []).Distinct().ToArray();
         var imos = (req.Imos ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToArray();
@@ -436,7 +436,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         foreach (var imo in imos)
         {
             var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-                .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org.Id
+                .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(source.Regime)
                     && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
             if (period is null) { discarded.Add(new { imo, name = (string?)null, reason = "Ship is not in your fleet." }); continue; }
             var ship = period.Ship;
@@ -521,7 +521,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (raw.Length > 50_000) return BadRequest(new { message = "Section content is too long." });
         var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
         if (plan is null) return NotFound();
-        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Forbid();
         if (!EquipmentIsEditable(plan.Status)) return Conflict(new { message = "Only a plan in Draft or Under Revision status can be edited." });
         var sections = string.IsNullOrEmpty(plan.SectionsJson)
             ? new System.Text.Json.Nodes.JsonObject()
@@ -542,7 +542,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
         var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
         if (plan is null) return NotFound();
-        if (!await HasActiveResponsibility(plan.ShipId, org.Id)) return Forbid();
+        if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Forbid();
         if (!EquipmentIsEditable(plan.Status)) return Conflict(new { message = "Only a plan in Draft or Under Revision status can be edited." });
         if (body.CreationDate > DateOnly.FromDateTime(DateTime.UtcNow)) return UnprocessableEntity(new { message = "Creation date cannot be in the future." });
         plan.CreationDate = body.CreationDate;
@@ -589,7 +589,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         var requiredType = MonitoringPlanWorkflow.ActorFor(trigger);
         bool authorized = org!.Type == requiredType && requiredType switch
         {
-            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id),
+            OrganizationType.Sirket => plan.CompanyId == org.Id && await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime),
             OrganizationType.Dogrulayici => await HasActiveAssignment(plan.ShipId, plan.Regime, org.Id),
             _ => false,
         };
@@ -696,7 +696,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
             .Join(db.Organizations, a => a.VerifierId, o => o.Id, (a, o) => o.Name).FirstOrDefaultAsync();
         var canEditEquipment = EquipmentIsEditable(plan.Status) && actor.Type == OrganizationType.Sirket &&
             plan.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
-            await HasActiveResponsibility(plan.ShipId, actor.Id);
+            await HasActiveResponsibility(plan.ShipId, actor.Id, plan.Regime);
         return new
         {
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),

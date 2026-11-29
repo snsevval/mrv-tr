@@ -38,8 +38,8 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         return (user, org, null);
     }
 
-    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId) =>
-        db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId
+    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
+        db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
 
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
@@ -71,7 +71,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
 
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-            .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
         if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
@@ -172,9 +172,9 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
 
         var reports = db.EmissionReports.Where(r => r.Id == id && r.CompanyId == org.Id);
-        var shipId = await reports.Select(r => (Guid?)r.ShipId).SingleOrDefaultAsync(token);
-        if (shipId is null) return NotFound();
-        if (!await HasActiveResponsibility(shipId.Value, org.Id)) return Forbid();
+        var target = await reports.Select(r => new { r.ShipId, r.Regime }).SingleOrDefaultAsync(token);
+        if (target is null) return NotFound();
+        if (!await HasActiveResponsibility(target.ShipId, org.Id, target.Regime)) return Forbid();
 
         // The conditional delete also protects a draft which is submitted concurrently.
         // THETIS C18: "Company deletes" yalnız Draft ve Under Revision durumlarından
@@ -402,7 +402,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             SELECT * FROM "EmissionReports" WHERE "Id" = {id} AND "CompanyId" = {org.Id} FOR UPDATE
             """).FirstOrDefaultAsync(token);
         if (report is null) return NotFound();
-        if (!await HasActiveResponsibility(report.ShipId, org.Id)) return Forbid();
+        if (!await HasActiveResponsibility(report.ShipId, org.Id, report.Regime)) return Forbid();
         if (!report.IsEditable)
             return Conflict(new { message = "This emission report no longer allows equipment or emission source changes." });
 
@@ -438,7 +438,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         var requiredType = EmissionReportWorkflow.ActorFor(trigger);
         bool authorized = org!.Type == requiredType && requiredType switch
         {
-            OrganizationType.Sirket => report.CompanyId == org.Id && await HasActiveResponsibility(report.ShipId, org.Id),
+            OrganizationType.Sirket => report.CompanyId == org.Id && await HasActiveResponsibility(report.ShipId, org.Id, report.Regime),
             OrganizationType.Dogrulayici => await HasActiveAssignment(report.ShipId, report.Regime, org.Id),
             OrganizationType.YetkiliIdare => true, // yetki alanı; ilk sürümde idare tek (M6'da yetki alanı daraltılır)
             _ => false,
@@ -574,7 +574,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             .Select(a => a.Verifier.Name).FirstOrDefaultAsync();
         var canEditEquipment = r.IsEditable && actor.Type == OrganizationType.Sirket &&
             r.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
-            await HasActiveResponsibility(r.ShipId, actor.Id);
+            await HasActiveResponsibility(r.ShipId, actor.Id, r.Regime);
         var canDelete = canEditEquipment && (r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi);
         var equipment = await db.MeasurementEquipment.AsNoTracking()
             .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)

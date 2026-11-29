@@ -567,20 +567,25 @@ const mpStatusOf = (r, code) => {
 };
 
 // THETIS v10.2 My Fleet: Verifier "MRV: … / FEU: …", Company "MRV/FEU: …" (rapor satırında yalnız o rejim)
+// (THETIS 7.0.1 videosu: kapsamlar farklı şirketlerde olabilir; aynıysa "MRV/FEU: …" tek satır)
 const fleetFeuVerifier = r => (r._assignments || []).find(a => a.regime === 'FuelEu')?.verifierName || r._feuVerifier || '';
-const fleetHasFeu = r => Boolean(fleetFeuVerifier(r) || (r._mpPlans || {}).FuelEu);
+const fleetMrvVerifier = r => (r._assignments || []).find(a => a.regime === 'Mrv')?.verifierName || '';
+const fleetScopeCo = (r, sc) => (r._scopeCompanies || []).find(x => x.scope === sc)?.company || '';
+const fleetPair = (m, f) => m && f && m === f ? `MRV/FEU: ${m}` : [m && `MRV: ${m}`, f && `FEU: ${f}`].filter(Boolean).join('\n');
 const fleetVerifierText = r => {
-  const f = fleetFeuVerifier(r);
+  const f = fleetFeuVerifier(r), m = fleetMrvVerifier(r) || (r._assignments?.length ? '' : r.verifier || '');
   if (r._feu) return f ? `FEU: ${f}` : '';
-  if (r._er) return mrv(r.verifier);
-  return [mrv(r.verifier), f ? `FEU: ${f}` : ''].filter(Boolean).join('\n');
+  if (r._er) return m ? `MRV: ${m}` : '';
+  return fleetPair(m, f);
 };
 const fleetCompanyText = r => {
-  const c = r.companyName || '';
-  if (!c) return '';
-  if (r._feu) return `FEU: ${c}`;
-  return !r._er && fleetHasFeu(r) ? `MRV/FEU: ${c}` : `MRV: ${c}`;
+  const has = (r._scopeCompanies || []).length;
+  const m = has ? fleetScopeCo(r, 'MrvEts') : r.companyName || '', f = has ? fleetScopeCo(r, 'FuelEu') : '';
+  if (r._feu) return (f || r.companyName) ? `FEU: ${f || r.companyName}` : '';
+  if (r._er) return (m || r.companyName) ? `MRV: ${m || r.companyName}` : '';
+  return fleetPair(m, f);
 };
+const fleetHasScope = (r, sc) => !r._imo || (r._scopes || ['MrvEts', 'FuelEu']).includes(sc);
 const fleetGt = r => { const g = r.gt ?? (r._imo ? shipParticulars(r).ship.gt : ''); return g === '' || g == null || isNaN(+g) ? null : +g; };
 
 const LIST_PAGES = {
@@ -618,7 +623,7 @@ const LIST_PAGES = {
       { key: 'period', label: 'Reporting Period', html: r => r.period ? r.period + (r.periodNote ? `<br>(${esc(r.periodNote)})` : '') : '',
         value: r => r.period ? r.period + (r.periodNote ? ` (${r.periodNote})` : '') : '' },
       { key: 'verifier', label: 'Verifier', html: r => esc(fleetVerifierText(r)).split('\n').join('<br>'), value: fleetVerifierText },
-      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)), value: fleetCompanyText },
+      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)).split('\n').join('<br>'), value: fleetCompanyText },
     ],
     actions: openShipActions,
     footer: () => `
@@ -839,7 +844,8 @@ function openCompanyActions(btn, row) {
 // Menu groups as in the reference photos. Only the MRV Monitoring Plan submenu (Edit, Clone, Delete) is visible
 // there; the other submenu items are placeholders.
 function openShipActions(btn, s) {
-  const sub = items => `<div class="menu sub">${items.map(([go, label]) => `<div class="item" data-go="${go}">${label}</div>`).join('')}</div>`;
+  const sub = items => `<div class="menu sub">${items.map(([go, label, dis]) => dis
+    ? `<div class="item disabled" aria-disabled="true">${label}</div>` : `<div class="item" data-go="${go}">${label}</div>`).join('')}</div>`;
   const crud = p => [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']];
   const asg = s._assignments || [];
   // Gerçek MRV-TR filo işlemleri (yalnız gerçek gemi satırında; backend bağlı)
@@ -854,14 +860,16 @@ function openShipActions(btn, s) {
       go => { if (go === 'er-view') showShipEmissionReport(s._er.id); });
     return;
   }
+  // THETIS: yalnız şirketin üstlendiği yasal kapsamın (MRV/ETS · Fuel EU) işlemleri açıktır
+  const hasMrv = fleetHasScope(s, 'MrvEts'), hasFeu = fleetHasScope(s, 'FuelEu');
   const planItems = (p, regime) => !s._imo ? crud(p)
     : (s._mpPlans || {})[regime] ? [[`${p}-edit`, 'Edit'], [`${p}-clone`, 'Clone'], [`${p}-delete`, 'Delete']] : [[`${p}-create`, 'Create']];
   popup(btn, `${real}
-    <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
-    ${blocked ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
-    ${blocked ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
-    ${blocked ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
-    ${s._imo ? (blocked ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
+    <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet', !hasMrv], ['ship-rm-feu', 'Remove from Fuel EU fleet', !hasFeu]])}</div>
+    ${blocked || !hasMrv ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
+    ${blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
+    ${blocked || !hasFeu ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
+    ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`}`,
   async (go, it) => {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
@@ -881,10 +889,11 @@ function openShipActions(btn, s) {
       if (id) { location.hash = `#private/myfleet/ship/${encodeURIComponent(id)}/edit/ship`; return; }
     }
     // Ship › Remove from MRV/ETS fleet → sorumluluk dönemini kapatır (gerçek backend)
-    if (go === 'ship-rm-mrv') {
-      if (!s._imo) { toast(`Remove from MRV/ETS fleet — ${s.name}`); return; }
-      // THETIS: "Remove ship" bilgilendirmesi → Remove → "Confirm removing ship" → Confirm Removal → filodan düşer (In Fleet = No)
-      const ver = (s._assignments || []).filter(a => /mrv/i.test(a.regime)).map(a => a.verifierName).filter(Boolean)[0];
+    if (go === 'ship-rm-mrv' || go === 'ship-rm-feu') {
+      const feuScope = go === 'ship-rm-feu';
+      if (!s._imo) { toast(`${feuScope ? 'Remove from Fuel EU fleet' : 'Remove from MRV/ETS fleet'} — ${s.name}`); return; }
+      // THETIS: "Remove ship" bilgilendirmesi → Remove → "Confirm removing ship" → Confirm Removal → o kapsamın filosundan düşer
+      const ver = (s._assignments || []).filter(a => feuScope ? a.regime === 'FuelEu' : a.regime !== 'FuelEu').map(a => a.verifierName).filter(Boolean)[0];
       const info = modal('Remove ship', `<div class="rm-ship-text">
         <p>Please note that, since 5 June 2023, where a change of company occurs during a reporting period, the previous company shall submit a verified
           partial emissions report through THETIS MRV to the new company, the flag State, the Commission, and - as of January 2024 only - the administering
@@ -904,19 +913,18 @@ function openShipActions(btn, s) {
       $('#rmGo', info.el).onclick = () => {
         info.close();
         const sure = modal('Confirm removing ship', `<div class="rm-ship-text">
-          <p>Ship "${esc(s.name)}" IMO "${esc(s.imo)}" will be removed from your fleet list.</p>
+          <p>Ship "${esc(s.name)}" IMO "${esc(s.imo)}" will be removed from your ${feuScope ? 'Fuel EU' : 'MRV/ETS'} fleet list.</p>
           <p>Processed data will still be available for consultation in My Fleet list using the "In Fleet" filter set to "No".</p></div>`,
           '<button type="button" class="btn" id="rmYes">Confirm Removal</button><button type="button" class="btn" id="rmCancel">Cancel</button>',
           { className: 'mp-xml-dialog rm-ship-dialog' });
         $('#rmCancel', sure.el).onclick = sure.close;
         $('#rmYes', sure.el).onclick = async () => {
           sure.close();
-          try { await api.releaseShip(s._imo); await reloadFleet(); } catch (e) { toast((e && e.message) || 'Error'); }
+          try { await api.releaseShip(s._imo, feuScope ? 'FuelEu' : 'MrvEts'); await reloadFleet(); } catch (e) { toast((e && e.message) || 'Error'); }
         };
       };
       return;
     }
-    if (go === 'ship-rm-feu') { toast('Fuel EU fleet is not supported yet.'); return; }
     if (s._imo && /^(mp|feu)-(edit|create|delete|clone)$/.test(go)) {
       const [p, act] = go.split('-'), regime = p === 'mp' ? 'Mrv' : 'FuelEu';
       if (act === 'clone') {
@@ -967,7 +975,7 @@ function renderShipEdit(imo, tab) {
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo);
   if (!s) { $('#view').innerHTML = messageBoardHtml('myfleet') + '<div class="placeholder">Ship not found.</div>'; bindMessageBoard('myfleet'); return; }
   tab = SHIP_TABS.some(([k]) => k === tab) ? tab : 'voyage';
-  const noVerifier = s._imo && !(s._assignments || []).some(a => /mrv/i.test(a.regime));
+  const noVerifier = s._imo && fleetHasScope(s, 'MrvEts') && !(s._assignments || []).some(a => /mrv/i.test(a.regime));
   const mpSt = regime => { const p = (s._mpPlans || {})[regime]; return p ? (MP_STATUS_EN[p.status] || p.status) : ''; };
   $('#view').innerHTML = `${messageBoardHtml('myfleet')}
   ${noVerifier ? `<div class="ship-info-band"><b>ℹ Info!</b> Ship ${esc(s.name)} has no MRV verifier assigned</div>` : ''}
@@ -1042,7 +1050,7 @@ async function renderShipTab(imo, tab) {
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo) || {};
   // Bilgi sekmeleri
   if (tab === 'ship') { renderShipParticulars(box, s); return; }
-  if (tab === 'company') { box.innerHTML = `<div class="summary" style="margin-top:10px">${field('Company', s.companyName || '')}</div>`; return; }
+  if (tab === 'company') return renderShipCompany(imo, box, s);
   if (tab === 'verifier') return renderShipVerifier(imo, box, s);
   if (tab === 'docs') return renderShipDocs(imo, box);
   if (tab === 'figures' || tab === 'publication') { box.innerHTML = '<div class="placeholder">This section is not implemented yet.</div>'; return; }
@@ -1633,6 +1641,47 @@ function openCfgCompany(existing, startTab = 'details') {
   };
 }
 
+/* Ship > Company (THETIS 7.0.1): "Company responsible for MRV/ETS" ve "… for Fuel EU Maritime" — kapsam başına şirket */
+const shipNatureKey = (imo, scope) => `shipNature:${imo}:${scope}`;
+function shipScopeCompany(s, scope) {
+  const h = (s._scopeCompanies || []).find(x => x.scope === scope);
+  if (!h) return null;
+  const c = cfgCompanies().find(x => x.name === h.company) || {};
+  let nature = ''; try { nature = localStorage.getItem(shipNatureKey(s._imo || s.imo, scope)) || ''; } catch (e) { /* yok say */ }
+  return { holder: h, company: { nature: nature || (h.mine ? c.nature || 'ISM Company' : ''), number: h.mine ? c.number || '' : '', name: h.company,
+      ppb: h.mine ? c.ppb || '' : '', address: h.mine ? c.address || '' : '', city: h.mine ? c.city || '' : '', country: h.mine ? c.country || '' : '',
+      registration: h.mine ? c.registration || '' : '' },
+    contact: h.mine ? { name: '', title: '', jobTitle: '', address: '', email: '', phone: '', ...(c.contact || {}) } : {} };
+}
+function renderShipCompany(imo, box, s) {
+  const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  const help = t => ` <span class="feu-help" title="${esc(t)}">?</span>`;
+  const section = (scope, title) => {
+    const d = shipScopeCompany(s, scope);
+    if (!d) return '';
+    const c = d.company, k = d.contact;
+    return `<div class="sv-title">${title}</div>
+      ${feuKv([['Nature', c.nature], null, null, ['Number', c.number], ['Name', c.name], [`Principal place of business${help('Principal place of business of the company')}`, c.ppb],
+        ['Address', c.address], ['City', c.city], ['Country', c.country], ['Country of registration', c.registration], null, null,
+        [`Ship in Company effect date${help('Date from which the company is responsible for the ship under this legal scope')}`, fmtDMY(d.holder.effectiveDate)], null, null])}
+      <div class="sv-title">Contact Person</div>
+      ${feuKv([['Name', k.name], ['Title', k.title], ['Job Title', k.jobTitle], ['Address', k.address], ['Email', k.email], ['Telephone', k.phone]])}
+      ${d.holder.mine && canWrite ? `<button type="button" class="btn sv-edit" data-sc-edit="${scope}">Edit</button>` : ''}`;
+  };
+  box.innerHTML = `<div class="ship-verifier ship-company">${section('MrvEts', 'Company responsible for MRV/ETS')}${section('FuelEu', 'Company responsible for Fuel EU Maritime')}</div>`;
+  box.querySelectorAll('[data-sc-edit]').forEach(b => b.onclick = () => {
+    const scope = b.dataset.scEdit, d = shipScopeCompany(s, scope);
+    openFeuCompanyDialog(d, async next => {
+      const list = cfgCompanies(), i = list.findIndex(x => x.name === d.company.name);
+      const rec = { ...(i >= 0 ? list[i] : { id: String(Date.now()) }), ...next.company, contact: next.contact };
+      if (i >= 0) list[i] = rec; else list.push(rec);
+      cfgSave(list);
+      try { localStorage.setItem(shipNatureKey(imo, scope), next.company.nature || ''); } catch (e) { /* yok say */ }
+      renderShipCompany(imo, box, s);
+    }, 'Company');
+  });
+}
+
 /* Ship > Verifier (THETIS): MRV/ETS kapsamı için doğrulayıcı seçimi — atama buradan yapılır */
 const SV_FIELDS = v => [['Number', v.number], ['Name', v.name], ['Principal place of business', v.principalPlace],
   ['Address', v.address], ['City', v.city], ['Country', v.country],
@@ -1649,7 +1698,7 @@ async function renderShipVerifier(imo, box, s) {
     return a ? { assignment: a, v: verifiers.find(x => x.id === a.verifierId) || { name: a.verifierName } } : { assignment: null, v: null };
   };
   // MP doğrulayıcıdayken (Submitted to Verifier) o kapsamın doğrulayıcısı değiştirilemez
-  const editable = regime => canWrite && (s._mpPlans || {})[regime]?.status !== 'Dogrulayicida';
+  const editable = regime => canWrite && fleetHasScope(s, regime === 'FuelEu' ? 'FuelEu' : 'MrvEts') && (s._mpPlans || {})[regime]?.status !== 'Dogrulayicida';
   const section = (title, regime) => `<div class="sv-title">${title}</div>${svGrid(current(regime).v)}
     ${editable(regime) ? `<button type="button" class="btn sv-edit" data-sv-edit="${regime}">Edit</button>` : ''}`;
   box.innerHTML = `<div class="ship-verifier">${section('Verifier for MRV/ETS', 'Mrv')}${section('Verifier for Fuel EU Maritime', 'FuelEu')}</div>`;
@@ -3065,7 +3114,8 @@ function openShipEmissionReportMenu(anchor, imo) {
   const canCreate = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
   const sh = SHIPS.find(x => x._imo === imo || x.imo === imo);
   const ers = sh?._ers || [], feus = sh?._feus || [];
-  const create = go => canCreate ? `<div class="item" data-go="${go}">Create new</div>` : '<div class="item" data-go="open-reports">View reports</div>';
+  const create = go => canCreate && fleetHasScope(sh || {}, go === 'create-feu' ? 'FuelEu' : 'MrvEts')
+    ? `<div class="item" data-go="${go}">Create new</div>` : '<div class="item" data-go="open-reports">View reports</div>';
   popup(anchor, `<div class="item">MRV <span>›</span><div class="menu sub">
     ${create('create-report')}
     ${ers.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
@@ -6561,14 +6611,14 @@ function feuShipTabHtml(snap, verifier, canEdit) {
     ${svGrid(verifier)}
   </div>`;
 }
-function openFeuCompanyDialog(snap, onSave) {
+function openFeuCompanyDialog(snap, onSave, title = 'FuelEU Company') {
   const c = { ...(snap.company || {}) }, k = { ...(snap.contact || {}) };
   const row = (id, label, v, req) => `<label class="k" for="${id}">${label}${req ? ' *' : ''}</label><input id="${id}" value="${esc(v ?? '')}" maxlength="200">`;
-  const w = modal('FuelEU Company', `<div class="mp-subtabs" role="tablist">
+  const w = modal(title, `<div class="mp-subtabs" role="tablist">
       <button type="button" class="active" data-st="c">Company</button><button type="button" data-st="p">Contact Person</button></div>
     <form id="feuCoForm" class="mp-ship-form" novalidate>
       <div class="mp-ship-pane" data-pane="c">
-        <label class="k" for="fcNature">Nature *</label><select id="fcNature">${['ISM Company', 'Shipowner'].map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        <label class="k" for="fcNature">Nature *</label><select id="fcNature">${['ISM Company', 'Shipowner', 'ISM Company, Shipowner'].map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>
         ${row('fcNumber', 'Number', c.number)}${row('fcName', 'Name', c.name, true)}${row('fcPpb', 'Principal place of business', c.ppb)}
         ${row('fcAddress', 'Address', c.address)}${row('fcCity', 'City', c.city)}${row('fcCountry', 'Country', c.country)}${row('fcReg', 'Country of registration', c.registration)}
       </div>
@@ -7786,6 +7836,7 @@ function mapRealShip(s, i, me, assignments, companyName) {
     company: '', companyName: companyName || '',
     verifier: (assignments || []).map(a => a.verifierName).join(', '),
     _assignments: assignments || [], _imo: s.imo,
+    _scopes: s.scopes || ['MrvEts', 'FuelEu'], _scopeCompanies: s.scopeCompanies || [],
     inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
     feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '',
     alert: shipMissingParticulars({ name: s.name, type: s.shipType, flag: s.flag }).length
@@ -7980,7 +8031,7 @@ function openAddShipPreview(results) {
   const org = CURRENT_ME?.organizationName || '';
   const companies = [...new Set([org, ...cfgCompanies().map(c => c.name)].filter(Boolean))];
   const rows = results.map(r => {
-    const addable = Boolean(r.found && !r.inActiveFleet);
+    const addable = Boolean(r.found && (r.freeScopes ? r.freeScopes.length > 0 : !r.inActiveFleet));
     const comment = !r.found ? 'Ship not found'
       : r.inMyFleet ? 'Ship already in your fleet'
       : r.inActiveFleet ? `Ship claimed by ${r.lastCompany || 'another company'}. The ship must be removed from its fleet before it can be added`
@@ -8043,12 +8094,15 @@ function openAddShipPreview(results) {
   $('#asClose', el).onclick = m.close;
   $('#asAdd', el).onclick = () => {
     const err = $('#asErr2', el); err.hidden = true;
-    if (!msValues(scope).includes('MRV/ETS')) { err.textContent = 'Fuel EU fleet is not supported yet. Please select the MRV/ETS legal scope.'; err.hidden = false; return; }
-    openConfirmAddShips(rows.filter(r => r.addable), $('#asCo', el).value, m);
+    const scopes = msValues(scope);
+    if (!scopes.length) { err.textContent = 'Please select the legal scope.'; err.hidden = false; return; }
+    openConfirmAddShips(rows.filter(r => r.addable), $('#asCo', el).value, m, scopes);
   };
 }
 
-function openConfirmAddShips(ships, company, preview) {
+function openConfirmAddShips(ships, company, preview, scopes = ['MRV/ETS']) {
+  const scopeText = [...scopes].sort().reverse().join(', ');
+  const scopeKeys = scopes.map(x => x === 'Fuel EU' ? 'FuelEu' : 'MrvEts');
   const ov = preview.el.closest('.overlay') || preview.el; ov.style.display = 'none';
   const dmy = d => d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '';
   const verified = r => {
@@ -8058,7 +8112,7 @@ function openConfirmAddShips(ships, company, preview) {
   };
   const n = ships.length;
   const c = modal('Confirm addition of ship', `<div class="as-confirm">
-      <p>Please confirm the addition of ${AS_PLURAL(n, 'ship', 'ships')} to your fleet for the company <b>${esc(company)}</b> in the scope of MRV/ETS.</p>
+      <p>Please confirm the addition of ${AS_PLURAL(n, 'ship', 'ships')} to your fleet for the company <b>${esc(company)}</b> in the scope of ${esc(scopeText)}.</p>
       <p>As the emission before effect date are of the responsibility of the previous company, if the expected verified emissions are missing, please
         contact the previous company to rectify the missing data <b>before adding the relevant ship(s) to your fleet</b>. Once in your Fleet, the
         previous company will not be able to report the missing data.</p>
@@ -8066,7 +8120,7 @@ function openConfirmAddShips(ships, company, preview) {
         the "Docs" tab and the correspondent emissions records entered under the ship page.</p></div>
     <table class="grid as-grid"><thead><tr><th>IMO <span class="arrow">↑</span></th><th>Name</th><th>Legal Scopes to be added</th><th>Effect Date</th>
       <th>Verified MRV ER for the year of the effect date</th></tr></thead>
-      <tbody>${ships.map(r => `<tr><td>${esc(r.imo)}</td><td>${esc(r.name || '')}</td><td>MRV/ETS</td><td>${dmy(r.date)}</td>
+      <tbody>${ships.map(r => `<tr><td>${esc(r.imo)}</td><td>${esc(r.name || '')}</td><td>${esc(scopeText)}</td><td>${dmy(r.date)}</td>
         <td class="ell" title="${esc(verified(r))}">${esc(verified(r))}</td></tr>`).join('')}</tbody></table>
     <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="right">Displaying 1 - ${n} of ${n}</span></div>
     <p class="er-create-error" id="asErr3" role="alert" hidden></p>`,
@@ -8080,7 +8134,8 @@ function openConfirmAddShips(ships, company, preview) {
     const err = $('#asErr3', c.el); err.hidden = true;
     try {
       for (const r of ships)
-        await api.registerShip({ imo: r.imo, name: r.name, shipType: r.shipType || undefined, flag: r.flag || undefined, effectiveDate: r.date });
+        await api.registerShip({ imo: r.imo, name: r.name, shipType: r.shipType || undefined, flag: r.flag || undefined, effectiveDate: r.date,
+          scopes: r.freeScopes ? scopeKeys.filter(k => r.freeScopes.includes(k)) : scopeKeys });
       c.close(); preview.close();
       await reloadFleet();
     } catch (e) { err.textContent = (e && e.message) || 'Could not add the ship'; err.hidden = false; b.disabled = false; }

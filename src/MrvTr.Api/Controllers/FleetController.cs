@@ -39,7 +39,8 @@ public partial class FleetController : ControllerBase
     private const string InPortCategory = "Within port";
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null);
+    public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null);
+    public record ReleaseShipRequest(LegalScope? Scope = null);
     public record AssignVerifierRequest(Guid VerifierId, Regime Regime);
     public record RegimeRequest(Regime Regime);
 
@@ -61,23 +62,38 @@ public partial class FleetController : ControllerBase
         var (org, error) = await GetCompanyAsync();
         if (error is not null) return error;
 
-        var shipIds = await db.ResponsibilityPeriods
+        var mine = await db.ResponsibilityPeriods
             .Where(rp => rp.CompanyId == org!.Id && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
-            .Select(rp => rp.ShipId).Distinct().ToListAsync();
+            .Select(rp => new { rp.ShipId, rp.Scope, rp.StartDate }).ToListAsync();
+        var shipIds = mine.Select(m => m.ShipId).Distinct().ToList();
 
         var ships = await db.Ships.Where(s => shipIds.Contains(s.Id)).OrderBy(s => s.Imo).ToListAsync();
+        // THETIS: Company sütunu her kapsamı üstlenen şirketi gösterir (kapsamlar farklı şirketlerde olabilir)
+        var holders = await db.ResponsibilityPeriods
+            .Where(rp => shipIds.Contains(rp.ShipId) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
+            .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.Company.Name, rp.StartDate }).ToListAsync();
 
         var assignments = await db.VerifierAssignments
             .Where(a => shipIds.Contains(a.ShipId) && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
             .Select(a => new { a.Id, a.ShipId, a.VerifierId, VerifierName = a.Verifier.Name, a.Regime, a.StartDate })
             .ToListAsync();
 
-        var result = ships.Select(s => new
+        var result = ships.Select(s =>
         {
-            s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
-            assignments = assignments
-                .Where(a => a.ShipId == s.Id)
-                .Select(a => new { a.Id, a.VerifierId, a.VerifierName, regime = a.Regime, startDate = a.StartDate })
+            var myScopes = mine.Where(m => m.ShipId == s.Id).Select(m => m.Scope).Distinct().ToList();
+            return new
+            {
+                s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
+                scopes = myScopes.Select(x => x.ToString()),
+                scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
+                {
+                    scope = h.Scope.ToString(), h.company, mine = h.CompanyId == org!.Id, effectiveDate = h.StartDate,
+                }),
+                // doğrulayıcılar yalnız şirketin üstlendiği kapsamlarda görünür
+                assignments = assignments
+                    .Where(a => a.ShipId == s.Id && myScopes.Contains(LegalScopes.Of(a.Regime)))
+                    .Select(a => new { a.Id, a.VerifierId, a.VerifierName, regime = a.Regime, startDate = a.StartDate }),
+            };
         });
 
         // THETIS: filodan çıkarılan gemiler "In Fleet = No" ile görüntülenmeye devam eder (işlenmiş veriler)
@@ -138,14 +154,15 @@ public partial class FleetController : ControllerBase
         if (string.IsNullOrWhiteSpace(req.Name))
             return BadRequest(new { message = "Gemi adı gerekli." });
 
+        var scopes = (req.Scopes is { Count: > 0 } ? req.Scopes : LegalScopes.All.ToList()).Distinct().ToList();
         var ship = await db.Ships.FirstOrDefaultAsync(s => s.Imo == imo);
         if (ship is not null)
         {
-            // Aynı anda tek sorumlu şirket: gemi başka aktif dönemdeyse reddet (önce bırakılmalı)
+            // Her kapsamda aynı anda tek sorumlu şirket: o kapsamda aktif dönem varsa reddet (önce bırakılmalı)
             bool activeElsewhere = await db.ResponsibilityPeriods.AnyAsync(rp =>
-                rp.ShipId == ship.Id && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+                rp.ShipId == ship.Id && scopes.Contains(rp.Scope) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
             if (activeElsewhere)
-                return Conflict(new { message = "Bu gemi şu an başka bir aktif sorumluluk döneminde." });
+                return Conflict(new { message = "Bu gemi seçilen kapsamda şu an başka bir aktif sorumluluk döneminde." });
         }
         else
         {
@@ -156,7 +173,8 @@ public partial class FleetController : ControllerBase
         // Ship and Company effect date (THETIS): geçmiş bir tarih olabilir; gelecekte olamaz (dönem aktif olmalı)
         var start = req.EffectiveDate ?? Today;
         if (start > Today) return BadRequest(new { message = "Effect date cannot be in the future." });
-        db.ResponsibilityPeriods.Add(new ResponsibilityPeriod { Ship = ship, CompanyId = org!.Id, StartDate = start });
+        foreach (var scope in scopes)
+            db.ResponsibilityPeriods.Add(new ResponsibilityPeriod { Ship = ship, CompanyId = org!.Id, StartDate = start, Scope = scope });
         await db.SaveChangesAsync();
         return Created($"/api/fleet/ships/{ship.Imo}", new { ship.Id, ship.Imo, ship.Name });
     }
@@ -169,8 +187,13 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
         var ship = await db.Ships.AsNoTracking().FirstOrDefaultAsync(s => s.Imo == imo);
         if (ship is null) return Ok(new { found = false });
-        bool active = await db.ResponsibilityPeriods.AnyAsync(rp =>
-            rp.ShipId == ship.Id && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        // kapsam bazında aktif sahipler: boş kapsam varsa gemi o kapsamda eklenebilir
+        var holders = await db.ResponsibilityPeriods.Where(rp =>
+            rp.ShipId == ship.Id && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
+            .Select(rp => new { rp.Scope, rp.CompanyId }).ToListAsync();
+        var freeScopes = LegalScopes.All.Where(sc => holders.All(h => h.Scope != sc)).Select(sc => sc.ToString()).ToList();
+        bool active = freeScopes.Count == 0;
+        bool inMyFleet = LegalScopes.All.All(sc => holders.Any(h => h.Scope == sc && h.CompanyId == org!.Id));
         var partialReports = await db.EmissionReports.AsNoTracking()
             .Where(r => r.ShipId == ship.Id && r.CompanyId != org!.Id && r.Regime == Regime.Mrv &&
                 (r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.Dogrulandi || r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdareyeSunuldu ||
@@ -190,27 +213,30 @@ public partial class FleetController : ControllerBase
         var last = await db.ResponsibilityPeriods.AsNoTracking().Where(rp => rp.ShipId == ship.Id)
             .OrderByDescending(rp => rp.StartDate).Select(rp => new { rp.Company.Name, rp.CompanyId, rp.EndDate }).FirstOrDefaultAsync();
         return Ok(new { found = true, ship.Imo, ship.Name, ship.ShipType, ship.Flag, inActiveFleet = active,
-            inMyFleet = active && last?.CompanyId == org!.Id, lastCompany = last?.Name, lastEndDate = last?.EndDate, partialReports = partials });
+            inMyFleet, freeScopes, lastCompany = last?.Name, lastEndDate = last?.EndDate, partialReports = partials });
     }
 
     // --- Sorumluluğu bırak (dönemi kapat + o gemideki aktif atamaları da kapat) ---
     [HttpPost("ships/{imo}/release")]
-    public async Task<IActionResult> ReleaseShip(string imo)
+    public async Task<IActionResult> ReleaseShip(string imo, [FromBody] ReleaseShipRequest? req = null)
     {
         var (org, error) = await GetCompanyAsync();
         if (error is not null) return error;
 
-        var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
-                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        // THETIS: "Remove from MRV/ETS fleet" / "Remove from Fuel EU fleet" — yalnız o kapsamın dönemi kapanır (boşsa tümü)
+        var periods = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
+            .Where(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && (req == null || req.Scope == null || rp.Scope == req.Scope)
+                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today)).ToListAsync();
+        if (periods.Count == 0) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
-        period.EndDate = Today;
+        foreach (var p in periods) p.EndDate = Today;
+        var released = periods.Select(p => p.Scope).ToHashSet();
 
-        // Atama sorumluluğa bağlıdır: sorumluluk biterken aktif atamalar da kapanır
-        var active = await db.VerifierAssignments
-            .Where(a => a.ShipId == period.ShipId && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
-            .ToListAsync();
+        // Atama sorumluluğa bağlıdır: kapsamın sorumluluğu biterken o kapsamdaki aktif atamalar da kapanır
+        var shipId = periods[0].ShipId;
+        var active = (await db.VerifierAssignments
+            .Where(a => a.ShipId == shipId && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
+            .ToListAsync()).Where(a => released.Contains(LegalScopes.Of(a.Regime)));
         foreach (var a in active) a.EndDate = Today;
 
         await db.SaveChangesAsync();
@@ -225,9 +251,9 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
 
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "Bu gemide bu kapsamda aktif sorumluluğunuz yok." });
 
         var verifier = await db.Organizations
             .FirstOrDefaultAsync(o => o.Id == req.VerifierId && o.Type == OrganizationType.Dogrulayici);
@@ -263,9 +289,9 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
 
         // Güvenlik: gemi benim aktif sorumluluğumda olmalı
-        bool mine = await db.ResponsibilityPeriods.AnyAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+        bool mine = await db.ResponsibilityPeriods.AnyAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && rp.Scope == LegalScopes.Of(req.Regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (!mine) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (!mine) return NotFound(new { message = "Bu gemide bu kapsamda aktif sorumluluğunuz yok." });
 
         var assignment = await db.VerifierAssignments.Include(a => a.Ship)
             .FirstOrDefaultAsync(a => a.Ship.Imo == imo && a.Regime == req.Regime

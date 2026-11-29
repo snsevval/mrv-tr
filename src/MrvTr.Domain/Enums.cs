@@ -31,6 +31,22 @@ public enum Regime
 }
 
 /// <summary>
+/// THETIS yasal kapsam (legal scope): gemi MRV/ETS ve FuelEU kapsamlarında FARKLI şirketlerce üstlenilebilir.
+/// MRV/ETS/DCS rejimleri MrvEts kapsamına, FuelEU rejimi FuelEu kapsamına bağlıdır.
+/// </summary>
+public enum LegalScope
+{
+    MrvEts = 1,
+    FuelEu = 2
+}
+
+public static class LegalScopes
+{
+    public static LegalScope Of(Regime regime) => regime == Regime.FuelEu ? LegalScope.FuelEu : LegalScope.MrvEts;
+    public static readonly LegalScope[] All = [LegalScope.MrvEts, LegalScope.FuelEu];
+}
+
+/// <summary>
 /// Doğrulayıcı yetkisinin durumu (rapor Ek-E "Doğrulayıcı yetkisi(durum)").
 /// Bir doğrulayıcı bir gemiye/rejime ancak AKTİF 'Yetkili' durumu varken atanabilir.
 /// </summary>

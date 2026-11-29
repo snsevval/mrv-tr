@@ -38,7 +38,7 @@ public partial class MonitoringPlansController
             void Err(string m) { p.HasErrors = true; log.Add(new("ERROR", p.Imo, p.Line, $"{p.Imo}: {m}")); }
             if (!seen.Add(p.Imo)) { Err("Ship is included more than once in the file"); continue; }
             var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship).AsNoTracking()
-                .FirstOrDefaultAsync(rp => rp.Ship.Imo == p.Imo && rp.CompanyId == org.Id
+                .FirstOrDefaultAsync(rp => rp.Ship.Imo == p.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                     && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
             if (period is null) { notFound++; Err("Ship not found in My Fleet list"); continue; }
             found++;

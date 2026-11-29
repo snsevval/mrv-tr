@@ -15,6 +15,9 @@ public class ResponsibilityPeriod
     public Guid CompanyId { get; set; }
     public Organization Company { get; set; } = null!;
 
+    /// <summary>Yasal kapsam (MRV/ETS veya FuelEU). Her kapsam için ayrı dönem kaydı tutulur.</summary>
+    public LegalScope Scope { get; set; } = LegalScope.MrvEts;
+
     public DateOnly StartDate { get; set; }
 
     /// <summary>Yarı-açık aralık [StartDate, EndDate): bu tarihten itibaren sorumluluk yok. null = hâlâ sürüyor.</summary>

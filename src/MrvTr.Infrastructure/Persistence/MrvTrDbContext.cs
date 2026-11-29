@@ -72,6 +72,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ShipId, x.CompanyId, x.StartDate });
+            e.HasIndex(x => new { x.ShipId, x.Scope });
         });
 
         builder.Entity<VerifierAssignment>(e =>

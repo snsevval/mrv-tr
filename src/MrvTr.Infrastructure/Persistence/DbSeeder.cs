@@ -108,11 +108,13 @@ public static class DbSeeder
         var start = new DateOnly(2026, 1, 1);
 
         // --- Sorumluluk dönemleri: company1 → s1,s2,s3 ; company2 → s4 ---
-        db.ResponsibilityPeriods.AddRange(
-            new ResponsibilityPeriod { Ship = s1, Company = company1, StartDate = start },
-            new ResponsibilityPeriod { Ship = s2, Company = company1, StartDate = start },
-            new ResponsibilityPeriod { Ship = s3, Company = company1, StartDate = start },
-            new ResponsibilityPeriod { Ship = s4, Company = company2, StartDate = start });
+        // (THETIS: her yasal kapsam — MRV/ETS ve FuelEU — için ayrı dönem)
+        foreach (var scope in LegalScopes.All)
+            db.ResponsibilityPeriods.AddRange(
+                new ResponsibilityPeriod { Ship = s1, Company = company1, StartDate = start, Scope = scope },
+                new ResponsibilityPeriod { Ship = s2, Company = company1, StartDate = start, Scope = scope },
+                new ResponsibilityPeriod { Ship = s3, Company = company1, StartDate = start, Scope = scope },
+                new ResponsibilityPeriod { Ship = s4, Company = company2, StartDate = start, Scope = scope });
 
         // --- Doğrulayıcı yetkisi (akreditasyon durumu): verifier MRV ve ETS'te 'Yetkili' (DCS'te değil) ---
         db.VerifierAuthorizations.AddRange(

@@ -879,6 +879,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ShipId")
                         .HasColumnType("uuid");
 
@@ -888,6 +891,8 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyId");
+
+                    b.HasIndex("ShipId", "Scope");
 
                     b.HasIndex("ShipId", "CompanyId", "StartDate");
 
