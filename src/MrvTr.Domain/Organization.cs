@@ -15,6 +15,16 @@ public class Organization
     /// <summary>Şirketler için IMO şirket numarası (rapor FG-02).</summary>
     public string? ImoCompanyNumber { get; set; }
 
+    // --- Kurum künyesi (THETIS Verifier for MRV/ETS: Number, Address, City, Country, Principal place of business, NAB, Accreditation Number) ---
+    public string? Address { get; set; }
+    public string? City { get; set; }
+    public string? Country { get; set; }
+    public string? PrincipalPlaceOfBusiness { get; set; }
+    /// <summary>Doğrulayıcı: ulusal akreditasyon kuruluşu (NAB).</summary>
+    public string? Nab { get; set; }
+    /// <summary>Doğrulayıcı: akreditasyon numarası.</summary>
+    public string? AccreditationNumber { get; set; }
+
     /// <summary>Sistem yönetimi onayı — onaylanmamış kurum iş işlemi yapamaz (rapor YG-001/002).</summary>
     public bool IsApproved { get; set; }
 }

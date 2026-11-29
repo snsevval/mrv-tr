@@ -943,6 +943,7 @@ function renderShipEdit(imo, tab) {
   if (!s) { $('#view').innerHTML = messageBoardHtml('myfleet') + '<div class="placeholder">Ship not found.</div>'; bindMessageBoard('myfleet'); return; }
   tab = SHIP_TABS.some(([k]) => k === tab) ? tab : 'voyage';
   const noVerifier = s._imo && !(s._assignments || []).some(a => /mrv/i.test(a.regime));
+  const mpSt = regime => { const p = (s._mpPlans || {})[regime]; return p ? (MP_STATUS_EN[p.status] || p.status) : ''; };
   $('#view').innerHTML = `${messageBoardHtml('myfleet')}
   ${noVerifier ? `<div class="ship-info-band"><b>ℹ Info!</b> Ship ${esc(s.name)} has no MRV verifier assigned</div>` : ''}
   <section class="detail">
@@ -952,14 +953,14 @@ function renderShipEdit(imo, tab) {
       <button class="btn split" id="mpMenu">Monitoring Plan<i></i></button>
       <button class="btn split" id="erMenu">Emission Report<i></i></button>
       <span class="right">
-        <button class="btn" id="dlBtn">Download</button>
+        <button class="btn split" id="dlBtn" disabled>Download<i></i></button>
         <button class="btn" id="printBtn">Print to PDF</button>
         <button class="btn" id="histBtn">Data history</button>
       </span>
     </div>
     <div class="summary mp">
-      ${field('IMO', s.imo)}${field('Name', s.name)}${field('MRV MP status', '—')}
-      ${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}${field('MRV ER status', s.er || '—')}
+      ${field('IMO', s.imo)}${field('Name', s.name)}${field('MRV MP status', mpSt('Mrv'))}${field('MRV ER status', s.er || '')}
+      ${field('Ship type', s.type || '')}${fieldHtml('Flag', flag(s.flag))}${field('FEU MP status', mpSt('FuelEu'))}${field('FEU RP status', '')}
     </div>
     <div class="tabs mp-tabs">${SHIP_TABS.map(([k, l]) => `<button data-stab="${k}"${k === tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('')}</div>
     <div id="shipTab"><span class="l">loading…</span></div>
@@ -1608,37 +1609,58 @@ function openCfgCompany(existing, startTab = 'details') {
 }
 
 /* Ship > Verifier (THETIS): MRV/ETS kapsamı için doğrulayıcı seçimi — atama buradan yapılır */
+const SV_FIELDS = v => [['Number', v.number], ['Name', v.name], ['Principal place of business', v.principalPlace],
+  ['Address', v.address], ['City', v.city], ['Country', v.country],
+  ['Registered By', v.registeredBy], ['NAB', v.nab], ['Accreditation Number', v.accreditationNumber]];
+const svGrid = v => `<div class="sv-grid">${SV_FIELDS(v || {}).map(([k, x]) => `<span class="k">${k}</span><span class="v" title="${esc(x || '')}">${esc(x || '')}</span>`).join('')}</div>`;
 async function renderShipVerifier(imo, box, s) {
   const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu' && s._imo;
   const asg = s._assignments || [];
   let verifiers = [];
   try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* liste boş kalsın */ }
   if (!box.isConnected) return;
-  const scope = { Mrv: 'MRV/ETS', Ets: 'ETS', Dcs: 'DCS', FuelEu: 'Fuel EU' };
-  box.innerHTML = `<table class="grid compact ship-verifier-grid" style="margin-top:10px">
-      <thead><tr><th></th><th>Legal scope</th><th>Verifier</th><th>Assigned since</th></tr></thead>
-      <tbody>${asg.length ? asg.map(a => `<tr>
-        <td><button type="button" class="btn" data-sv-rm="${esc(a.regime)}"${canWrite ? '' : ' disabled'}>Remove</button></td>
-        <td>${esc(scope[a.regime] || a.regime)}</td><td>${esc(a.verifierName)}</td><td>${esc(fmtDMY(a.startDate) || '')}</td></tr>`).join('')
-        : '<tr><td colspan="4">No verifier assigned.</td></tr>'}</tbody></table>
-    ${canWrite ? `<div class="ship-verifier-form">
-      <label>Verifier<select id="svVer">${verifiers.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}</select></label>
-      <label>Legal scope<select id="svReg"></select></label>
-      <button type="button" class="btn" id="svSave"${verifiers.length ? '' : ' disabled'}>Select verifier</button>
-      <p class="er-create-error" id="svErr" role="alert" hidden></p></div>` : ''}`;
-  const reload = async msg => { await loadRealShips(CURRENT_ME); toast(msg); renderShipEdit(imo, 'verifier'); };
-  box.querySelectorAll('[data-sv-rm]').forEach(b => b.onclick = async () => {
-    if (!confirm('Remove the verifier from this ship?')) return;
-    try { await api.unassignVerifier(s._imo, b.dataset.svRm); await reload('Verifier removed'); } catch (e) { toast(e.message || 'Error'); }
-  });
-  const ver = $('#svVer', box); if (!ver) return;
-  const fill = () => { $('#svReg', box).innerHTML = ((verifiers.find(v => v.id === ver.value) || {}).regimes || [])
-    .map(r => `<option value="${esc(r)}">${esc(scope[r] || r)}</option>`).join(''); };
-  ver.onchange = fill; fill();
-  $('#svSave', box).onclick = async () => {
-    const err = $('#svErr', box); err.hidden = true;
-    try { await api.assignVerifier(s._imo, ver.value, $('#svReg', box).value); await reload('Verifier selected'); }
-    catch (e) { err.textContent = e.message || 'Could not select the verifier.'; err.hidden = false; }
+  const current = regime => {
+    const a = asg.find(x => x.regime === regime);
+    return a ? { assignment: a, v: verifiers.find(x => x.id === a.verifierId) || { name: a.verifierName } } : { assignment: null, v: null };
+  };
+  // MP doğrulayıcıdayken (Submitted to Verifier) o kapsamın doğrulayıcısı değiştirilemez
+  const editable = regime => canWrite && (s._mpPlans || {})[regime]?.status !== 'Dogrulayicida';
+  const section = (title, regime) => `<div class="sv-title">${title}</div>${svGrid(current(regime).v)}
+    ${editable(regime) ? `<button type="button" class="btn sv-edit" data-sv-edit="${regime}">Edit</button>` : ''}`;
+  box.innerHTML = `<div class="ship-verifier">${section('Verifier for MRV/ETS', 'Mrv')}${section('Verifier for Fuel EU Maritime', 'FuelEu')}</div>`;
+  box.querySelectorAll('[data-sv-edit]').forEach(b => b.onclick = () => openShipVerifierEdit(imo, s, b.dataset.svEdit, verifiers, current(b.dataset.svEdit)));
+}
+
+function openShipVerifierEdit(imo, s, regime, verifiers, cur) {
+  const list = verifiers.filter(v => (v.regimes || []).includes(regime));
+  const label = v => `${v.number ? `${v.number} - ` : ''}${v.name}`;
+  const help = 'Select the accredited verifier responsible for the verification of the ship';
+  const initial = cur.assignment ? cur.assignment.verifierId : '';
+  const m = modal(regime === 'Mrv' ? 'MRV/ETS Verifier' : 'Fuel EU Verifier', `<div class="sv-edit-form">
+      <label for="svPick">Verifier <span class="as-help" title="${help}" aria-label="${help}">?</span></label>
+      <select id="svPick"><option value="" disabled hidden>Name or number</option><option value="-">-</option>
+        ${list.map(v => `<option value="${esc(v.id)}">${esc(label(v))}</option>`).join('')}</select></div>
+    <div id="svDetail"></div><p class="er-create-error" id="svErr" role="alert" hidden></p>`,
+    '<span><button type="button" class="btn" id="svSave">Save</button><button type="button" class="btn" id="svReset">Reset</button></span><button type="button" class="btn" id="svClose">Close</button>',
+    { className: 'mp-xml-dialog sv-dialog' });
+  const pick = $('#svPick', m.el);
+  const show = () => { $('#svDetail', m.el).innerHTML = svGrid(list.find(v => v.id === pick.value) || null); };
+  const reset = () => { pick.value = initial; show(); };
+  pick.onchange = show; reset();
+  $('#svReset', m.el).onclick = reset;
+  $('#svClose', m.el).onclick = m.close;
+  $('#svSave', m.el).onclick = async () => {
+    const err = $('#svErr', m.el); err.hidden = true;
+    const next = pick.value;
+    if (!next) { err.textContent = 'Please select a verifier.'; err.hidden = false; return; }
+    const b = $('#svSave', m.el); b.disabled = true;
+    try {
+      if (cur.assignment && cur.assignment.verifierId !== next) await api.unassignVerifier(s._imo, regime);
+      if (next !== '-' && (!cur.assignment || cur.assignment.verifierId !== next)) await api.assignVerifier(s._imo, next, regime);
+      m.close();
+      await loadRealShips(CURRENT_ME);
+      renderShipEdit(imo, 'verifier');
+    } catch (e) { err.textContent = (e && e.message) || 'Could not save the verifier.'; err.hidden = false; b.disabled = false; }
   };
 }
 
@@ -7138,61 +7160,160 @@ async function reloadFleet() {
 // Gemi ekle (yeni sorumluluk dönemi) → /api/fleet/ships
 // Add ship (THETIS): IMO ile ara → gemi bilgisi, Ship and Company effect date, şirket, nature, legal scope;
 // önceki şirketin doğrulanmış kısmi raporu varsa bilgilendirme → Confirm
+const AS_PLURAL = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function openAddShip() {
+  const m = modal('Add ship', `<p class="as-intro">Companies shall submit Emission Reports for ships under their responsibility throughout
+      the reporting period or for ships which they took responsibility during the reporting period</p>
+    <div class="tabs as-tabs"><button type="button" class="active" data-as-tab="imo">Search by IMO number</button><button type="button" data-as-tab="file">Search by file</button></div>
+    <div class="as-pane" data-as-pane="imo"><label for="asImo">IMO number</label><input id="asImo" maxlength="10" autocomplete="off"></div>
+    <div class="as-pane" data-as-pane="file" hidden><label for="asFile">File</label><input id="asFile" type="file" accept=".txt,.csv,text/plain,text/csv"></div>
+    <p class="er-create-error" id="asErr" role="alert" hidden></p>`,
+    '<button type="button" class="btn" id="asSearch">Search</button><button type="button" class="btn" id="asCancel">Cancel</button>',
+    { className: 'mp-xml-dialog as-dialog' });
+  const err = $('#asErr', m.el);
+  const fail = t => { err.textContent = t; err.hidden = false; };
+  let tab = 'imo';
+  m.el.querySelectorAll('[data-as-tab]').forEach(b => b.onclick = () => {
+    tab = b.dataset.asTab;
+    m.el.querySelectorAll('[data-as-tab]').forEach(x => x.classList.toggle('active', x === b));
+    m.el.querySelectorAll('[data-as-pane]').forEach(x => { x.hidden = x.dataset.asPane !== tab; });
+    err.hidden = true;
+  });
+  $('#asCancel', m.el).onclick = m.close;
+  $('#asImo', m.el).onkeydown = e => { if (e.key === 'Enter') $('#asSearch', m.el).click(); };
+  $('#asSearch', m.el).onclick = async () => {
+    err.hidden = true;
+    let imos;
+    if (tab === 'imo') imos = [$('#asImo', m.el).value.trim()].filter(Boolean);
+    else {
+      const f = $('#asFile', m.el).files[0];
+      if (!f) return fail('Please select a file.');
+      imos = (await f.text()).split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    }
+    imos = [...new Set(imos)];
+    if (!imos.length) return fail('Please enter an IMO number.');
+    const bad = imos.filter(x => !/^\d{7}$/.test(x));
+    if (bad.length) return fail(`Invalid IMO number: ${bad.slice(0, 5).join(', ')}`);
+    const btn = $('#asSearch', m.el); btn.disabled = true;
+    try {
+      const results = await Promise.all(imos.map(imo => api.lookupShip(imo).then(r => ({ ...r, imo })).catch(() => ({ found: false, imo }))));
+      m.close();
+      openAddShipPreview(results);
+    } catch (e) { fail((e && e.message) || 'Search failed'); btn.disabled = false; }
+  };
+  $('#asImo', m.el).focus();
+}
+
+function openAddShipPreview(results) {
   const today = new Date().toISOString().slice(0, 10);
-  const company = CURRENT_ME?.organizationName || '';
-  const body = `<div class="add-ship-form">
-    <div class="form-row"><label for="asImo">IMO number *</label><div class="fr-field add-ship-search">
-      <input id="asImo" maxlength="10"><button type="button" class="btn" id="asSearch">Search</button></div></div>
-    <div class="form-row"><label for="asName">Name *</label><div class="fr-field"><input id="asName"></div></div>
-    <div class="form-row"><label for="asType">Ship type</label><div class="fr-field"><input id="asType"></div></div>
-    <div class="form-row"><label for="asFlag">Flag</label><div class="fr-field"><input id="asFlag"></div></div>
-    <div class="form-row"><label for="asDate">Ship and Company effect date *</label><div class="fr-field"><input id="asDate" type="date" value="${today}" max="${today}"></div></div>
-    <div class="form-row"><label>Company</label><div class="fr-field"><input value="${esc(company)}" disabled></div></div>
-    <div class="form-row"><label for="asNature">Nature of the company *</label><div class="fr-field"><select id="asNature">
-      <option>ISM Company</option><option>Shipowner</option><option>Other organisation or person</option></select></div></div>
-    <div class="form-row"><label>Legal scope *</label><div class="fr-field">
-      <label class="l"><input type="checkbox" id="asMrv" checked> MRV/ETS</label>
-      <label class="l"><input type="checkbox" id="asFeu" disabled> FuelEU</label></div></div>
-    <p id="asInfo" class="l" hidden></p>
-    <p id="asErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p></div>`;
-  const m = modal('Add ship', body, `<button class="btn dark" id="asGo">Confirm</button><button class="btn" id="asCancel">Close</button>`);
-  let found = null;
-  $('#asCancel').onclick = m.close;
-  $('#asSearch').onclick = async () => {
-    const imo = $('#asImo').value.trim();
-    $('#asErr').textContent = ''; $('#asInfo').hidden = true;
+  const org = CURRENT_ME?.organizationName || '';
+  const companies = [...new Set([org, ...cfgCompanies().map(c => c.name)].filter(Boolean))];
+  const rows = results.map(r => {
+    const addable = Boolean(r.found && !r.inActiveFleet);
+    const comment = !r.found ? 'Ship not found'
+      : r.inMyFleet ? 'Ship already in your fleet'
+      : r.inActiveFleet ? `Ship claimed by ${r.lastCompany || 'another company'}. The ship must be removed from its fleet before it can be added`
+      : r.lastCompany ? `Ship claimed by ${r.lastCompany}${r.lastEndDate ? ` until ${fmtDMY(r.lastEndDate)}` : ''}. Previously reported data will remain available` : '';
+    return { ...r, addable, comment, date: '', partials: r.partialReports || [] };
+  }).sort((a, b) => a.imo.localeCompare(b.imo));
+  const found = rows.filter(r => r.found).length;
+  const ready = rows.filter(r => r.addable).length;
+  const partial = rows.filter(r => r.partials.length).length;
+  const help = 'Date from which the company is responsible for the ship';
+  const m = modal('Add ship preview', `<div class="as-counts">
+      <p>${AS_PLURAL(found, 'ship', 'ships')} found</p>
+      <p>${AS_PLURAL(rows.length - found, 'ship', 'ships')} not found</p>
+      <p>${AS_PLURAL(ready, 'ship', 'ships')} ready to be added to your MRV/ETS fleet</p>
+      <p>0 ships ready to be added to your Fuel EU fleet</p>
+      <p>${AS_PLURAL(partial, 'ship has', 'ships have')} verified partial emissions report</p>
+      <p>Please consult Comments column for details on ships not available to be added</p>
+      <p class="gap">If available, please identify the company responsible for MRV/ETS and/or for Fuel EU legal scope, the nature of the company and the effect date.</p>
+      <p class="gap">Ship details may not be up-to-date. Please add ships if and only if the IMO number is correct.</p></div>
+    <div class="as-grid-wrap"><table class="grid as-grid">
+      <colgroup><col style="width:7%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col><col style="width:9%"></colgroup>
+      <thead><tr><th>IMO <span class="arrow">↑</span></th><th>Name</th><th>Flag</th><th>Ship type</th><th>ISM Company</th><th>Shipowner</th>
+        <th>Ship in compa… effect date * <span class="as-help" title="${help}" aria-label="${help}">?</span></th><th>Source</th><th>Comments</th><th></th></tr></thead>
+      <tbody id="asRows"></tbody></table>
+      <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="right" id="asCount"></span></div></div>
+    <div class="as-form">
+      <label for="asCo">Company taking responsibility *</label><select id="asCo">${companies.map(c => `<option${c === org ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <label>Nature of the Company *</label>${msHtml('asNature', ['ISM Company', 'Shipowner'], [])}
+      <label>Under the legal scope *</label>${msHtml('asScope', ['Fuel EU', 'MRV/ETS'], [])}<span></span><span></span>
+    </div>
+    <p class="er-create-error" id="asErr2" role="alert" hidden></p>`,
+    '<button type="button" class="btn" id="asAdd" disabled>Add ships found</button><button type="button" class="btn" id="asClose">Close</button>',
+    { className: 'mp-xml-dialog as-preview' });
+  const el = m.el;
+  const nature = $('#asNature', el), scope = $('#asScope', el);
+  const valid = () => {
+    const add = rows.filter(r => r.addable);
+    return add.length > 0 && add.every(r => r.date && r.date <= today) && $('#asCo', el).value && msValues(nature).length && msValues(scope).length;
+  };
+  const sync = () => { $('#asAdd', el).disabled = !valid(); };
+  const draw = () => {
+    $('#asRows', el).innerHTML = rows.length ? rows.map((r, i) => `<tr>
+        <td>${esc(r.imo)}</td><td class="ell" title="${esc(r.name || '')}">${esc(r.name || '')}</td><td>${r.flag ? flag(r.flag) : ''}</td>
+        <td class="ell" title="${esc(r.shipType || '')}">${esc(r.shipType || '')}</td>
+        <td class="ell" title="${esc(r.lastCompany ? `MRV: ${r.lastCompany}` : '')}">${esc(r.lastCompany ? `MRV: ${r.lastCompany}` : '')}</td><td></td>
+        <td>${r.addable ? `<input type="date" data-as-date="${i}" value="${esc(r.date)}" max="${today}">` : ''}</td>
+        <td>${r.found ? 'THETIS-MRV' : ''}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
+        <td><button type="button" class="btn split" data-as-act="${i}">Actions<i></i></button></td></tr>`).join('')
+      : '<tr><td colspan="10" class="none">No records found!</td></tr>';
+    $('#asCount', el).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
+    el.querySelectorAll('[data-as-date]').forEach(inp => inp.oninput = inp.onchange = () => { rows[+inp.dataset.asDate].date = inp.value; sync(); });
+    el.querySelectorAll('[data-as-act]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      popup(b, '<div class="item" data-go="rm">Remove</div>', () => { rows.splice(+b.dataset.asAct, 1); draw(); sync(); });
+    });
+  };
+  [nature, scope].forEach(x => { bindMs(x); x.addEventListener('change', sync); });
+  $('#asCo', el).onchange = sync;
+  draw();
+  $('#asClose', el).onclick = m.close;
+  $('#asAdd', el).onclick = () => {
+    const err = $('#asErr2', el); err.hidden = true;
+    if (!msValues(scope).includes('MRV/ETS')) { err.textContent = 'Fuel EU fleet is not supported yet. Please select the MRV/ETS legal scope.'; err.hidden = false; return; }
+    openConfirmAddShips(rows.filter(r => r.addable), $('#asCo', el).value, m);
+  };
+}
+
+function openConfirmAddShips(ships, company, preview) {
+  const ov = preview.el.closest('.overlay') || preview.el; ov.style.display = 'none';
+  const dmy = d => d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '';
+  const verified = r => {
+    const year = +r.date.slice(0, 4);
+    const p = r.partials.find(x => +x.period === year);
+    return p ? `${p.period}${p.fromDate ? ` (from ${erDM(p.fromDate)} to ${erDM(p.toDate)})` : ''}` : '';
+  };
+  const n = ships.length;
+  const c = modal('Confirm addition of ship', `<div class="as-confirm">
+      <p>Please confirm the addition of ${AS_PLURAL(n, 'ship', 'ships')} to your fleet for the company <b>${esc(company)}</b> in the scope of MRV/ETS.</p>
+      <p>As the emission before effect date are of the responsibility of the previous company, if the expected verified emissions are missing, please
+        contact the previous company to rectify the missing data <b>before adding the relevant ship(s) to your fleet</b>. Once in your Fleet, the
+        previous company will not be able to report the missing data.</p>
+      <p>For ships where a verified report has been entered for the year of the effect date, the report of the previous company will be available in
+        the "Docs" tab and the correspondent emissions records entered under the ship page.</p></div>
+    <table class="grid as-grid"><thead><tr><th>IMO <span class="arrow">↑</span></th><th>Name</th><th>Legal Scopes to be added</th><th>Effect Date</th>
+      <th>Verified MRV ER for the year of the effect date</th></tr></thead>
+      <tbody>${ships.map(r => `<tr><td>${esc(r.imo)}</td><td>${esc(r.name || '')}</td><td>MRV/ETS</td><td>${dmy(r.date)}</td>
+        <td class="ell" title="${esc(verified(r))}">${esc(verified(r))}</td></tr>`).join('')}</tbody></table>
+    <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="right">Displaying 1 - ${n} of ${n}</span></div>
+    <p class="er-create-error" id="asErr3" role="alert" hidden></p>`,
+    '<button type="button" class="btn" id="asConfirm">Confirm</button><button type="button" class="btn" id="asBack">Close</button>',
+    { stacked: true, className: 'mp-xml-dialog as-confirm-dialog' });
+  const back = () => { c.close(); ov.style.display = ''; };
+  $('#asBack', c.el).onclick = back;
+  $('.modal-x', c.el) && ($('.modal-x', c.el).onclick = back);
+  $('#asConfirm', c.el).onclick = async () => {
+    const b = $('#asConfirm', c.el); b.disabled = true;
+    const err = $('#asErr3', c.el); err.hidden = true;
     try {
-      found = await api.lookupShip(imo);
-      if (!found.found) { $('#asInfo').textContent = 'Ship not found in the system. Enter the ship details to add it.'; $('#asInfo').hidden = false; return; }
-      $('#asName').value = found.name || ''; $('#asType').value = found.shipType || ''; $('#asFlag').value = found.flag || '';
-      if (found.inActiveFleet) { $('#asErr').textContent = 'This ship is currently in the fleet of another company. It must be released first.'; }
-    } catch (e) { $('#asErr').textContent = (e && e.message) || 'Search failed'; }
+      for (const r of ships)
+        await api.registerShip({ imo: r.imo, name: r.name, shipType: r.shipType || undefined, flag: r.flag || undefined, effectiveDate: r.date });
+      c.close(); preview.close();
+      await reloadFleet();
+    } catch (e) { err.textContent = (e && e.message) || 'Could not add the ship'; err.hidden = false; b.disabled = false; }
   };
-  const register = async () => {
-    try {
-      await api.registerShip({ imo: $('#asImo').value.trim(), name: $('#asName').value.trim(),
-        shipType: $('#asType').value.trim() || undefined, flag: $('#asFlag').value.trim() || undefined,
-        effectiveDate: $('#asDate').value || undefined });
-      m.close(); await reloadFleet(); toast('Ship added to the fleet');
-    } catch (e) { $('#asErr').textContent = (e && e.message) || 'Could not add the ship'; }
-  };
-  $('#asGo').onclick = async () => {
-    if (!$('#asMrv').checked) { $('#asErr').textContent = 'Select the legal scope.'; return; }
-    const imo = $('#asImo').value.trim();
-    if (!found || found.imo !== imo) { try { found = await api.lookupShip(imo); } catch (e) { found = null; } }
-    const partials = (found && found.partialReports) || [];
-    if (!partials.length) return register();
-    const info = modal('Add ship information message', `<div class="annual-fill-message">
-      <span class="annual-fill-icon" aria-hidden="true">!</span>
-      ${partials.map(r => `<p>A verified partial emission report for reporting period ${esc(r.period)} is available for this ship (${esc(r.company)}).</p>`).join('')}
-      <p>It can be downloaded in Ship &gt; Docs (Documents from previous company). Do you confirm adding the ship to your fleet?</p></div>`,
-      '<button type="button" class="btn" id="asInfoOk">Confirm</button><button type="button" class="btn" id="asInfoNo">Close</button>',
-      { stacked: true, className: 'annual-fill-dialog' });
-    $('#asInfoNo', info.el).onclick = info.close;
-    $('#asInfoOk', info.el).onclick = () => { info.close(); register(); };
-  };
-  $('#asImo').focus();
 }
 // Doğrulayıcı ata → yalnız o rejimde AKTİF 'Yetkili' kuruluşlar listelenir
 async function openAssignVerifier(s) {

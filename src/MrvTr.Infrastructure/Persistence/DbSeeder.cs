@@ -91,7 +91,9 @@ public static class DbSeeder
         // --- Kurumlar (rol adları işlevsel; AK-02 açık karar) ---
         var company1 = new Organization { Type = OrganizationType.Sirket, Name = "Örnek Denizcilik A.Ş.", ImoCompanyNumber = "1000001", IsApproved = true };
         var company2 = new Organization { Type = OrganizationType.Sirket, Name = "Diğer Denizcilik A.Ş.", ImoCompanyNumber = "1000002", IsApproved = true };
-        var verifier = new Organization { Type = OrganizationType.Dogrulayici, Name = "Örnek Doğrulama Kuruluşu", IsApproved = true };
+        var verifier = new Organization { Type = OrganizationType.Dogrulayici, Name = "Örnek Doğrulama Kuruluşu", IsApproved = true,
+            ImoCompanyNumber = "343", Address = "Rıhtım Caddesi 15, Karaköy", City = "İstanbul", Country = "Türkiye",
+            PrincipalPlaceOfBusiness = "worldwide", Nab = "TÜRKAK", AccreditationNumber = "AB-0343-DOG" };
         var authority = new Organization { Type = OrganizationType.YetkiliIdare, Name = "Yetkili İdare", IsApproved = true };
         var sysAdmin = new Organization { Type = OrganizationType.SistemYonetimi, Name = "Sistem İşletmecisi", IsApproved = true };
         db.Organizations.AddRange(company1, company2, verifier, authority, sysAdmin);

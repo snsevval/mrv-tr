@@ -100,12 +100,27 @@ public partial class FleetController : ControllerBase
         var auths = await db.VerifierAuthorizations
             .Where(va => va.Status == VerifierAuthorizationStatus.Yetkili
                 && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today))
-            .Select(va => new { va.VerifierId, VerifierName = va.Verifier.Name, va.Regime })
+            .Select(va => new { va.VerifierId, va.Verifier, va.Regime })
             .ToListAsync();
 
+        // THETIS "Registered By": doğrulayıcı kurumunu kaydeden (ilk) kullanıcı — ad (e-posta)
+        var ids = auths.Select(a => a.VerifierId).Distinct().ToList();
+        var registrars = await db.Users.Where(u => ids.Contains(u.OrganizationId))
+            .OrderBy(u => u.UserName).Select(u => new { u.OrganizationId, u.FullName, u.UserName, u.Email }).ToListAsync();
         var verifiers = auths
-            .GroupBy(a => new { a.VerifierId, a.VerifierName })
-            .Select(g => new { id = g.Key.VerifierId, name = g.Key.VerifierName, regimes = g.Select(x => x.Regime).ToList() });
+            .GroupBy(a => a.VerifierId)
+            .Select(g =>
+            {
+                var v = g.First().Verifier;
+                var r = registrars.FirstOrDefault(u => u.OrganizationId == v.Id);
+                return new
+                {
+                    id = v.Id, name = v.Name, regimes = g.Select(x => x.Regime).ToList(),
+                    number = v.ImoCompanyNumber, address = v.Address, city = v.City, country = v.Country,
+                    principalPlace = v.PrincipalPlaceOfBusiness, nab = v.Nab, accreditationNumber = v.AccreditationNumber,
+                    registeredBy = r is null ? null : $"{r.FullName ?? r.UserName}{(string.IsNullOrEmpty(r.Email) ? "" : $" ({r.Email})")}",
+                };
+            });
 
         return Ok(new { verifiers });
     }
@@ -160,8 +175,22 @@ public partial class FleetController : ControllerBase
             .Where(r => r.ShipId == ship.Id && r.CompanyId != org!.Id && r.Regime == Regime.Mrv &&
                 (r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.Dogrulandi || r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdareyeSunuldu ||
                  r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdariKararVerildi))
-            .Select(r => new { r.Period, company = r.Company.Name, status = r.Status.ToString() }).ToListAsync();
-        return Ok(new { found = true, ship.Imo, ship.Name, ship.ShipType, ship.Flag, inActiveFleet = active, partialReports });
+            .Select(r => new { r.Period, r.CompanyId, company = r.Company.Name, status = r.Status.ToString() }).ToListAsync();
+        // kısmi raporun tarih aralığı (Confirm addition of ship: "2024 (from 01/01 to 15/05)")
+        var periods = partialReports.Select(r => r.Period).ToList();
+        var annual = await db.AnnualEmissions.AsNoTracking()
+            .Where(a => a.ShipId == ship.Id && a.CompanyId != org!.Id && periods.Contains(a.Period)).ToListAsync();
+        var partials = partialReports.Select(r =>
+        {
+            var rec = annual.FirstOrDefault(a => a.CompanyId == r.CompanyId && a.Period == r.Period);
+            var range = rec is null ? ((DateOnly, DateOnly, bool)?)null : ReadAnnualRange(rec);
+            return new { r.Period, r.company, r.status, fromDate = range?.Item1, toDate = range?.Item2 };
+        }).ToList();
+        // Add ship preview: ISM Company sütunu = geminin son sorumlu şirketi
+        var last = await db.ResponsibilityPeriods.AsNoTracking().Where(rp => rp.ShipId == ship.Id)
+            .OrderByDescending(rp => rp.StartDate).Select(rp => new { rp.Company.Name, rp.CompanyId, rp.EndDate }).FirstOrDefaultAsync();
+        return Ok(new { found = true, ship.Imo, ship.Name, ship.ShipType, ship.Flag, inActiveFleet = active,
+            inMyFleet = active && last?.CompanyId == org!.Id, lastCompany = last?.Name, lastEndDate = last?.EndDate, partialReports = partials });
     }
 
     // --- Sorumluluğu bırak (dönemi kapat + o gemideki aktif atamaları da kapat) ---

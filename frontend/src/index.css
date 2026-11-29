@@ -1915,3 +1915,41 @@ textarea { resize: none !important; }
 .rm-ship-dialog .rm-ship-text p:last-child { margin-bottom: 4px; }
 .rm-ship-dialog .rm-ship-text ul { margin: 0 0 4px; padding-left: 37px; list-style: disc; }
 .rm-ship-dialog .rm-ship-text li { margin: 0; }
+
+/* ---- THETIS Add ship / Add ship preview / Confirm addition of ship ---- */
+.modal.as-dialog { width: 575px; }
+.as-dialog .as-intro { margin: 8px 4px 22px; font: 12px/16px Verdana, sans-serif; color: #000; }
+.as-dialog .as-tabs { margin: 0 4px; }
+.as-dialog .as-pane { display: grid; grid-template-columns: 136px 1fr; align-items: center; gap: 0 4px; padding: 14px 18px 18px 28px; }
+.as-dialog .as-pane[hidden] { display: none; }
+.as-dialog .as-pane label { font: 12px Verdana, sans-serif; color: #555; }
+.as-dialog .as-pane input { height: 24px; width: 100%; }
+.modal.as-preview { width: 1190px; max-width: 96vw; }
+.modal.as-confirm-dialog { width: 880px; max-width: 96vw; }
+.as-counts p, .as-confirm p { margin: 0; font: 12px/17px Verdana, sans-serif; color: #000; }
+.as-counts p.gap { margin-top: 12px; }
+.as-confirm p + p { margin-top: 14px; }
+.as-confirm { margin-bottom: 14px; }
+.as-grid-wrap { margin-top: 14px; }
+.as-grid { width: 100%; table-layout: fixed; }
+.as-grid td, .as-grid th { text-align: center; }
+.as-grid td.ell { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.as-grid input[type=date] { width: 100%; max-width: 120px; height: 24px; }
+.as-help { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; background: #1a8bb4;
+  color: #fff; font: 700 10px/1 Verdana, sans-serif; cursor: help; vertical-align: middle; }
+.as-form { display: grid; grid-template-columns: 200px 160px 165px 160px; align-items: center; gap: 8px 12px; margin: 22px 0 10px; font: 12px Verdana, sans-serif; color: #666; }
+.as-form select, .as-form .mp-ms-btn { height: 22px; font-size: 11.5px; }
+.as-form .mp-ms-list { left: 0; right: auto; width: 100%; }
+
+/* ---- THETIS Ship › Verifier ---- */
+.ship-verifier { padding: 10px 4px; }
+.ship-verifier .sv-title { font: 13.5px Verdana, sans-serif; color: #000; padding: 4px 0 6px; border-bottom: 1px solid #c8d3d8; margin: 8px 0 12px; }
+.sv-grid { display: grid; grid-template-columns: 175px minmax(0, 1fr) 175px minmax(0, 1fr) 175px minmax(0, 1fr); gap: 7px 0; font: 12px Verdana, sans-serif; }
+.sv-grid .k { color: #777; }
+.sv-grid .v { color: #000; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-right: 10px; }
+.ship-verifier .sv-edit { margin: 14px 0 10px; min-width: 70px; }
+.modal.sv-dialog { width: 830px; max-width: 96vw; }
+.sv-dialog .sv-grid { grid-template-columns: 100px minmax(0, 1.4fr) 70px minmax(0, 1fr) 175px minmax(0, 1fr); margin-top: 8px; }
+.sv-edit-form { display: grid; grid-template-columns: 110px 1fr; align-items: center; font: 12px Verdana, sans-serif; color: #777; }
+.sv-edit-form select { height: 22px; font-size: 12px; }
+.sv-dialog .modal-foot .btn + .btn { margin-left: 6px; }

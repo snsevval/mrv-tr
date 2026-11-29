@@ -93,13 +93,24 @@ export interface ShipLookup {
   shipType?: string
   flag?: string
   inActiveFleet?: boolean
-  partialReports?: { period: number; company: string; status: string }[]
+  inMyFleet?: boolean
+  lastCompany?: string | null
+  lastEndDate?: string | null
+  partialReports?: { period: number; company: string; status: string; fromDate?: string | null; toDate?: string | null }[]
 }
 
 export interface AuthorizedVerifier {
   id: string
   name: string
   regimes: Regime[]
+  number?: string | null
+  address?: string | null
+  city?: string | null
+  country?: string | null
+  principalPlace?: string | null
+  nab?: string | null
+  accreditationNumber?: string | null
+  registeredBy?: string | null
 }
 
 // M3 — ortak faaliyet kaydı (sefer) + izlenebilir hesap
