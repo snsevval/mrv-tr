@@ -321,6 +321,14 @@ export interface ReportEmissionSourceInput {
   equipmentDescription: string
   uncertainty: string
   technicalDescription: string
+  // MRV MP "CO₂ emission source" penceresi
+  sourceType?: string
+  name?: string
+  identificationNumber?: string
+  ratingPower?: number | null
+  sfoc?: number | null
+  installYear?: number | null
+  uncertaintyBasis?: string
 }
 
 export interface ReportEmissionSource extends ReportEmissionSourceInput {

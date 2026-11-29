@@ -3850,6 +3850,138 @@ function viewMonitoringRow(table, item) {
     '<button type="button" class="btn" data-row-close>Close</button>', { className: 'er-equipment-dialog' });
   $('[data-row-close]', w.el).onclick = w.close;
 }
+// MRV MP › Emission sources: THETIS "CO₂ emission source" penceresi
+const MP_SOURCE_TYPES = ['Main engine', 'Auxiliary engine', 'Boiler', 'Gas turbine', 'Inert gas generator', 'Other'];
+const MP_SOURCE_FUELS = ['Diesel oil (MDO)', 'Ethanol (ETHANOL)', 'Gas oil (MGO)', 'Heavy fuel oil (HFO)', 'Light fuel oil (LFO)',
+  'Liquefied natural gas (LNG)', 'Liquefied petroleum gas (Butane) (LPG_BUTANE)', 'Liquefied petroleum gas (Propane) (LPG_PROPANE)',
+  'Methanol (METHANOL)', 'Other (OTHER)'];
+const MP_MONITORING_METHODS = ['Method A: BDN and period stock takes of fuel tanks', 'Method B: Bunker fuel tank monitoring on-board',
+  'Method C: Flow meters for applicable combustion processes', 'Method D: Direct CO2 emissions measurement'];
+const MP_UNCERTAINTY_BASIS = ['Default values', 'Ship specific estimate'];
+const MRV_SOURCES_TABLE = {
+  label: 'Emission sources', singular: 'CO₂ emission source', variant: 'er-sources-grid',
+  fields: [
+    ['number', 'Number ↑'], ['identification', 'Identification'], ['sourceType', 'Type'],
+    ['fuelTypes', 'Potential fuel types to be used'], ['monitoringMethod', 'Monitoring method'],
+    ['equipmentDescription', 'Measuring<br>equipment description'], ['uncertainty', 'Level of<br>uncertainty +/- [%]'],
+  ],
+};
+const msSplit = (v, sep = ', ') => String(v || '').split(sep).map(x => x.trim()).filter(Boolean);
+// Çoklu seçim (THETIS: açılır liste + onay kutuları)
+const msHtml = (id, options, selected, placeholder = '') => `<div class="mp-ms" id="${id}" data-ph="${esc(placeholder)}">
+  <button type="button" class="mp-ms-btn"><span></span><i></i></button>
+  <div class="mp-ms-list" hidden>${options.length ? options.map(o => `<label><input type="checkbox" value="${esc(o)}"${selected.includes(o) ? ' checked' : ''}> ${esc(o)}</label>`).join('')
+    : '<span class="mp-ms-none">No records found!</span>'}</div></div>`;
+function bindMs(root) {
+  const btn = $('.mp-ms-btn', root), list = $('.mp-ms-list', root);
+  const text = () => {
+    const v = msValues(root);
+    $('span', btn).textContent = v.length ? v.join(', ') : root.dataset.ph;
+    btn.classList.toggle('ph', !v.length);
+  };
+  btn.onclick = e => {
+    e.stopPropagation();
+    const open = list.hidden;
+    root.closest('.modal')?.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; });
+    list.hidden = !open;
+  };
+  list.onclick = e => e.stopPropagation();
+  list.onchange = () => { root.classList.remove('invalid'); text(); };
+  text();
+  return text;
+}
+const msValues = root => [...root.querySelectorAll('input:checked')].map(i => i.value);
+// Eski serbest metin kayıtlar (ör. "HFO, MGO | MRV", "Method B – …") → pencere seçeneklerine eşlenir
+const legacyPick = (text, options, key) => {
+  const t = String(text || '').toUpperCase();
+  return options.filter(o => { const k = key(o); return k && new RegExp(`(^|[^A-Z_])${k}([^A-Z_]|$)`).test(t); });
+};
+function openMpSourceDialog(item, equipment, save, readOnly = false) {
+  const it = { ...(item || {}) };
+  if (item && !it.sourceType) {
+    it.name ||= it.identification || '';
+    it.sourceType = MP_SOURCE_TYPES.find(t => it.name.toLowerCase().includes(t.toLowerCase())) || '';
+    if (!msSplit(it.fuelTypes).some(f => MP_SOURCE_FUELS.includes(f)))
+      it.fuelTypes = legacyPick(it.fuelTypes, MP_SOURCE_FUELS, o => o.match(/\(([A-Z_]+)\)$/)?.[1]).join(', ');
+    if (!msSplit(it.monitoringMethod).some(m => MP_MONITORING_METHODS.includes(m)))
+      it.monitoringMethod = MP_MONITORING_METHODS.filter(m => String(it.monitoringMethod || '').toUpperCase().includes(m.slice(0, 8).toUpperCase())).join(', ');
+  }
+  const eqNames = equipment.map(e => e.name).filter(Boolean);
+  const num = (id, v, attrs) => `<input type="number" id="${id}" value="${esc(v ?? '')}" ${attrs}>`;
+  const row = (label, ctrl, req) => `<label class="k">${label}${req ? ' *' : ''}</label><div class="c">${ctrl}</div>`;
+  const body = `<form class="mp-src-form" id="mpSrcForm" novalidate>
+    ${row('Type', `<select id="srcType"><option value=""></option>${MP_SOURCE_TYPES.map(t => `<option${t === it.sourceType ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`, true)}
+    ${row('Name', `<input id="srcName" maxlength="200" value="${esc(it.name || '')}">`)}
+    ${row('Identification number', `<input id="srcIdNo" maxlength="100" value="${esc(it.identificationNumber || '')}">`)}
+    ${row('Rating power [kW]', num('srcPower', it.ratingPower, 'min="0" step="any"'))}
+    ${row('Specific fuel oil consumption [g / kW h]', num('srcSfoc', it.sfoc, 'min="0" step="any"'))}
+    ${row('Year of installation', num('srcYear', it.installYear, `min="1900" max="${new Date().getFullYear()}" step="1"`))}
+    <label class="k full" for="srcTech">Other technical description of emission source</label>
+    <textarea id="srcTech" class="full" rows="3" maxlength="2000">${esc(it.technicalDescription || '')}</textarea>
+    ${row('Potential fuel types to be used', msHtml('srcFuels', MP_SOURCE_FUELS, msSplit(it.fuelTypes), 'Fuel name or code'), true)}
+    ${row('Monitoring method', msHtml('srcMethods', MP_MONITORING_METHODS, msSplit(it.monitoringMethod)), true)}
+    <label class="k">Measuring equipment</label><div class="c help"><span class="mp-help" tabindex="0" aria-label="Help">?</span>${msHtml('srcEquip', eqNames, msSplit(it.equipmentDescription, '; '))}</div>
+    <label class="k full">Level of uncertainty associated with fuel monitoring *</label>
+    <div class="full mp-src-unc"><select id="srcUncB"><option value=""></option>${MP_UNCERTAINTY_BASIS.map(t => `<option${t === it.uncertaintyBasis ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <span>+/-</span>${num('srcUnc', it.uncertainty, 'min="0" max="100" step="any"')}<span>%</span></div>
+    <p class="er-create-error full" id="srcErr" role="alert" hidden></p></form>`;
+  const foot = readOnly ? '<span></span><button type="button" class="btn" id="srcCancel">Close</button>'
+    : '<span><button type="button" class="btn" id="srcSave">Save</button><button type="button" class="btn" id="srcReset">Reset</button></span><button type="button" class="btn" id="srcCancel">Cancel</button>';
+  const w = modal('CO₂ emission source', body, foot, { className: 'mp-src-dialog' });
+  const f = $('#mpSrcForm', w.el);
+  const ms = ['#srcFuels', '#srcMethods', '#srcEquip'].map(id => bindMs($(id, f)));
+  w.el.addEventListener('click', () => f.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; }));
+  // "?" üstüne gelince Help kutusu
+  const help = $('.mp-help', f); let tip = null;
+  const showHelp = () => {
+    if (tip) return;
+    tip = document.createElement('div'); tip.className = 'mp-help-tip';
+    tip.innerHTML = '<div class="h">Help<span>⊗</span></div><div class="b"><i>?</i>List of equipment as defined in the Measuring equipment tab</div>';
+    document.body.appendChild(tip);
+    const r = help.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, r.left - 200)}px`; tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 40)}px`;
+  };
+  const hideHelp = () => { tip?.remove(); tip = null; };
+  help.addEventListener('mouseenter', showHelp); help.addEventListener('focus', showHelp);
+  help.addEventListener('mouseleave', hideHelp); help.addEventListener('blur', hideHelp);
+  const close = () => { hideHelp(); w.close(); };
+  w.el.querySelector('.modal-x').onclick = close;
+  $('#srcCancel', w.el).onclick = close;
+  if (readOnly) { f.querySelectorAll('input, select, textarea, .mp-ms-btn').forEach(x => { x.disabled = true; }); return; }
+  const snapshot = [...f.querySelectorAll('input, select, textarea')].map(x => [x, x.type === 'checkbox' ? x.checked : x.value]);
+  $('#srcReset', w.el).onclick = () => {
+    snapshot.forEach(([x, v]) => { if (x.type === 'checkbox') x.checked = v; else x.value = v; });
+    f.querySelectorAll('.invalid').forEach(x => x.classList.remove('invalid'));
+    $('#srcErr', f).hidden = true; ms.forEach(t => t());
+  };
+  f.addEventListener('input', e => e.target.classList?.remove('invalid'));
+  $('#srcSave', w.el).onclick = async () => {
+    const err = $('#srcErr', f);
+    const val = id => $(id, f).value.trim();
+    const fuels = msValues($('#srcFuels', f)), methods = msValues($('#srcMethods', f));
+    const missing = [[$('#srcType', f), val('#srcType')], [$('#srcFuels', f), fuels.length], [$('#srcMethods', f), methods.length],
+      [$('#srcUncB', f), val('#srcUncB')], [$('#srcUnc', f), val('#srcUnc')]].filter(([, v]) => !v).map(([el]) => el);
+    missing.forEach(el => el.classList.add('invalid'));
+    const bad = [...f.querySelectorAll('input[type="number"]')].filter(x => !x.checkValidity());
+    bad.forEach(el => el.classList.add('invalid'));
+    if (missing.length || bad.length) {
+      err.textContent = missing.length ? 'Please fill in all mandatory fields (*).' : 'Please enter valid numeric values.';
+      err.hidden = false; return;
+    }
+    const n = id => (val(id) === '' ? null : Number(val(id)));
+    const name = val('#srcName'), idNo = val('#srcIdNo');
+    const value = {
+      number: '', identification: (name ? `${name}${idNo ? ` (${idNo})` : ''}` : idNo || val('#srcType')).slice(0, 200),
+      sourceClass: it.sourceClass || '', sourceType: val('#srcType'), name, identificationNumber: idNo,
+      ratingPower: n('#srcPower'), sfoc: n('#srcSfoc'), installYear: n('#srcYear'), technicalDescription: val('#srcTech'),
+      fuelTypes: fuels.join(', '), monitoringMethod: methods.join(', '), equipmentDescription: msValues($('#srcEquip', f)).join('; '),
+      uncertaintyBasis: val('#srcUncB'), uncertainty: val('#srcUnc'),
+    };
+    const b = $('#srcSave', w.el); b.disabled = true; err.hidden = true;
+    try { await save(value); close(); }
+    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+}
 // THETIS belge çıktıları: Actions › Download = resmi MP belgesi (o sürüm); Print to PDF = tüm sekmeler (resmi değil)
 const MP_DOC_CSS = `body{font:12px "Open Sans",Verdana,Arial,sans-serif;margin:0;color:#222;background:#f2f2f2}
   .page{background:#fff;max-width:900px;margin:18px auto;padding:34px 40px 40px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
@@ -3882,7 +4014,7 @@ function mpDocTables(plan, mp) {
       : `<tr><td colspan="${t.fields.length}">No records found!</td></tr>`}</tbody></table>`;
   const procs = (mp.procedures || []).map((p, i) => `<h2>${esc(PROCEDURE_TITLES[i])}</h2>${kvHtml(PROCEDURE_ROWS.map((l, j) => [l, p[j]]), 'kv one')}`).join('');
   return table('Measuring equipment', MEASURING_EQUIPMENT_TABLE, plan.equipment || [])
-    + table(feu ? 'Fuel consumers' : 'Emission sources and fuel types used', feu ? fuelConsumersTable() : EMISSION_SOURCES_TABLE, plan.sources || [])
+    + table(feu ? 'Fuel consumers' : 'Emission sources and fuel types used', feu ? fuelConsumersTable() : MRV_SOURCES_TABLE, plan.sources || [])
     + procs;
 }
 function openMpWindow(title, body) {
@@ -4120,7 +4252,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       case 'measuring-equipment':
         return planTableHtml(MEASURING_EQUIPMENT_TABLE, plan.equipment || [], plan.canEditEquipment) + mp.procedures.map(procedureHtml).join('');
       case 'emission-sources':
-        return planTableHtml(EMISSION_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
+        return planTableHtml(MRV_SOURCES_TABLE, plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'fuel-consumers':
         return planTableHtml(fuelConsumersTable(), plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'substitute':
@@ -4292,16 +4424,19 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   });
   if (['measuring-equipment', 'emission-sources', 'fuel-consumers'].includes(tab)) {
     const eq = tab === 'measuring-equipment';
-    const table = eq ? MEASURING_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : EMISSION_SOURCES_TABLE;
+    const src = tab === 'emission-sources';
+    const table = eq ? MEASURING_EQUIPMENT_TABLE : tab === 'fuel-consumers' ? fuelConsumersTable() : MRV_SOURCES_TABLE;
     const rows = (eq ? plan.equipment : plan.sources) || [];
     if (!plan.canEditEquipment) {
       const tbody = $('.er-equipment tbody', view);
       if (tbody) tbody.onclick = e => {
         const btn = e.target.closest('[data-monitoring-row]'); if (!btn) return;
         e.stopPropagation();
-        popup(btn, '<div class="item" data-go="view">View</div>', () => viewMonitoringRow(table, rows[Number(btn.dataset.monitoringRow)]));
+        const row = rows[Number(btn.dataset.monitoringRow)];
+        popup(btn, '<div class="item" data-go="view">View</div>', () => src ? openMpSourceDialog(row, plan.equipment || [], null, true) : viewMonitoringRow(table, row));
       };
     } else bindMonitoringTable($('.er-equipment', view), table, rows, {
+      form: src ? (saveFn, done, item) => openMpSourceDialog(item, plan.equipment || [], async v => done(await saveFn(v))) : undefined,
       add: value => eq ? api.addPlanEquipment(planId, value) : api.addPlanEmissionSource(planId, value),
       edit: (rowId, value) => eq ? api.updatePlanEquipment(planId, rowId, value) : api.updatePlanEmissionSource(planId, rowId, value),
       remove: rowId => eq ? api.deletePlanEquipment(planId, rowId) : api.deletePlanEmissionSource(planId, rowId),
@@ -5196,7 +5331,8 @@ function bindMonitoringTable(section, table, initialItems, actions) {
     if (!menuColumn) heading?.remove();
     body.innerHTML = monitoringTableRows(table, items, menuColumn);
   }
-  add.onclick = () => openMonitoringTableForm(table, actions.add, result => {
+  const openForm = actions.form || ((saveFn, done, item) => openMonitoringTableForm(table, saveFn, done, item));
+  add.onclick = () => openForm(actions.add, result => {
     refresh(result);
     showStatus(result.added ? 'Entry saved.' : 'This entry is already in the table.');
     add.focus();
@@ -5213,7 +5349,7 @@ function bindMonitoringTable(section, table, initialItems, actions) {
     const item = items[Number(button.dataset.monitoringRow)];
     popup(button, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', async action => {
       if (action === 'edit') {
-        openMonitoringTableForm(table, value => actions.edit(item.id, value), result => {
+        openForm(value => actions.edit(item.id, value), result => {
           refresh(result);
           showStatus('Entry saved.');
         }, item);

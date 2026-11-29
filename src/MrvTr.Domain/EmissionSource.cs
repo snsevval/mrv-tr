@@ -13,5 +13,24 @@ public class EmissionSource
     public string EquipmentDescription { get; set; } = "";
     public string Uncertainty { get; set; } = "";
     public string TechnicalDescription { get; set; } = "";
+    // THETIS "CO₂ emission source" penceresi
+    public string SourceType { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string IdentificationNumber { get; set; } = "";
+    public decimal? RatingPower { get; set; }
+    public decimal? Sfoc { get; set; }
+    public int? InstallYear { get; set; }
+    public string UncertaintyBasis { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    // Plan → rapor / MRV → FEU kopyası (tüm alanlar, yeni kimlik)
+    public EmissionSource CopyFor(Guid? planId, Guid? reportId, DateTime createdAt)
+    {
+        var copy = (EmissionSource)MemberwiseClone();
+        copy.Id = Guid.NewGuid();
+        copy.MonitoringPlanId = planId;
+        copy.EmissionReportId = reportId;
+        copy.CreatedAt = createdAt;
+        return copy;
+    }
 }

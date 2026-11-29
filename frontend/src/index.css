@@ -1677,3 +1677,37 @@ table.mp-docv-grid thead th { padding-top: 9px; padding-bottom: 9px; }
 @media (max-width: 700px) { .mp-ship-pane { grid-template-columns: 120px minmax(0, 1fr); } }
 .modal.mp-ship-dialog { width: min(880px, 94vw); max-width: 94vw; display: flex; flex-direction: column; max-height: 92vh; }
 .mp-ship-dialog .mp-ship-form { width: auto; }
+
+/* MRV MP › CO₂ emission source penceresi (THETIS) */
+.modal.mp-src-dialog { width: min(460px, 94vw); }
+.mp-src-dialog .modal-foot { display: flex; justify-content: space-between; }
+.mp-src-dialog .modal-foot .btn + .btn { margin-left: 6px; }
+.mp-src-form { display: grid; grid-template-columns: 1fr 150px; gap: 5px 10px; align-items: center; font-size: 12px; }
+.mp-src-form .full { grid-column: 1 / -1; }
+.mp-src-form .k { color: #333; }
+.mp-src-form input, .mp-src-form select, .mp-src-form textarea { width: 100%; box-sizing: border-box; }
+.mp-src-form input[type="number"] { text-align: right; }
+.mp-src-form textarea { resize: vertical; }
+.mp-src-form .c.help { position: relative; }
+.mp-src-form .mp-help { position: absolute; left: -22px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; border-radius: 50%;
+  background: #1a8bb3; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; cursor: help; }
+.mp-src-unc { display: flex; gap: 8px; align-items: center; }
+.mp-src-unc select { flex: 1; }
+.mp-src-unc input { width: 60px !important; flex: none; }
+.mp-src-form .invalid, .mp-src-form .mp-ms.invalid .mp-ms-btn { border-color: #c0392b !important; background: #fff4f3; }
+.mp-ms { position: relative; }
+.mp-ms-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 4px; background: #fff; border: 1px solid #b9c7ce;
+  min-height: 22px; padding: 1px 6px; font: inherit; text-align: left; cursor: pointer; }
+.mp-ms-btn span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-ms-btn.ph span { color: #888; }
+.mp-ms-btn i { border: solid #666; border-width: 0 1px 1px 0; padding: 2.5px; transform: rotate(45deg); margin-bottom: 3px; flex: none; }
+.mp-ms-list { position: absolute; right: 0; top: 100%; z-index: 30; min-width: 100%; width: max-content; max-width: 260px; max-height: 190px; overflow: auto;
+  background: #fff; border: 1px solid #b9c7ce; box-shadow: 0 2px 6px rgba(0,0,0,.2); padding: 2px 0; }
+.mp-ms-list label { display: flex; gap: 5px; align-items: flex-start; padding: 2px 6px; cursor: pointer; }
+.mp-ms-list label:hover { background: #e8f1f6; }
+.mp-ms-list input { width: auto !important; margin-top: 2px; }
+.mp-ms-none { display: block; padding: 3px 6px; color: #777; }
+.mp-help-tip { position: fixed; z-index: 1000; width: 290px; background: #fff; border: 1px solid #9fb6c1; box-shadow: 0 3px 10px rgba(0,0,0,.25); font-size: 12px; }
+.mp-help-tip .h { background: #a9c6d3; color: #fff; padding: 5px 8px; display: flex; justify-content: space-between; font-size: 13px; }
+.mp-help-tip .b { display: flex; gap: 10px; align-items: center; padding: 12px 10px 16px; }
+.mp-help-tip .b i { font-style: normal; width: 20px; height: 20px; border: 1px solid #999; border-radius: 50%; display: grid; place-items: center; color: #777; flex: none; }

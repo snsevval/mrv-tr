@@ -232,13 +232,8 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             .SequenceEqual(planSources.Select(EmissionSourceItem.From).Select(item => item with { Id = Guid.Empty })))
         {
             db.EmissionSources.RemoveRange(sources);
-            sources = planSources.Select((item, index) => new EmissionSource
-            {
-                EmissionReportId = report.Id, Number = item.Number, Identification = item.Identification,
-                SourceClass = item.SourceClass, FuelTypes = item.FuelTypes, MonitoringMethod = item.MonitoringMethod,
-                EquipmentDescription = item.EquipmentDescription, Uncertainty = item.Uncertainty,
-                TechnicalDescription = item.TechnicalDescription, CreatedAt = item.CreatedAt.AddTicks(index * 10L),
-            }).ToList();
+            sources = planSources.Select((item, index) =>
+                item.CopyFor(null, report.Id, item.CreatedAt.AddTicks(index * 10L))).ToList();
             db.EmissionSources.AddRange(sources);
         }
 

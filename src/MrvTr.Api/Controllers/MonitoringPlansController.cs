@@ -114,12 +114,7 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
                 MonitoringPlanId = plan.Id, Name = x.Name, AppliedTo = x.AppliedTo,
                 TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
             }));
-            db.EmissionSources.AddRange(src.Select((x, i) => new EmissionSource
-            {
-                MonitoringPlanId = plan.Id, Number = x.Number, Identification = x.Identification, SourceClass = x.SourceClass,
-                FuelTypes = x.FuelTypes, MonitoringMethod = x.MonitoringMethod, EquipmentDescription = x.EquipmentDescription,
-                Uncertainty = x.Uncertainty, TechnicalDescription = x.TechnicalDescription, CreatedAt = now.AddMilliseconds(i),
-            }));
+            db.EmissionSources.AddRange(src.Select((x, i) => x.CopyFor(plan.Id, null, now.AddMilliseconds(i))));
         }
         await db.SaveChangesAsync();
         return Created($"/api/monitoring-plans/{plan.Id}", await DetailAsync(plan.Id, user!, org));
@@ -202,12 +197,18 @@ public class MonitoringPlansController(MrvTrDbContext db, UserManager<Applicatio
             else
             {
                 var entry = input.ToSource();
+                // THETIS: Number otomatik (1, 2, 3 …); düzenlemede korunur
+                if (entry.Number.Length == 0)
+                    entry.Number = target?.Number is { Length: > 0 } kept ? kept
+                        : (items.Select(x => int.TryParse(x.Number, out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1).ToString();
                 var key = EmissionSourceItem.Key(entry);
                 var duplicate = items.Any(item => item != target && EmissionSourceItem.Key(item) == key);
                 if (target is not null)
                 {
                     if (duplicate) return Conflict(new { message = "This emission source is already in the table." });
+                    var number = entry.Number;
                     input.ApplyTo(target);
+                    target.Number = number;
                 }
                 else if (!duplicate)
                 {

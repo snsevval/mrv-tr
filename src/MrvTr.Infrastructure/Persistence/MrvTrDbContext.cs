@@ -216,6 +216,12 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.EquipmentDescription).HasMaxLength(1000);
             e.Property(x => x.Uncertainty).HasMaxLength(100);
             e.Property(x => x.TechnicalDescription).HasMaxLength(2000);
+            e.Property(x => x.SourceType).HasMaxLength(100).HasDefaultValue("");
+            e.Property(x => x.Name).HasMaxLength(200).HasDefaultValue("");
+            e.Property(x => x.IdentificationNumber).HasMaxLength(100).HasDefaultValue("");
+            e.Property(x => x.RatingPower).HasPrecision(12, 2);
+            e.Property(x => x.Sfoc).HasPrecision(10, 2);
+            e.Property(x => x.UncertaintyBasis).HasMaxLength(100).HasDefaultValue("");
         });
 
         builder.Entity<VerifierPartnership>(e =>
