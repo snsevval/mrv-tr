@@ -4143,6 +4143,98 @@ function openMpEquipmentDialog(item, save, readOnly = false) {
   };
   void text;
 }
+// THETIS doğrulama ipucu: boş zorunlu alanın altında "This field is required"
+function mpReqTip(el) {
+  document.querySelectorAll('.mp-req-tip').forEach(t => t.remove());
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const tip = document.createElement('div');
+  tip.className = 'mp-req-tip'; tip.innerHTML = '<i>!</i>This field is required';
+  tip.style.left = `${r.left}px`; tip.style.top = `${r.bottom + 4}px`;
+  document.body.appendChild(tip);
+  const off = () => { tip.remove(); el.removeEventListener('input', off); el.removeEventListener('change', off); };
+  el.addEventListener('input', off); el.addEventListener('change', off);
+  (el.querySelector?.('.mp-ms-btn') || el).focus?.();
+}
+// "?" yardım kutusu (Help)
+function mpHelpTip(help, text) {
+  let tip = null;
+  const show = () => {
+    if (tip) return;
+    tip = document.createElement('div'); tip.className = 'mp-help-tip';
+    tip.innerHTML = `<div class="h">Help<span>⊗</span></div><div class="b"><i>?</i>${esc(text)}</div>`;
+    document.body.appendChild(tip);
+    const r = help.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, r.left - 200)}px`; tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 40)}px`;
+  };
+  const hide = () => { tip?.remove(); tip = null; };
+  help.addEventListener('mouseenter', show); help.addEventListener('focus', show);
+  help.addEventListener('mouseleave', hide); help.addEventListener('blur', hide);
+  return hide;
+}
+// MRV MP › Fuel tanks: THETIS "Fuel tank" penceresi (plan bölümü: tanks)
+const MP_TANK_DENSITY = ['Fuel supplier', 'Laboratory test', 'Measurement systems'];
+const MP_TANK_COLS = [
+  { key: 'number', label: 'Number', sorted: true, w: 9 }, { key: 'identification', label: 'Identification', w: 17 },
+  { key: 'fuelTypes', label: 'Potential fuel<br>types to be used', text: 'Potential fuel types to be used', w: 17 },
+  { key: 'monitoringMethod', label: 'Monitoring method', w: 19 },
+  { key: 'equipment', label: 'Measuring<br>equipment description', text: 'Measuring equipment description', w: 17 },
+  { key: 'uncertainty', label: 'Level of<br>uncertainty +/- [%]', text: 'Level of uncertainty +/- [%]', w: 13 }];
+const mpTankRow = t => ({ ...t, fuelTypes: msSplit(t.fuelTypes).join('\n'), monitoringMethod: msSplit(t.monitoringMethod).join('\n'),
+  equipment: msSplit(t.equipment, '; ').sort((a, b) => a.localeCompare(b)).join('\n') });
+function openMpTankDialog(item, equipment, save, readOnly = false) {
+  const it = item || {};
+  const eqNames = equipment.map(e => e.name).filter(Boolean);
+  const row = (label, ctrl, req) => `<label class="k">${label}${req ? ' *' : ''}</label><div class="c">${ctrl}</div>`;
+  const body = `<form class="mp-src-form" id="mpTankForm" novalidate>
+    ${row('Identification', `<input id="tkId" maxlength="200" value="${esc(it.identification || '')}">`, true)}
+    <label class="k full" for="tkTech">Other technical description of emission source</label>
+    <textarea id="tkTech" class="full" rows="3" maxlength="2000">${esc(it.technicalDescription || '')}</textarea>
+    ${row('Possible fuel types in tank', msHtml('tkFuels', MP_SOURCE_FUELS, msSplit(it.fuelTypes), 'Fuel name or code'), true)}
+    ${row('Monitoring method', msHtml('tkMethods', MP_MONITORING_METHODS, msSplit(it.monitoringMethod)))}
+    <label class="k">Measuring equipment</label><div class="c help"><span class="mp-help" tabindex="0" aria-label="Help">?</span>${msHtml('tkEquip', eqNames, msSplit(it.equipment, '; '))}</div>
+    <label class="k full">Level of uncertainty associated with fuel monitoring *</label>
+    <div class="full mp-src-unc"><select id="tkUncB"><option value=""></option>${MP_UNCERTAINTY_BASIS.map(t => `<option${t === it.uncertaintyBasis ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <span>+/-</span><input type="number" lang="en" id="tkUnc" min="0" max="100" step="any" value="${esc(it.uncertainty ?? '')}"><span>%</span></div>
+    <label class="k full">Method for determination of density of fuel in tank</label>
+    <div class="full mp-ms-wide">${msHtml('tkDensity', MP_TANK_DENSITY, msSplit(it.density))}</div>
+    <p class="er-create-error full" id="tkErr" role="alert" hidden></p></form>`;
+  const foot = readOnly ? '<span></span><button type="button" class="btn" id="tkCancel">Close</button>'
+    : '<span><button type="button" class="btn" id="tkSave">Save</button><button type="button" class="btn" id="tkReset">Reset</button></span><button type="button" class="btn" id="tkCancel">Cancel</button>';
+  const w = modal('Fuel tank', body, foot, { className: 'mp-src-dialog' });
+  const f = $('#mpTankForm', w.el);
+  const ms = ['#tkFuels', '#tkMethods', '#tkEquip', '#tkDensity'].map(id => bindMs($(id, f)));
+  w.el.addEventListener('click', () => f.querySelectorAll('.mp-ms-list').forEach(l => { l.hidden = true; }));
+  const hideHelp = mpHelpTip($('.mp-help', f), 'List of equipment as defined in the Measuring equipment tab');
+  const close = () => { hideHelp(); mpReqTip(null); w.close(); };
+  w.el.querySelector('.modal-x').onclick = close;
+  $('#tkCancel', w.el).onclick = close;
+  if (readOnly) { f.querySelectorAll('input, select, textarea, .mp-ms-btn').forEach(x => { x.disabled = true; }); return; }
+  const snapshot = [...f.querySelectorAll('input, select, textarea')].map(x => [x, x.type === 'checkbox' ? x.checked : x.value]);
+  $('#tkReset', w.el).onclick = () => {
+    snapshot.forEach(([x, v]) => { if (x.type === 'checkbox') x.checked = v; else x.value = v; });
+    f.querySelectorAll('.invalid').forEach(x => x.classList.remove('invalid'));
+    mpReqTip(null); $('#tkErr', f).hidden = true; ms.forEach(t => t());
+  };
+  f.addEventListener('input', e => e.target.classList?.remove('invalid'));
+  f.addEventListener('change', e => e.target.classList?.remove('invalid'));
+  $('#tkId', f).focus();
+  $('#tkSave', w.el).onclick = async () => {
+    const err = $('#tkErr', f), val = id => $(id, f).value.trim();
+    const fuels = msValues($('#tkFuels', f));
+    const missing = [[$('#tkId', f), val('#tkId')], [$('#tkFuels', f), fuels.length], [$('#tkUncB', f), val('#tkUncB')], [$('#tkUnc', f), val('#tkUnc')]]
+      .filter(([, v]) => !v).map(([el]) => el);
+    missing.forEach(el => el.classList.add('invalid'));
+    if (missing.length) { mpReqTip(missing[0]); return; }
+    if (!$('#tkUnc', f).checkValidity()) { $('#tkUnc', f).classList.add('invalid'); err.textContent = 'Please enter a value between 0 and 100.'; err.hidden = false; return; }
+    const value = { number: it.number, identification: val('#tkId'), technicalDescription: val('#tkTech'), fuelTypes: fuels.join(', '),
+      monitoringMethod: msValues($('#tkMethods', f)).join(', '), equipment: msValues($('#tkEquip', f)).join('; '),
+      uncertaintyBasis: val('#tkUncB'), uncertainty: String(Number(val('#tkUnc'))), density: msValues($('#tkDensity', f)).join(', ') };
+    const b = $('#tkSave', w.el); b.disabled = true; err.hidden = true;
+    try { await save(value); close(); }
+    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+}
 // THETIS belge çıktıları: Actions › Download = resmi MP belgesi (o sürüm); Print to PDF = tüm sekmeler (resmi değil)
 const MP_DOC_CSS = `body{font:12px "Open Sans",Verdana,Arial,sans-serif;margin:0;color:#222;background:#f2f2f2}
   .page{background:#fff;max-width:900px;margin:18px auto;padding:34px 40px 40px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
@@ -4434,6 +4526,9 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
             ${field('Verifier', assessed?.actorOrgName || verifier)}${field('Assessment valid until', assessed ? fmtDMY(new Date(new Date(assessed.at).getTime() + 365 * 864e5).toISOString()) : '')}
             ${field('Verifier comments', assessed?.note || '')}
           </div>`;
+      case 'fuel-tanks':
+        return mpGrid(MP_TANK_COLS, (mp.tanks || []).map(mpTankRow), 'tanks').replace('class="grid rtable cols lines"', 'class="grid rtable cols lines mp-ft-grid mp-tank-grid"')
+          + `<div class="formbtns"><button class="btn" id="mpAddTank"${plan.canEditEquipment ? '' : ' disabled'}>Add fuel tank</button></div>`;
       case 'fuel-consumption': {
         // THETIS: Fuel consumption / Differentiated criteria / Data Gaps alt sekmeleri, her biri prosedür blokları
         const sub = state.mpSub || 'consumption';
@@ -4622,9 +4717,27 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       apply: result => { if (eq) plan.equipment = result.items; else plan.sources = result.items; return result.items; },
     });
   }
+  if (tab === 'fuel-tanks') {
+    const rowsTk = () => mp.tanks || [];
+    const saveTk = async next => { await api.savePlanSection(planId, 'tanks', next); mp.tanks = next; rerender(); };
+    const nextNo = () => String(rowsTk().reduce((m, t) => Math.max(m, Number(t.number) || 0), 0) + 1);
+    $('#mpAddTank').onclick = () => openMpTankDialog(null, plan.equipment || [], v => saveTk([...rowsTk(), { ...v, number: nextNo() }]));
+    view.querySelectorAll('[data-grid="tanks"]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const i = Number(btn.dataset.i), row = rowsTk()[i];
+      const menu = plan.canEditEquipment ? '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>'
+        : '<div class="item" data-go="view">View</div>';
+      popup(btn, menu, async action => {
+        if (action === 'view') return openMpTankDialog(row, plan.equipment || [], null, true);
+        if (action === 'edit') return openMpTankDialog(row, plan.equipment || [], v => saveTk(rowsTk().map((r, j) => j === i ? { ...v, number: r.number } : r)));
+        if (!window.confirm('Delete this fuel tank?')) return;
+        try { await saveTk(rowsTk().filter((_, j) => j !== i)); } catch (err) { toast((err && err.message) || 'Could not delete.'); }
+      });
+    });
+  }
   if (tab === 'fuel-types') {
     const rowsFt = () => mp.fuelTypes || [];
-    const saveFt = async next => { await api.savePlanSection(planId, 'fuelTypes', next); mp.fuelTypes = next; toast('Saved.'); rerender(); };
+    const saveFt = async next => { await api.savePlanSection(planId, 'fuelTypes', next); mp.fuelTypes = next; rerender(); };
     $('#mpAddFuel').onclick = () => openMpFuelTypeDialog(null, rowsFt(), v => saveFt([...rowsFt(), v]));
     view.querySelectorAll('[data-grid="fuelTypes"]').forEach(btn => btn.onclick = e => {
       e.stopPropagation();
