@@ -194,7 +194,7 @@ function monitoringPlan(s) {
 // Filter option lists that are not visible in the reference photos are best guesses.
 const SHIP_TYPES = ['Bulk carrier', 'Chemical tanker', 'Combination carrier', 'Container ship', 'Container/ro-ro cargo ship', 'Gas carrier', 'General cargo ship',
                     'LNG carrier', 'Oil tanker', 'Other ship types', 'Passenger ship', 'Refrigerated cargo carrier', 'Ro-pax ship', 'Ro-ro ship', 'Vehicle carrier'];
-const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Verified as Not Satisfactory', 'Submitted to Administering Authority'];
+const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Verified as Not Satisfactory', 'Under Revision', 'Submitted to Administering Authority'];
 const MP_STATUSES = ['Draft', 'Submitted', 'Assessed'];
 const VR_STATUSES = ['Satisfactory', 'Not satisfactory'];
 const FEU_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Submitted to Administering Authority'];
@@ -444,7 +444,7 @@ function openMulti(field, f, S) {
   m.className = 'menu boundlist';
   const draw = () => {
     const cur = S.filters[f.id] || [];
-    m.innerHTML = ['All', 'None', ...values].map(v => {
+    m.innerHTML = [...(f.none ? ['All'] : ['All', 'None']), ...values].map(v => {
       const on = v === 'All' ? cur.length === values.length : cur.includes(v);
       return `<div class="bl-item${on ? ' sel' : ''}" data-v="${esc(v)}"><span class="chk"></span>${esc(v)}</div>`;
     }).join('');
@@ -458,7 +458,7 @@ function openMulti(field, f, S) {
     const v = e.target.closest('[data-v]')?.dataset.v;
     if (!v) return;
     const cur = S.filters[f.id] || [];
-    const next = v === 'All' ? values : v === 'None' ? [] : cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
+    const next = v === 'All' ? values : v === 'None' && !f.none ? [] : cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
     S.filters[f.id] = values.filter(x => next.includes(x));
     field.textContent = [...S.filters[f.id]].sort().join(', ');
     draw();
@@ -568,8 +568,8 @@ const mpStatusOf = (r, code) => {
 
 const LIST_PAGES = {
   myfleet: {
-    data: () => SHIPS,
-    sort: { col: null, dir: 1 },
+    data: fleetRows,
+    sort: { col: 'period', dir: -1 },
     selected: -1,
     filters: [
       [fText('imo', 'IMO Number', imoMatch), fSelect('type', 'Ship type', () => SHIP_TYPES, eq('type')),
@@ -579,7 +579,7 @@ const LIST_PAGES = {
       [fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')),
        fSelect('verifier', 'Verifier', () => uniq(SHIPS.map(s => s.verifier)), eq('verifier')),
        fSelect('mp', 'MRV MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'MRV') === v)],
-      [fMulti('period', 'Reporting Period', () => PERIODS, (r, v) => v.includes(String(r.period))),
+      [{ ...fMulti('period', 'Reporting Period', () => ['None', ...PERIODS], (r, v) => v.includes(String(r.period || 'None'))), none: true },
        fSelect('er', 'ER Status', () => ER_STATUSES, (r, v) => String(r.er || '').toLowerCase() === v.toLowerCase()),
        fSelect('feuMp', 'Fuel EU MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'FEU') === v)],
       [fSelect('vr', 'VR Status', () => VR_STATUSES, prefixed('vr')),
@@ -832,7 +832,7 @@ function openShipActions(btn, s) {
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet'], ['ship-rm-feu', 'Remove from Fuel EU fleet']])}</div>
     ${blocked ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
-    ${blocked ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'Edit'], ['er-delete', 'Delete']])}</div>`}
+    ${blocked ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
     ${blocked ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
     ${s._imo ? off('FEU Report') : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`}`,
@@ -902,22 +902,10 @@ function openShipActions(btn, s) {
       };
       return;
     }
-    // MRV Emission Report › Edit → geminin MRV raporunu aç (birden çok dönem varsa seçtir)
-    if (go === 'er-edit' && s._imo) {
-      let list = [];
-      try { list = ((await api.emissionReports()).reports || []).filter(r => r.regime === 'Mrv' && String(r.imo) === String(s._imo)); }
-      catch (e) { toast((e && e.message) || 'Could not load emission reports.'); return; }
-      list.sort((a, b) => b.period - a.period);
-      if (!list.length) { toast(`No MRV emission report found for ${s.name}. Create one from Reports › MRV › Create new.`); return; }
-      if (list.length === 1) { showShipEmissionReport(list[0].id); return; }
-      const pick = modal('MRV Emission Reports', `<table class="grid cfg-grid"><thead><tr><th></th><th>Reporting period</th><th>Status</th></tr></thead>
-        <tbody>${list.map((r, i) => `<tr><td><button type="button" class="btn" data-er-open="${i}">Open</button></td><td>${esc(r.period)}</td>
-          <td>${esc(erDetailStatus(r.status))}</td></tr>`).join('')}</tbody></table>`,
-        '<button type="button" class="btn" id="erPickClose">Close</button>', { className: 'cfg-dialog' });
-      $('#erPickClose', pick.el).onclick = pick.close;
-      pick.el.querySelectorAll('[data-er-open]').forEach(b => b.onclick = () => { pick.close(); showShipEmissionReport(list[Number(b.dataset.erOpen)].id); });
-      return;
-    }
+    // MRV Emission Report (THETIS): Create → dönem seçimi; Edit / Delete satırın raporu üzerinde
+    if (go === 'er-create' && s._imo) { openEmissionReportParticulars(s._imo); return; }
+    if (go === 'er-edit' && s._er) { showShipEmissionReport(s._er.id); return; }
+    if (go === 'er-delete' && s._er) { openErDelete(s._er, async () => { toast('Emission report deleted'); await reloadFleet(); }); return; }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
@@ -2173,11 +2161,17 @@ function annualEmissionSummary(totals) {
   return `MRV: ${amount(totals.mrv)} · ETS: ${amount(totals.ets)} · Fuel EU: —`;
 }
 
+// Gemi sayfasındaki Ice Class: "No Ice Class" / boş → buz alanları pasif (THETIS)
+const shipHasIceClass = s => { const ice = s ? String(shipParticulars(s).ship.ice || '').trim() : ''; return Boolean(ice) && !/^no ice/i.test(ice); };
+// MRV Tüzüğü Ek II: general cargo gemilerinde yük = taşınan deadweight (kütle isteğe bağlı)
+const isGeneralCargo = type => /general cargo|genel kargo/i.test(String(type || ''));
 function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
+  const ship = SHIPS.find(x => x._imo === imo || x.imo === imo);
   const VF = {
     tab: 'voyage', unlocked: false, dep: { country: '', port: '' }, arr: { country: '', port: '' },
     atdDate: '', atdTime: '', ataDate: '', ataTime: '', notes: '', portCountryQuery: '',
-    sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '' }, emissions: [],
+    sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '', dwt: '' }, emissions: [],
+    ice: shipHasIceClass(ship), shipType: ship?.type || '',
   };
   const kind = portMode ? 'Port' : 'Voyage';
   const saveErrorMarkup = portMode ? '<p id="vfSaveError" class="port-call-error" role="alert" hidden></p>' : '';
@@ -2267,7 +2261,9 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     on('vfNotes', v => { VF.notes = v; });
     on('vfSeaR', v => { VF.sea.regular = v; }); on('vfSeaI', v => { VF.sea.ice = v; }); on('vfSeaA', v => { VF.sea.anchorage = v; });
     on('vfDistR', v => { VF.dist.regular = v; }); on('vfDistI', v => { VF.dist.ice = v; }); on('vfDistL', v => { VF.dist.laden = v; });
-    on('vfCargo', v => { VF.cargo.mass = v; const tw = document.getElementById('vfTw'); if (tw) tw.textContent = String(Math.round((+v || 0) * (+VF.dist.regular || 0))); });
+    const twSet = (id, v) => { const tw = document.getElementById(id); if (tw) tw.textContent = String(Math.round((+v || 0) * vfDistance(VF))); };
+    on('vfCargo', v => { VF.cargo.mass = v; twSet('vfTw', v); });
+    on('vfDwt', v => { VF.cargo.dwt = v; twSet('vfTwDwt', v); });
     const add = document.getElementById('vfAddEm');
     if (add) add.onclick = () => openAddEmission(VF, year(), () => { VF.tab = 'co2'; render(); }, portMode);
     $('#vfTab').querySelectorAll('[data-em-actions]').forEach(button => {
@@ -2287,6 +2283,7 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Kalkış ve varış ülkesi gerekli'); return; }
     if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD ve ATA tarihi gerekli'); return; }
     if (!VF.emissions.length) { showSaveError('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
+    if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
     const cat = portMode ? 'Within port' : vfCategory(VF);
     const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', category: cat, redII: false,
@@ -2302,9 +2299,9 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
         departureDate: VF.atdDate, arrivalDate: VF.ataDate,
         departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
         portActivity: activities.length === 1 ? activities[0] : undefined, portCountry: portMode ? VF.arr.country : undefined,
-        distanceNm: ((+VF.dist.regular || 0) + (+VF.dist.ice || 0)) || undefined,
-        seaHours: ((+VF.sea.regular || 0) + (+VF.sea.ice || 0) + (+VF.sea.anchorage || 0)) || undefined,
-        etsYear: year(), iceClass: false, fuels,
+        distanceNm: vfDistance(VF) || undefined,
+        seaHours: ((+VF.sea.regular || 0) + (VF.ice ? +VF.sea.ice || 0 : 0) + (+VF.sea.anchorage || 0)) || undefined,
+        etsYear: year(), iceClass: VF.ice, fuels,
       });
     } catch (e) {
       showSaveError(e?.message || 'Kaydedilemedi');
@@ -2405,6 +2402,8 @@ function emissionsDraftHtml(emissions, totals, mode = 'voyage') {
   </div>`;
 }
 
+const VF_NO_ICE = 'The ship has no ice class (Ship page › Ice Class).';
+const vfDistance = VF => (+VF.dist.regular || 0) + (VF.ice ? +VF.dist.ice || 0 : 0);
 function vfTabHtml(VF, t, portMode, knownPorts) {
   const nIn = (id, val) => `<input id="${id}" type="number" min="0" step="any" value="${esc(val)}" style="max-width:160px">`;
   const grid = inner => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px">${inner}</div>`;
@@ -2414,12 +2413,12 @@ function vfTabHtml(VF, t, portMode, knownPorts) {
     case 'sea': {
       const fields = [
         ['vfSeaR', 'Regular navigation', VF.sea.regular],
-        ['vfSeaI', 'Through Ice', VF.sea.ice],
+        ['vfSeaI', 'Through Ice', VF.ice ? VF.sea.ice : '', !VF.ice],
         ['vfSeaA', 'At anchorage', VF.sea.anchorage],
       ];
-      return `<div class="voyage-sea-fields">${fields.map(([id, label, value]) => `
+      return `<div class="voyage-sea-fields">${fields.map(([id, label, value, off]) => `
         <label for="${id}">${label}</label>
-        <input id="${id}" type="number" min="0" step="any" value="${esc(value)}" aria-describedby="${id}Unit">
+        <input id="${id}" type="number" min="0" step="any" value="${esc(value)}" aria-describedby="${id}Unit"${off ? ` disabled title="${VF_NO_ICE}"` : ''}>
         <span id="${id}Unit">hours</span>`).join('')}</div>`;
     }
     case 'dist':
@@ -2427,17 +2426,26 @@ function vfTabHtml(VF, t, portMode, knownPorts) {
         <label for="vfDistR">Regular navigation</label>
         <input id="vfDistR" type="number" min="0" step="any" value="${esc(VF.dist.regular)}" aria-describedby="vfDistRUnit"><span id="vfDistRUnit">n mile</span>
         <label for="vfDistI">Through Ice</label>
-        <input id="vfDistI" type="number" min="0" step="any" value="${esc(VF.dist.ice)}" aria-describedby="vfDistIUnit"><span id="vfDistIUnit">n mile</span>
+        <input id="vfDistI" type="number" min="0" step="any" value="${esc(VF.ice ? VF.dist.ice : '')}" aria-describedby="vfDistIUnit"${VF.ice ? '' : ` disabled title="${VF_NO_ICE}"`}><span id="vfDistIUnit">n mile</span>
         <span class="voyage-sea-label">On laden voyage</span>
         <span class="voyage-help" role="img" aria-label="Help" title="Distance travelled while the ship carries cargo.">?</span><span></span>
       </div>`;
-    case 'cargo':
-      return `<div class="voyage-sea-fields voyage-cargo-fields">
-        <label for="vfCargo">Cargo (mass)*</label>
-        <input id="vfCargo" type="number" min="0" step="any" value="${esc(VF.cargo.mass)}" aria-describedby="vfCargoUnit"><span id="vfCargoUnit">m tonnes</span>
+    case 'cargo': {
+      const tw = v => Math.round((+v || 0) * vfDistance(VF));
+      const gc = isGeneralCargo(VF.shipType);
+      const dwt = gc ? `
+        <label for="vfDwt">Cargo (deadweight carried)*</label>
+        <input id="vfDwt" type="number" min="0" step="any" value="${esc(VF.cargo.dwt)}" aria-describedby="vfDwtUnit"><span id="vfDwtUnit">m tonnes</span>` : '';
+      const twDwt = gc ? `
+        <span class="voyage-sea-label">Transport work (deadweight)</span>
+        <output id="vfTwDwt">${tw(VF.cargo.dwt)}</output><span>m tonnes · n miles</span>` : '';
+      return `<div class="voyage-sea-fields voyage-cargo-fields">${dwt}
+        <label for="vfCargo">Cargo (mass)${gc ? '' : '*'}</label>
+        <input id="vfCargo" type="number" min="0" step="any" value="${esc(VF.cargo.mass)}" aria-describedby="vfCargoUnit"><span id="vfCargoUnit">m tonnes</span>${twDwt}
         <span class="voyage-sea-label">Transport work (mass)</span>
-        <output id="vfTw">${Math.round((+VF.cargo.mass || 0) * (+VF.dist.regular || 0))}</output><span>m tonnes · n miles</span>
+        <output id="vfTw">${tw(VF.cargo.mass)}</output><span>m tonnes · n miles</span>
       </div>`;
+    }
     case 'co2': return emissionsDraftHtml(VF.emissions, t, portMode ? 'port' : 'voyage');
     case 'ccs': return '<div class="placeholder">CCS and CCU — not implemented yet.</div>';
     default: return '';
@@ -2458,6 +2466,19 @@ const VOYAGE_EMISSION_CLASSES = [
   ['Not applicable', 'Not applicable'],
 ];
 const PORT_EMISSION_CRITERIA = ['Cargo heating', 'On ballast', 'On laden', 'Outer most region', 'Sailing in Ice'];
+// Sefer ayrıştırma ölçütleri gemi tipine bağlı (THETIS): oil tanker → dynamic positioning + cargo heating, chemical → cargo heating
+function voyageCriteria(VF) {
+  const t = String(VF?.shipType || '').toLowerCase();
+  const out = ['On ballast', 'On laden', 'Outer most region'];
+  if (/chemical|kimyasal/.test(t)) out.push('Cargo heating');
+  else if (/oil|petrol/.test(t)) out.push('Cargo heating', 'Dynamic positioning');
+  if (VF?.ice) out.push('Sailing in Ice');
+  return out.sort();
+}
+// Hacimle girişte varsayılan yoğunluk [m tonnes / m³] — kullanıcı değiştirebilir
+const FUEL_DENSITY = { HFO: 0.98, LFO: 0.94, MDO: 0.89, MGO: 0.85, LNG: 0.45, BioLNG: 0.45, eLNG: 0.45, LPGb: 0.58, LPGp: 0.51,
+  Methanol: 0.796, BIO_METHANOL: 0.796, ETHANOL: 0.789, HVO: 0.78, Biodiesel: 0.88, ediesel: 0.84 };
+const VOLUME_UNIT = 'm³';
 
 // Save adds a draft row. The voyage is persisted from the enclosing form.
 function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing = null) {
@@ -2467,6 +2488,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const fuelOpts = [...fuels].map(([key, choice]) => `<option value="${esc(key)}"${choice.fuelKey ? '' : ' disabled'}>${esc(choice.label)}</option>`).join('');
   const srcTypes = ['Main engine', 'Auxiliary engine', 'Boiler', 'Gas turbine', 'Inert gas generator', 'Other'];
   const amountUnit = 'm tonnes';
+  const criteriaOptions = portMode ? PORT_EMISSION_CRITERIA : voyageCriteria(VF);
   const sourceType = `<div><input id="emType" list="emSourceTypes" autocomplete="off"><datalist id="emSourceTypes">${options(srcTypes, null, true)}</datalist></div>`;
   const sourceClass = '<div><input id="emClass" list="emSourceClasses" autocomplete="off"><datalist id="emSourceClasses"></datalist></div>';
   const report = `<span class="voyage-emission-report" role="group" aria-label="Report">
@@ -2475,9 +2497,9 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const activity = `<span class="port-activity-options" role="group" aria-label="Port activity">
     <label><input type="radio" name="emPortActivity" value="At berth"> At Berth</label>
     <label><input type="radio" name="emPortActivity" value="Movement"> Movement</label></span>`;
-  const criteria = portMode ? `<details id="emCriteria" class="emission-criteria">
+  const criteria = !annualMode ? `<details id="emCriteria" class="emission-criteria">
     <summary aria-label="Differentiating criteria"><span id="emCriteriaText"></span></summary>
-    <div class="emission-criteria-options">${PORT_EMISSION_CRITERIA.map(label => `<label><input type="checkbox" value="${esc(label)}"> ${esc(label)}</label>`).join('')}</div>
+    <div class="emission-criteria-options">${criteriaOptions.map(label => `<label><input type="checkbox" value="${esc(label)}"> ${esc(label)}</label>`).join('')}</div>
   </details>` : '<input id="emDiff">';
   const fields = [
     ['', 'Report *', report],
@@ -2487,16 +2509,17 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     ['emClass', 'Emission Source Class', sourceClass],
     ['emName', 'Emission Source Name', '<input id="emName">'],
     ['emAmt', 'Amount *', '<input id="emAmt" type="number" min="0" step="any" aria-describedby="emAmtUnit">', amountUnit,
-      `<select id="emAmtUnit" class="voyage-emission-unit-select" aria-label="Amount unit" disabled><option>${amountUnit}</option></select>`],
+      `<select id="emAmtUnit" class="voyage-emission-unit-select" aria-label="Amount unit"><option>${amountUnit}</option><option>${VOLUME_UNIT}</option></select>`],
+    ['emDens', 'Density *', '<input id="emDens" type="number" min="0" step="any" aria-describedby="emDensUnit">', 'm tonnes/m³'],
     ...(portMode ? [['', 'Port activity *', activity]] : []),
     ...(annualMode ? [['emAnnualActivity', 'Activity *', `<select id="emAnnualActivity">${options(Object.keys(CAT_FACTOR))}</select>`],
       ['emAnnualPortActivity', 'Port activity', '<select id="emAnnualPortActivity"><option value=""></option><option>At berth</option><option>Movement</option></select>']] : []),
     ['emLcv', 'LCV', '<input id="emLcv" type="number" step="any" aria-describedby="emLcvUnit">', 'MJ/g'],
-    [portMode ? '' : 'emDiff', 'Differentiating criteria', criteria],
+    [annualMode ? 'emDiff' : '', 'Differentiating criteria', criteria],
     ['', 'Emission Factors', '<span>Default</span>', '',
       '<button type="button" class="btn voyage-emission-action" disabled>Edit EFs</button>'],
   ];
-  const form = `<div class="voyage-emission-fields">${fields.map(([id, label, control, unit, side]) => `<div class="voyage-emission-field"${id === 'emAnnualPortActivity' ? ' hidden' : ''}>
+  const form = `<div class="voyage-emission-fields">${fields.map(([id, label, control, unit, side]) => `<div class="voyage-emission-field"${id === 'emAnnualPortActivity' || id === 'emDens' ? ' hidden' : ''}>
         ${id ? `<label for="${id}">${label}</label>` : `<span class="voyage-emission-label">${label}</span>`}${control}
         ${side || (unit ? `<span class="voyage-emission-unit" id="${id}Unit">${unit}</span>` : '')}</div>`).join('')}</div>`;
   const body = `${form}<div id="emCalc" class="voyage-emission-result"></div>`;
@@ -2513,8 +2536,11 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const criteriaMenu = control('emCriteria');
   const criteriaChecks = criteriaMenu ? [...criteriaMenu.querySelectorAll('input')] : [];
   const activities = [...m2.el.querySelectorAll('input[name="emPortActivity"]')];
-  const fuelFields = ['emType', 'emClass', 'emName', 'emAmt', 'emLcv'].map(control).concat(activities, criteriaChecks);
-  if (!portMode) fuelFields.push(control('emDiff'));
+  const unitInput = control('emAmtUnit');
+  const densInput = control('emDens');
+  const fuelFields = ['emType', 'emClass', 'emName', 'emAmt', 'emAmtUnit', 'emDens', 'emLcv'].map(control).concat(activities, criteriaChecks);
+  if (annualMode) fuelFields.push(control('emDiff'));
+  const byVolume = () => unitInput.value === VOLUME_UNIT;
   if (annualActivity) fuelFields.push(annualActivity);
   const activityValue = () => activities.find(input => input.checked)?.value;
   const criteriaValue = () => criteriaChecks.filter(input => input.checked).map(input => input.value).join(', ');
@@ -2525,7 +2551,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const category = annualMode ? annualActivity.value : portMode ? 'Within port' : vfCategory(VF);
     const choice = selectedFuel();
     const fuel = choice?.fuelKey;
-    const mass = +control('emAmt').value || 0;
+    const entered = +control('emAmt').value || 0;
+    const mass = byVolume() ? entered * (+densInput.value || 0) : entered;
     const enteredClass = classInput.value.trim();
     const normalizedClass = enteredClass.toLowerCase();
     const classes = allowedClasses();
@@ -2541,6 +2568,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const { fuel, mass, em, ets, category, invalidClass } = calculate();
     fuelFields.forEach(field => { field.disabled = !fuel; });
     if (annualPortActivity) annualPortActivity.parentElement.hidden = category !== 'Within port';
+    densInput.parentElement.hidden = !byVolume();
     if (criteriaMenu) {
       criteriaMenu.setAttribute('aria-disabled', String(!fuel));
       if (!fuel) criteriaMenu.open = false;
@@ -2556,8 +2584,13 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
         </tbody><tfoot><tr><th scope="row">Total CO₂eq<br>(GWP100)</th><td>${num(em.co2e)}</td><td>${num(ets)}</td><td>${num(em.co2)}</td></tr></tfoot>
     </table>`;
   }
+  // Varsayılan yoğunluk yakıta göre gelir; kullanıcı değiştirdiyse korunur
+  const defaultDensity = () => { const c = selectedFuel(); return FUEL_DENSITY[fuelInput.value] ?? FUEL_DENSITY[c?.fuelKey] ?? 0.9; };
+  densInput.oninput = () => { densInput.dataset.touched = '1'; recompute(); };
+  unitInput.onchange = () => { if (byVolume() && !densInput.value) densInput.value = defaultDensity(); recompute(); };
   fuelInput.onchange = () => {
     classList.innerHTML = options(allowedClasses().map(([label]) => label), null, true);
+    if (!densInput.dataset.touched) densInput.value = selectedFuel() ? defaultDensity() : '';
     recompute();
   };
   classInput.oninput = recompute;
@@ -2600,10 +2633,11 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const portActivity = activityValue();
     if (!fuel || !category || (portMode && !portActivity)) return;
     if (!classInput.reportValidity()) return;
-    if (!(mass > 0)) { toast('Amount > 0 olmalı'); return; }
+    if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount > 0 olmalı'); return; }
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
     const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
-    const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: control('emType').value.trim() || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit, category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: portMode ? criteriaValue() : control('emDiff').value, ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 };
+    const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: control('emType').value.trim() || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
+      ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 };
     if (annualMode) {
       const line = { fuel, machine: mach, mass, category, redII: false };
       row.mrvGas = { co2: em.co2, ch4: em.ch4, n2o: em.n2o };
@@ -2967,10 +3001,13 @@ async function renderAnnualEmissions(imo, box, company) {
 
 function openShipEmissionReportMenu(anchor, imo) {
   const canCreate = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
+  const ers = SHIPS.find(x => x._imo === imo || x.imo === imo)?._ers || [];
   popup(anchor, `<div class="item">MRV <span>›</span><div class="menu sub">
     ${canCreate ? '<div class="item" data-go="create-report">Create new</div>' : '<div class="item" data-go="open-reports">View reports</div>'}
+    ${ers.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
     </div></div><div class="item disabled" aria-disabled="true">FEU <span>›</span></div>`, action => {
     if (action === 'create-report') openEmissionReportParticulars(imo);
+    else if (action.startsWith('er:')) showShipEmissionReport(action.slice(3));
     else location.hash = '#private/ereports';
   });
 }
@@ -3042,7 +3079,7 @@ async function confirmEmissionReportPeriod(form, imo, period) {
     <p>Do you confirm creating the Emission Report before the end of the year?</p>`);
   if (partial) steps.push(`<p>Document of Compliance is not foreseen for partial emission reports.</p>
     <p>The Document of Compliance is issued only on the basis of the full emission report. Do you confirm creating the partial Emission Report?</p>`);
-  if (!steps.length) steps.push(`<p>Once selected, Reporting period cannot be changed.</p>
+  steps.push(`<p>Once selected, Reporting period cannot be changed.</p>
     <p>Please confirm that this Emission Report refers to the Reporting period ${period}.</p>`);
   let step = 0;
   const warning = modal('Emission report Reporting period warning message', `<div class="annual-fill-message">
@@ -6135,7 +6172,7 @@ const ER_DETAIL_TABS = [
 ];
 const ER_DETAIL_STATUS = {
   Taslak: 'Draft', Gonderildi: 'Submitted to Verifier', Dogrulamada: 'Under verification',
-  DuzeltmeIstendi: 'Under revision', OlumsuzSonuclandi: 'Verified as not satisfactory',
+  DuzeltmeIstendi: 'Under Revision', OlumsuzSonuclandi: 'Verified as not satisfactory',
   Dogrulandi: 'Verified as satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
 };
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
@@ -6143,6 +6180,34 @@ const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label,
   `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
 const erDetailEmpty = message => `<p class="er-detail-empty">${esc(message)}</p>`;
 const erDetailStatus = status => ER_DETAIL_STATUS[status] || status;
+// THETIS: "Deadline to submit ER to Commission  115 days" (kalan gün)
+const erDaysLeft = iso => {
+  if (!iso) return '';
+  const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'), t = new Date(); t.setHours(0, 0, 0, 0);
+  return `${Math.max(0, Math.round((d - t) / 86400000))} days`;
+};
+// ER'deki gemi bilgileri ↔ gemi sayfası (THETIS uyarısı, × ile kapatılır)
+function erParticularsWarning(report, ship) {
+  if (!ship) return '';
+  const sys = shipParticulars(ship), norm = v => String(v ?? '').trim().toLowerCase();
+  const diff = [['Name', report.shipName, sys.ship.name], ['Ship type', report.shipType, sys.ship.type],
+    ['Flag state/Registry', report.flag, sys.ship.flag]]
+    .filter(([, a, b]) => norm(a) && norm(b) && norm(a) !== norm(b)).map(([k]) => k);
+  return diff.length ? `The following ship particulars are different from those recorded in the Ship page: [${diff.join(', ')}]` : '';
+}
+// THETIS "Company deletes" (Draft / Under Revision) — onay penceresi
+function openErDelete(report, after) {
+  const w = modal('Delete', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>
+    <p>The MRV Emission Report for reporting period ${esc(report.period)} will be deleted. Do you want to continue?</p>
+    <p class="er-create-error" id="erDelErr" role="alert" hidden></p></div>`,
+    '<button type="button" class="btn" id="erDelYes">Confirm</button><button type="button" class="btn" id="erDelNo">Cancel</button>', { className: 'annual-fill-dialog' });
+  $('#erDelNo', w.el).onclick = w.close;
+  $('#erDelYes', w.el).onclick = async () => {
+    const b = $('#erDelYes', w.el); b.disabled = true;
+    try { await api.deleteReport(report.id); w.close(); await after(); }
+    catch (e) { const er = $('#erDelErr', w.el); er.textContent = (e && e.message) || 'The emission report could not be deleted.'; er.hidden = false; b.disabled = false; }
+  };
+}
 
 function erDetailHistory(events) {
   if (!events?.length) return erDetailEmpty('No events recorded.');
@@ -6215,6 +6280,15 @@ async function renderEmissionReportDetail(id, tab) {
 
   const ship = SHIPS.find(item => (item._imo || item.imo) === report.imo);
   const shipPath = `#private/myfleet/ship/${encodeURIComponent(report.imo)}/edit/annual`;
+  const warnText = role0 => role0 === 'company' ? erParticularsWarning(report, ship) : '';
+  const warnKey = t => `erMsg:${id}:${t}`;
+  const warn = warnText(state.role);
+  let warnSeen = false; try { warnSeen = Boolean(warn) && localStorage.getItem(warnKey(warn)) === '1'; } catch (e) { /* yok say */ }
+  if (warn && !warnSeen) {
+    detail.insertAdjacentHTML('beforebegin', `<div class="cfg-band warn mp-msg-band cfg-band-x er-msg-band"><b>⚠ Warning!</b> ${esc(warn)}<button type="button" class="cfg-band-close" aria-label="Close">×</button></div>`);
+    const band = detail.previousElementSibling;
+    $('.cfg-band-close', band).onclick = () => { try { localStorage.setItem(warnKey(warn), '1'); } catch (e) { /* yok say */ } band.remove(); };
+  }
   const role = state.role;
   const canWrite = role === 'company' && CURRENT_ME && CURRENT_ME.orgRole !== 'SaltOkuyucu';
   const regime = report.regime?.toUpperCase() || 'MRV';
@@ -6366,7 +6440,7 @@ async function renderEmissionReportDetail(id, tab) {
       default: return `<div class="er-detail-info er-detail-particulars">
         ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period]])}
         ${erDetailPairs([[`${regime} Emission report status`, status()],
-          ...(isMrv ? [['Deadline to submit ER to Commission', fmtDMY(report.commissionDeadline)]] : [])])}
+          ...(isMrv ? [['Deadline to submit ER to Commission', erDaysLeft(report.commissionDeadline || `${+report.period + 1}-04-30`)]] : [])])}
       </div>`;
     }
   }
@@ -6387,7 +6461,7 @@ async function renderEmissionReportDetail(id, tab) {
         ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
-        <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? (report.status === 'Taslak' && report.revision === 1)) ? '' : ' disabled'}>Delete</button>`}
+        <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status)) ? '' : ' disabled'}>Delete</button>`}
       </div>
     </div>
     <p data-er-error class="er-detail-empty" role="alert" hidden></p>
@@ -6543,16 +6617,27 @@ async function renderEmissionReportDetail(id, tab) {
           draw(); erFlashStatus(detail);
         }, 'The report status could not be updated.');
       };
+    } else if (erTransition === 'YenidenDuzenle') {
+      // THETIS C18 "Company Revises ER" → Under Revision
+      const m = modal('Revise Report', `<div class="er-confirm">
+          <p>Emission Report status will be changed to <b>Under Revision</b>.</p>
+          <p>The company will be able to amend the report and submit it again to the verifier.</p></div>`,
+        '<button type="button" class="btn dark" id="erRevOk">Confirm</button><button type="button" class="btn" id="erRevCancel">Cancel</button>');
+      $('#erRevCancel').onclick = m.close;
+      $('#erRevOk').onclick = () => {
+        m.close();
+        perform(button, async () => {
+          report = await api.reportTransition(id, erTransition);
+          if (detail.isConnected) { draw(); erFlashStatus(detail); }
+        }, 'The report status could not be updated.');
+      };
     } else if (erTransition) {
       perform(button, async () => {
         report = await api.reportTransition(id, erTransition);
         if (detail.isConnected) draw();
       }, 'The report status could not be updated.');
-    } else if (button.hasAttribute('data-er-delete') && window.confirm(`Delete the draft emission report for ${report.period}?`)) {
-      perform(button, async () => {
-        await api.deleteReport(id);
-        if (detail.isConnected) location.hash = ship ? shipPath : '#private/ereports';
-      }, 'The draft emission report could not be deleted.');
+    } else if (button.hasAttribute('data-er-delete')) {
+      openErDelete(report, async () => { toast('Emission report deleted'); if (CURRENT_ME) await loadRealShips(CURRENT_ME); location.hash = '#private/myfleet'; });
     }
   };
   draw();
@@ -6909,7 +6994,21 @@ async function loadRealShips(me) {
   } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
 }
 
-// My Fleet: her geminin en son MRV emisyon raporu → Report Status ("MRV: …") + Reporting Period
+// THETIS My Fleet: gemilerin ve emisyon raporlarının birleşimi — her gemi için raporsuz bir satır + her MRV ER için bir satır
+function fleetRows() {
+  const out = [];
+  for (const s of SHIPS) {
+    if (!s._imo || !s._ers) { out.push(s); continue; }
+    out.push({ ...s, report: '', period: '', er: '', erStatus: '', _er: null });
+    for (const r of s._ers) {
+      const st = erDetailStatus(r.status);
+      out.push({ ...s, report: `MRV: ${st}`, period: r.period, er: st, erStatus: st, _er: r });
+    }
+  }
+  return out.map((r, i) => (r.key === i ? r : { ...r, key: i }));
+}
+
+// My Fleet: her geminin MRV emisyon raporları (s._ers, en yeni dönem önce) + son raporun durumu (gemi sayfası özeti)
 async function applyReportStatuses() {
   try {   // MP Status: geminin güncel MRV izleme planı
     const { plans } = await api.monitoringPlans();
@@ -6929,16 +7028,17 @@ async function applyReportStatuses() {
   } catch (e) { /* MP durumu boş kalsın */ }
   try {
     const { reports } = await api.emissionReports();
-    const latest = new Map();
+    const byShip = new Map();
     for (const r of reports || []) {
       if (r.regime !== 'Mrv') continue;
-      const cur = latest.get(String(r.imo));
-      if (!cur || r.period > cur.period) latest.set(String(r.imo), r);
+      const k = String(r.imo);
+      byShip.set(k, [...(byShip.get(k) || []), r].sort((a, b) => b.period - a.period));
     }
     let changed = false;
     for (const s of SHIPS) {
       if (!s._imo) continue;
-      const r = latest.get(String(s._imo));
+      s._ers = byShip.get(String(s._imo)) || [];
+      const r = s._ers[0];
       const report = r ? `MRV: ${erDetailStatus(r.status)}` : '';
       const period = r ? r.period : '';
       if (s.report !== report || s.period !== period) changed = true;

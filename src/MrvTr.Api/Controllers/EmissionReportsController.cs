@@ -158,8 +158,9 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (!await HasActiveResponsibility(shipId.Value, org.Id)) return Forbid();
 
         // The conditional delete also protects a draft which is submitted concurrently.
-        var deleted = await reports.Where(r => r.Status == EmissionReportStatus.Taslak && r.Revision == 1).ExecuteDeleteAsync(token);
-        return deleted != 0 ? NoContent() : Conflict(new { message = "Yalnızca henüz gönderilmemiş ilk taslak silinebilir." });
+        // THETIS C18: "Company deletes" yalnız Draft ve Under Revision durumlarından
+        var deleted = await reports.Where(r => r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi).ExecuteDeleteAsync(token);
+        return deleted != 0 ? NoContent() : Conflict(new { message = "Only an emission report in Draft or Under Revision status can be deleted." });
     }
 
     [HttpPost("{id:guid}/equipment")]
@@ -488,7 +489,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         var canEditEquipment = r.IsEditable && actor.Type == OrganizationType.Sirket &&
             r.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
             await HasActiveResponsibility(r.ShipId, actor.Id);
-        var canDelete = canEditEquipment && r.Status == EmissionReportStatus.Taslak && r.Revision == 1;
+        var canDelete = canEditEquipment && (r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi);
         var equipment = await db.MeasurementEquipment.AsNoTracking()
             .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
             .Select(item => new MeasurementEquipmentItem(item.Id, item.Name, item.AppliedTo, item.TechnicalDescription))

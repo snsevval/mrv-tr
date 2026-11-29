@@ -8,7 +8,7 @@ public enum ErTrigger
     DuzeltmeIste,             // S4  Doğrulamada → DüzeltmeIstendi (DOĞRULAYICI; n+1 açılır)
     OlumsuzSonucla,           // S5  Doğrulamada → OlumsuzSonuçlandı (DOĞRULAYICI)
     Dogrula,                  // S6  Doğrulamada → Doğrulandı (DOĞRULAYICI)
-    YenidenDuzenle,           // S7/S8 Olumsuz/Doğrulandı → Taslak (ŞİRKET; n+1 açılır)
+    YenidenDuzenle,           // S7/S8 Olumsuz/Doğrulandı/İdareyeSunuldu → DüzeltmeIstendi (Under Revision) (ŞİRKET; n+1 açılır)
     IdareyeSun,               // S9  Doğrulandı → İdareyeSunuldu (ŞİRKET)
     EkBilgiIste,              // S10 İdareyeSunuldu → İdareyeSunuldu (İDARE; durum değişmez)
     EkBilgiYanitla,           // S11 İdareyeSunuldu → İdareyeSunuldu (ŞİRKET; durum değişmez)
@@ -33,11 +33,17 @@ public static class EmissionReportWorkflow
         { (EmissionReportStatus.Taslak,            ErTrigger.Gonder),                  EmissionReportStatus.Gonderildi },
         { (EmissionReportStatus.DuzeltmeIstendi,   ErTrigger.Gonder),                  EmissionReportStatus.Gonderildi },
         { (EmissionReportStatus.Gonderildi,        ErTrigger.DogrulamayaBasla),        EmissionReportStatus.Dogrulamada },
+        // THETIS C18: "Verifier assesses" doğrudan Submitted to verifier üzerinden (Start Verification isteğe bağlı)
+        { (EmissionReportStatus.Gonderildi,        ErTrigger.DuzeltmeIste),            EmissionReportStatus.DuzeltmeIstendi },
+        { (EmissionReportStatus.Gonderildi,        ErTrigger.OlumsuzSonucla),          EmissionReportStatus.OlumsuzSonuclandi },
+        { (EmissionReportStatus.Gonderildi,        ErTrigger.Dogrula),                 EmissionReportStatus.Dogrulandi },
         { (EmissionReportStatus.Dogrulamada,       ErTrigger.DuzeltmeIste),            EmissionReportStatus.DuzeltmeIstendi },
         { (EmissionReportStatus.Dogrulamada,       ErTrigger.OlumsuzSonucla),          EmissionReportStatus.OlumsuzSonuclandi },
         { (EmissionReportStatus.Dogrulamada,       ErTrigger.Dogrula),                 EmissionReportStatus.Dogrulandi },
-        { (EmissionReportStatus.OlumsuzSonuclandi, ErTrigger.YenidenDuzenle),          EmissionReportStatus.Taslak },
-        { (EmissionReportStatus.Dogrulandi,        ErTrigger.YenidenDuzenle),          EmissionReportStatus.Taslak },
+        // THETIS C18: "Company Revises ER" → Under Revision (Not Compliant / Verified as Satisfactory / Submitted to Commission)
+        { (EmissionReportStatus.OlumsuzSonuclandi, ErTrigger.YenidenDuzenle),          EmissionReportStatus.DuzeltmeIstendi },
+        { (EmissionReportStatus.Dogrulandi,        ErTrigger.YenidenDuzenle),          EmissionReportStatus.DuzeltmeIstendi },
+        { (EmissionReportStatus.IdareyeSunuldu,    ErTrigger.YenidenDuzenle),          EmissionReportStatus.DuzeltmeIstendi },
         { (EmissionReportStatus.Dogrulandi,        ErTrigger.IdareyeSun),              EmissionReportStatus.IdareyeSunuldu },
         { (EmissionReportStatus.IdareyeSunuldu,    ErTrigger.EkBilgiIste),             EmissionReportStatus.IdareyeSunuldu },
         { (EmissionReportStatus.IdareyeSunuldu,    ErTrigger.EkBilgiYanitla),          EmissionReportStatus.IdareyeSunuldu },
@@ -72,6 +78,7 @@ public static class EmissionReportWorkflow
         (_, ErTrigger.Dogrula) => "S6",
         (EmissionReportStatus.OlumsuzSonuclandi, ErTrigger.YenidenDuzenle) => "S7",
         (EmissionReportStatus.Dogrulandi, ErTrigger.YenidenDuzenle) => "S8",
+        (EmissionReportStatus.IdareyeSunuldu, ErTrigger.YenidenDuzenle) => "S8",
         (_, ErTrigger.IdareyeSun) => "S9",
         (_, ErTrigger.EkBilgiIste) => "S10",
         (_, ErTrigger.EkBilgiYanitla) => "S11",

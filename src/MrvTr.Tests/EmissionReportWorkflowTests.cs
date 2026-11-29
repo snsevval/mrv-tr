@@ -17,8 +17,12 @@ public class EmissionReportWorkflowTests
     [InlineData(Dogrulamada, ErTrigger.DuzeltmeIste, DuzeltmeIstendi)]
     [InlineData(Dogrulamada, ErTrigger.OlumsuzSonucla, OlumsuzSonuclandi)]
     [InlineData(Dogrulamada, ErTrigger.Dogrula, Dogrulandi)]
-    [InlineData(OlumsuzSonuclandi, ErTrigger.YenidenDuzenle, Taslak)]
-    [InlineData(Dogrulandi, ErTrigger.YenidenDuzenle, Taslak)]
+    [InlineData(Gonderildi, ErTrigger.Dogrula, Dogrulandi)]                 // THETIS: verifier assesses
+    [InlineData(Gonderildi, ErTrigger.OlumsuzSonucla, OlumsuzSonuclandi)]
+    [InlineData(Gonderildi, ErTrigger.DuzeltmeIste, DuzeltmeIstendi)]
+    [InlineData(OlumsuzSonuclandi, ErTrigger.YenidenDuzenle, DuzeltmeIstendi)]   // Company revises ER → Under Revision
+    [InlineData(Dogrulandi, ErTrigger.YenidenDuzenle, DuzeltmeIstendi)]
+    [InlineData(IdareyeSunuldu, ErTrigger.YenidenDuzenle, DuzeltmeIstendi)]
     [InlineData(Dogrulandi, ErTrigger.IdareyeSun, IdareyeSunuldu)]
     [InlineData(IdareyeSunuldu, ErTrigger.EkBilgiIste, IdareyeSunuldu)]
     [InlineData(IdareyeSunuldu, ErTrigger.EkBilgiYanitla, IdareyeSunuldu)]
@@ -34,7 +38,7 @@ public class EmissionReportWorkflowTests
     [Theory]
     [InlineData(Taslak, ErTrigger.Dogrula)]           // taslak doğrulanamaz
     [InlineData(Taslak, ErTrigger.IdareyeSun)]        // taslak idareye sunulamaz
-    [InlineData(Gonderildi, ErTrigger.Dogrula)]       // önce doğrulamaya alınmalı (S3)
+    [InlineData(Gonderildi, ErTrigger.IdareyeSun)]    // doğrulanmadan sunulamaz
     [InlineData(Dogrulamada, ErTrigger.IdareyeSun)]   // doğrulanmadan sunulamaz
     [InlineData(Dogrulandi, ErTrigger.Dogrula)]       // iki kez doğrulanamaz
     [InlineData(IdariKararVerildi, ErTrigger.IdariKararVer)] // iki kez karar verilemez

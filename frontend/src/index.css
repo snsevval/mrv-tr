@@ -1905,3 +1905,6 @@ textarea { resize: none !important; }
 .overlay:has(> :is(.mp-xml-dialog, .mp-xml-log)) { background: rgba(255,255,255,.55); }
 :is(.mp-xml-dialog, .mp-xml-log) { box-shadow: 0 2px 12px rgba(0,0,0,.25); }
 .cfg-band.err b { font-weight: 700; margin-right: 6px; }
+
+/* ER onay pencereleri: THETIS durum adı kalın */
+.er-confirm b { font-weight: 700; }

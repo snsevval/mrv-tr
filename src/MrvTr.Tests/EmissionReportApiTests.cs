@@ -55,8 +55,8 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Equal("Gonderildi", submitted!.Status);
         Assert.False(submitted.Editable);
 
-        // İzinsiz durum: doğrulamaya alınmadan doğrula → 409 + kayıt (YG-051)
-        Assert.Equal(HttpStatusCode.Conflict, (await Tr(dogrulayici, id, "Dogrula")).StatusCode);
+        // İzinsiz durum: doğrulanmadan Komisyon'a sun → 409 + kayıt (YG-051)
+        Assert.Equal(HttpStatusCode.Conflict, (await Tr(sirket, id, "IdareyeSun")).StatusCode);
 
         // S3: doğrulamaya al → Doğrulamada
         Assert.Equal("Dogrulamada", (await (await Tr(dogrulayici, id, "DogrulamayaBasla")).Content.ReadFromJsonAsync<ReportDto>(J))!.Status);
@@ -119,6 +119,28 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
         await Tr(sirket, id, "Gonder");
         Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+    }
+
+    /// <summary>THETIS C18: verifier doğrudan değerlendirir; şirket Submitted to Commission'dan revize eder (Under Revision) ve silebilir.</summary>
+    [Fact]
+    public async Task Company_revises_submitted_report_to_under_revision_and_deletes_it()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2024 });
+        var id = (await create.Content.ReadFromJsonAsync<ReportDto>(J))!.Id;
+
+        await Tr(sirket, id, "Gonder");
+        Assert.Equal("Dogrulandi", (await (await Tr(dogrulayici, id, "Dogrula")).Content.ReadFromJsonAsync<ReportDto>(J))!.Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await sirket.DeleteAsync($"/api/emission-reports/{id}")).StatusCode);
+        await Tr(sirket, id, "IdareyeSun");
+        var revised = await (await Tr(sirket, id, "YenidenDuzenle")).Content.ReadFromJsonAsync<ReportDto>(J);
+        Assert.Equal("DuzeltmeIstendi", revised!.Status);
+        Assert.True(revised.Editable);
+        Assert.Contains("Gonder", revised.AvailableTriggers);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await sirket.DeleteAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await sirket.GetAsync($"/api/emission-reports/{id}")).StatusCode);
     }
 
     [Fact]
