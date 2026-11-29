@@ -3632,11 +3632,11 @@ function procedureHtml(values, i) {
 }
 
 // Generic single procedure stored on the plan under `key` (an array in PROCEDURE_ROWS order).
-function procBlock(title, values, key) {
+function procBlock(title, values, key, rows = PROCEDURE_ROWS) {
   const editing = state.mpEdit === key;
   return `
     <div class="section-title small">${title}</div>
-    <table class="kv">${PROCEDURE_ROWS.map((label, j) => `<tr><td class="kv-k">${esc(label)}</td><td>${editing
+    <table class="kv">${rows.map((label, j) => `<tr><td class="kv-k">${esc(label)}</td><td>${editing
       ? `<textarea data-gproc="${key}" data-j="${j}" rows="${j === 3 ? 6 : 1}">${esc(values[j])}</textarea>`
       : esc(values[j]).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>
     <div class="formbtns">${editing
@@ -3823,7 +3823,7 @@ const planTableHtml = (table, items, editable) => {
 };
 // Prosedür / bölüm metinleri (bu oturumda tutulur)
 const MP_EXTRA_PROCS = {
-  'emission-sources': [['srcProc', 'Procedures, systems and responsibilities used to update the completeness of emission sources']],
+  'emission-sources': [['srcProc', 'Procedures, systems and responsibilities used to update CO<sub>2</sub> emission sources']],
   'fuel-consumers': [['consumerProc', 'Procedures, systems and responsibilities used to update the completeness of fuel consumers']],
   navigation: [['distProc', 'Procedures for determining and recording the distance travelled per voyage'],
     ['timeProc', 'Procedures for determining and recording the time spent at sea from berth to berth']],
@@ -3834,7 +3834,31 @@ const MP_EXTRA_PROCS = {
   'further-info': [['furtherProc', 'Further information']],
   substitute: [['subProc', 'Procedures for monitoring the substitute sources of energy']],
 };
-const mpProcs = (tab, mp) => (MP_EXTRA_PROCS[tab] || []).map(([key, title]) => { mp[key] ||= emptyProc(); return procBlock(title, mp[key], key); }).join('');
+// THETIS MRV MP prosedür satırları (v2: "Description of EU MRV procedures if not already existing outside the MP")
+const MP_PROC_ROWS = PROCEDURE_ROWS.map((l, j) => j === 3 ? 'Description of EU MRV procedures if not already existing outside the MP' : l);
+const mpProcs = (tab, mp) => (MP_EXTRA_PROCS[tab] || []).map(([key, title]) => { mp[key] ||= emptyProc(); return procBlock(title, mp[key], key, MP_PROC_ROWS); }).join('');
+// THETIS prosedür "Edit" penceresi: alt alta etiket + kutu; Save / Reset / Clear … Cancel
+function openMpProcDialog(labels, values, save) {
+  const body = `<form class="mp-proc-form" id="mpProcForm">${labels.map((l, j) =>
+    `<label for="mpProc${j}">${esc(l)}</label><input id="mpProc${j}" data-j="${j}" maxlength="2000" value="${esc(values[j] || '')}">`).join('')}
+    <p class="er-create-error" id="mpProcErr" role="alert" hidden></p></form>`;
+  const w = modal('Edit', body, '<span><button type="button" class="btn" id="mpProcSave">Save</button><button type="button" class="btn" id="mpProcReset" disabled>Reset</button><button type="button" class="btn" id="mpProcClear">Clear</button></span><button type="button" class="btn" id="mpProcCancel">Cancel</button>',
+    { className: 'mp-proc-dialog' });
+  const inputs = [...w.el.querySelectorAll('#mpProcForm input')];
+  const reset = $('#mpProcReset', w.el);
+  const dirty = () => { reset.disabled = inputs.every((x, j) => x.value === (values[j] || '')); };
+  inputs.forEach(x => x.addEventListener('input', dirty));
+  reset.onclick = () => { inputs.forEach((x, j) => { x.value = values[j] || ''; }); dirty(); };
+  $('#mpProcClear', w.el).onclick = () => { inputs.forEach(x => { x.value = ''; }); dirty(); };
+  $('#mpProcCancel', w.el).onclick = w.close;
+  $('#mpProcForm', w.el).onsubmit = e => { e.preventDefault(); $('#mpProcSave', w.el).click(); };
+  $('#mpProcSave', w.el).onclick = async () => {
+    const b = $('#mpProcSave', w.el), err = $('#mpProcErr', w.el); b.disabled = true; err.hidden = true;
+    try { await save(inputs.map(x => x.value.trim())); w.close(); }
+    catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+  inputs[0]?.focus();
+}
 // MP için zorunlu gemi bilgileri eksikse My Fleet'te ⚠ uyarısı ve MP/ER menüleri pasif (THETIS)
 const shipMissingParticulars = s => [['Name', s.name], ['Ship type', s.type], ['Flag', s.flag]].filter(([, v]) => !String(v || '').trim()).map(([k]) => k);
 const shipAlertText = s => `Monitoring Plan for ${s.name || s.imo} cannot be created due to missing mandatory ship particulars`;
@@ -3859,10 +3883,18 @@ const MP_MONITORING_METHODS = ['Method A: BDN and period stock takes of fuel tan
   'Method C: Flow meters for applicable combustion processes', 'Method D: Direct CO2 emissions measurement'];
 const MP_UNCERTAINTY_BASIS = ['Default values', 'Ship specific estimate'];
 const MRV_SOURCES_TABLE = {
-  label: 'Emission sources', singular: 'CO₂ emission source', variant: 'er-sources-grid',
+  label: 'Emission sources', singular: 'CO₂ emission source', variant: 'er-sources-grid mp-src-grid',
+  display: (it, key) => {
+    if (key === 'identification' && it.sourceType) {
+      const sub = [it.name, it.identificationNumber].filter(Boolean).join(', ');
+      return sub ? `${it.sourceType}\n(${sub})` : it.sourceType;
+    }
+    if (key === 'fuelTypes') return msSplit(it.fuelTypes).join('\n');
+    return it[key];
+  },
   fields: [
-    ['number', 'Number ↑'], ['identification', 'Identification'], ['sourceType', 'Type'],
-    ['fuelTypes', 'Potential fuel types to be used'], ['monitoringMethod', 'Monitoring method'],
+    ['number', 'Number ↑'], ['identification', 'Identification'],
+    ['fuelTypes', 'Potential fuel<br>types to be used'], ['monitoringMethod', 'Monitoring method'],
     ['equipmentDescription', 'Measuring<br>equipment description'], ['uncertainty', 'Level of<br>uncertainty +/- [%]'],
   ],
 };
@@ -4084,7 +4116,7 @@ function mpDocSections(plan, ship, mp) {
 function mpDocTables(plan, mp) {
   const feu = plan.regime === 'FuelEu';
   const table = (title, t, items) => `<h2>${esc(title)}</h2><table><thead><tr>${t.fields.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead>
-    <tbody>${items.length ? items.map(it => `<tr>${t.fields.map(([k]) => `<td>${esc(it[k] ?? '').replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')
+    <tbody>${items.length ? items.map(it => `<tr>${t.fields.map(([k]) => `<td>${esc((t.display ? t.display(it, k) : it[k]) ?? '').replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${t.fields.length}">No records found!</td></tr>`}</tbody></table>`;
   const procs = (mp.procedures || []).map((p, i) => `<h2>${esc(PROCEDURE_TITLES[i])}</h2>${kvHtml(PROCEDURE_ROWS.map((l, j) => [l, p[j]]), 'kv one')}`).join('');
   return table('Measuring equipment', MEASURING_EQUIPMENT_TABLE, plan.equipment || [])
@@ -4550,7 +4582,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   }
   // Diğer bölümler (Ship, Company, prosedürler…): Edit / Save / Cancel — prototip ile aynı davranış
   $('#mpEdit')?.addEventListener('click', () => { state.mpEdit = tab; rerender(); });
-  view.querySelectorAll('[data-proc-edit]').forEach(b => b.onclick = () => { state.mpEdit = `proc-${b.dataset.procEdit}`; rerender(); });
+  view.querySelectorAll('[data-proc-edit]').forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.procEdit);
+    openMpProcDialog(MP_PROC_ROWS, mp.procedures[i] || emptyProc(), async next => { mp.procedures[i] = next; await saveSections(['procedures']); });
+  });
   view.querySelectorAll('[data-mp-cancel]').forEach(b => b.onclick = () => { state.mpEdit = null; rerender(); });
   // Bölüm kaydı sunucuya (yalnız Draft / Under Revision)
   const saveSections = async (keys, msg = 'Saved.') => {
@@ -4567,7 +4602,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     view.querySelectorAll(`textarea[data-proc="${b.dataset.procSave}"]`).forEach(t => { mp.procedures[t.dataset.proc][t.dataset.j] = t.value.trim(); });
     trySave(['procedures']);
   });
-  view.querySelectorAll('[data-gproc-edit]').forEach(b => b.onclick = () => { state.mpEdit = b.dataset.gprocEdit; rerender(); });
+  view.querySelectorAll('[data-gproc-edit]').forEach(b => b.onclick = () => {
+    const key = b.dataset.gprocEdit;
+    openMpProcDialog(MP_PROC_ROWS, mp[key] || emptyProc(), async next => { mp[key] = next; await saveSections([key]); });
+  });
   view.querySelectorAll('[data-gproc-save]').forEach(b => b.onclick = () => {
     const key = b.dataset.gprocSave;
     view.querySelectorAll(`textarea[data-gproc="${key}"]`).forEach(t => { mp[key][t.dataset.j] = t.value.trim(); });
@@ -5290,7 +5328,7 @@ function monitoringTableRows(table, items, actions) {
   if (!items.length) return `<tr><td colspan="${table.fields.length}">No records found!</td></tr>`;
   return items.map((item, index) => `<tr>${actions
     ? `<td class="er-equipment-row-actions"><button type="button" class="btn split" data-monitoring-row="${index}">Actions<i></i></button></td>` : ''}
-    ${table.fields.map(([key]) => `<td>${esc(item[key])}</td>`).join('')}</tr>`).join('');
+    ${table.fields.map(([key]) => `<td>${esc(table.display ? table.display(item, key) : item[key])}</td>`).join('')}</tr>`).join('');
 }
 
 function monitoringTableHtml(table, items, editable, fromPlan = false) {

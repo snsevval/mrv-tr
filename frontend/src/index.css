@@ -1738,3 +1738,16 @@ textarea { resize: none !important; }
 .mp-ft-form { grid-template-columns: 1fr 155px; }
 .mp-ft-form label.k.full { line-height: 1.35; color: #555; }
 .mp-src-form input:disabled, .mp-src-form select:disabled, .mp-src-form textarea:disabled { background: #f0f2f3; color: #666; }
+
+/* THETIS prosedür Edit penceresi + Emission sources tablosu */
+.modal.mp-proc-dialog { width: 470px; max-width: 94vw; }
+.mp-proc-dialog .modal-head { padding: 7px 10px; background: var(--tab-bg); color: var(--grid-text); font: 400 13px/1.3 Verdana, sans-serif; }
+.mp-proc-dialog .modal-x { color: var(--hdr-active); font-size: 16px; }
+.mp-proc-dialog .modal-body { padding: 10px 12px 12px; }
+.mp-proc-dialog .modal-foot { padding: 8px 12px; background: var(--band); }
+.mp-proc-dialog .modal-foot .btn + .btn { margin-left: 6px; }
+.mp-proc-form { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
+.mp-proc-form label { margin-top: 5px; color: #333; }
+.mp-proc-form input { height: 26px; padding: 2px 6px; border: 1px solid #c5d0d5; border-radius: 0; font-size: 11.5px; }
+.mp-src-grid td { white-space: pre-line; text-align: center; vertical-align: middle; }
+.mp-src-grid th { text-align: center; }
