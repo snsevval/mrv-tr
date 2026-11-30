@@ -2145,3 +2145,11 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .vr-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
 .vr-tabs button { flex: 0 0 auto; }
 .vr-desc textarea { width: 100%; box-sizing: border-box; margin-top: 8px; }
+
+/* ER / FEU RP sayfası THETIS 10.2.2 düzeni: tek satır buton çubuğu, 4 sütun üst bilgi, tek satır sekmeler */
+@media (min-width: 900px) {
+  .er-detail .bar { flex-wrap: nowrap; }
+  .er-detail-summary.er-detail-info { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #er-detail-tabs { flex-wrap: nowrap; }
+  #er-detail-tabs button { flex: 0 1 auto; white-space: normal; max-width: 132px; }
+}

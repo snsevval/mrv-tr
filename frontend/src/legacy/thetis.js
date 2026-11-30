@@ -194,7 +194,7 @@ function monitoringPlan(s) {
 // Filter option lists that are not visible in the reference photos are best guesses.
 const SHIP_TYPES = ['Bulk carrier', 'Chemical tanker', 'Combination carrier', 'Container ship', 'Container/ro-ro cargo ship', 'Gas carrier', 'General cargo ship',
                     'LNG carrier', 'Oil tanker', 'Other ship types', 'Passenger ship', 'Refrigerated cargo carrier', 'Ro-pax ship', 'Ro-ro ship', 'Vehicle carrier'];
-const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Verified as Not Satisfactory', 'Under Revision', 'Submitted to Commission'];
+const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Not Compliant', 'Under Revision', 'Submitted to Commission'];
 const MP_STATUSES = ['Draft', 'Submitted', 'Assessed'];
 const VR_STATUSES = ['Satisfactory', 'Not satisfactory'];
 const FEU_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Submitted to Administering Authority'];
@@ -1387,6 +1387,9 @@ function cfgPartnerBand() {
 }
 // THETIS: "Company X has requested a partnership agreement to <Verifier>. Please follow-up as appropriate" (× ile gizlenir)
 const vrDismissKey = id => 'vrNotice:' + id;
+// THETIS metni: "Ship X Emission Report 2017 Submitted to verifier" · "Ship X FEU Report 2025 is Submitted to verifier"
+const erSubmittedText = (name, r) => r.regime === 'FuelEu'
+  ? `Ship ${esc(name)} FEU Report ${esc(r.period)} is Submitted to verifier` : `Ship ${esc(name)} Emission Report ${esc(r.period)} Submitted to verifier`;
 function verifierRequestBandHtml() {
   const hidden = k => { try { return localStorage.getItem(vrDismissKey(k)); } catch (e) { return null; } };
   const band = (k, text) => `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> ${text}
@@ -1405,7 +1408,7 @@ function verifierRequestBandHtml() {
   for (const sh of SHIPS) for (const r of [...(sh._ers || []), ...(sh._feus || [])]) {
     if (r.status !== 'Gonderildi') continue;
     const k = `er:${r.id}:${r.revision ?? ''}`;
-    if (!hidden(k)) reports.push(band(k, `Ship ${esc(sh.name)} ${r.regime === 'FuelEu' ? 'FuelEU Report' : 'Emission Report'} ${esc(r.period)} Submitted to verifier`));
+    if (!hidden(k)) reports.push(band(k, erSubmittedText(sh.name, r)));
   }
   return [...partners, ...plans, ...reports].join('');
 }
@@ -6875,8 +6878,8 @@ const ER_DETAIL_TABS = [
 ];
 const ER_DETAIL_STATUS = {
   Taslak: 'Draft', Gonderildi: 'Submitted to Verifier', Dogrulamada: 'Under verification',
-  DuzeltmeIstendi: 'Under Revision', OlumsuzSonuclandi: 'Verified as not satisfactory',
-  Dogrulandi: 'Verified as satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
+  DuzeltmeIstendi: 'Under Revision', OlumsuzSonuclandi: 'Not Compliant',
+  Dogrulandi: 'Verified as Satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
 };
 // THETIS FuelEU report sekmeleri (FuelEU report tutorial)
 const FEU_DETAIL_TABS = [
@@ -7505,7 +7508,8 @@ async function renderEmissionReportDetail(id, tab) {
   if (!detail.isConnected) return;
 
   const ship = SHIPS.find(item => (item._imo || item.imo) === report.imo);
-  const shipPath = `#private/myfleet/ship/${encodeURIComponent(report.imo)}/edit/annual`;
+  // doğrulayıcı: gemi sayfasının (salt okunur) Ship sekmesi; şirket: yıllık emisyonlar
+  const shipPath = `#private/myfleet/ship/${encodeURIComponent(report.imo)}/edit/${state.role === 'company' ? 'annual' : 'ship'}`;
   const warnText = role0 => role0 === 'company' ? erParticularsWarning(report, ship) : '';
   const warnKey = t => `erMsg:${id}:${t}`;
   const warn = warnText(state.role);
@@ -7714,16 +7718,19 @@ async function renderEmissionReportDetail(id, tab) {
 
   function draw() {
     const available = new Set(report.availableTriggers || []);
-    detail.innerHTML = `<div class="bar">
+    const infoKey = `er:${report.id}:${report.revision ?? ''}`;
+    let infoHidden = null; try { infoHidden = localStorage.getItem('vrNotice:' + infoKey); } catch (e) { /* yok */ }
+    const infoBand = role === 'verifier' && report.status === 'Gonderildi' && !infoHidden
+      ? `<div class="cfg-band info cfg-band-x er-info-band"><b>ℹ Info!</b> ${erSubmittedText(report.shipName || ship?.name || '', report)}<button type="button" class="cfg-band-close" data-er-infox aria-label="Close">×</button></div>` : '';
+    detail.innerHTML = `${infoBand}<div class="bar">
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
-      <button type="button" class="btn" data-er-nav="ship"${role !== 'company' || !ship ? ' disabled' : ''}>Ship</button>
+      <button type="button" class="btn" data-er-nav="ship"${!ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
       <button type="button" class="btn dark split" data-er-menu="reports">${isFeu ? 'Reports' : 'Emission Report'}<i></i></button>
       <div class="right">
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
-        ${role === 'verifier' ? [['DogrulamayaBasla', 'Start Verification'], ['Dogrula', 'Verified as satisfactory'],
-            ['OlumsuzSonucla', 'Verified as not satisfactory'], ['DuzeltmeIste', 'Return to Company for revision']]
+        ${role === 'verifier' ? [['DuzeltmeIste', 'Submit to Company'], ['OlumsuzSonucla', 'Not Compliant'], ['Dogrula', 'Verified as Satisfactory']]
           .map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('') : `
         ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
@@ -7743,6 +7750,15 @@ async function renderEmissionReportDetail(id, tab) {
     if (tab === 'findings') erDrawFindings($('[data-er-findings]', detail), id, role === 'company' || role === 'verifier', isFeu);
     if (tab === 'verification-revision') erDrawVr($('[data-er-vr]', detail), id, report);
     if (isFeu && tab === 'ghg') feuDrawIcb($('[data-feu-icb]', detail), id, feuRes(), report);
+    const ix = $('[data-er-infox]', detail);
+    if (ix) ix.onclick = ev => {
+      ev.stopPropagation();
+      const w = modal('Dismiss message', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+        <p>Once a message is dismissed you will no longer have access to it. Please confirm the dismissal of this message.</p></div>`,
+        '<button type="button" class="btn" id="eiYes">Confirm</button><button type="button" class="btn" id="eiNo">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+      $('#eiNo', w.el).onclick = w.close;
+      $('#eiYes', w.el).onclick = () => { try { localStorage.setItem('vrNotice:' + infoKey, '1'); } catch (err) { /* yok */ } w.close(); draw(); };
+    };
   }
 
   // Sunucuda MP yoksa (422) gemi sayfasındaki Monitoring Plan tablolarından doldur
@@ -7983,8 +7999,8 @@ async function renderEmissionReportDetail(id, tab) {
       const V = {
         DogrulamayaBasla: ['Start Verification', 'Verification in progress', 'Company will not be able to amend the report while it is under verification.'],
         Dogrula: ['Verified as Satisfactory', 'Verified as Satisfactory', 'Verifier acknowledges that Emission report has been verified as satisfactory against the Regulation and Monitoring Plan.'],
-        OlumsuzSonucla: ['Verified as not satisfactory', 'Verified as not satisfactory', 'Verifier acknowledges that Emission report has been verified as not satisfactory against the Regulation and Monitoring Plan.'],
-        DuzeltmeIste: ['Return to Company for revision', 'Under Revision', 'The company will be able to amend the report and submit it again to the verifier.'],
+        OlumsuzSonucla: ['Not Compliant', 'Not Compliant', 'Verifier acknowledges that Emission report does not comply with the Regulation and Monitoring Plan.'],
+        DuzeltmeIste: ['Submit to Company', 'Under Revision', 'Company will be able to amend the report and submit it again to the verifier.'],
       }[erTransition];
       const RN = isFeu ? 'FuelEU Report' : 'Emission Report';
       const why = isFeu ? V[2].replace('Emission report', 'FuelEU Report').replace('Monitoring Plan', 'FuelEU Monitoring Plan') : V[2];
