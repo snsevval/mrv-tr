@@ -73,6 +73,19 @@ if (Directory.Exists(app.Environment.WebRootPath))
 app.UseCors(SpaCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (ctx, next) =>
+{
+    if (ctx.User.Identity?.IsAuthenticated == true
+        && ctx.User.HasClaim(c => c.Type == MrvTr.Api.Controllers.ConfigController.MustChangePasswordClaim)
+        && ctx.Request.Path.StartsWithSegments("/api")
+        && !ctx.Request.Path.StartsWithSegments("/api/auth"))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await ctx.Response.WriteAsJsonAsync(new { message = "You must change your password before continuing." });
+        return;
+    }
+    await next();
+});
 app.MapControllers();
 
 app.Run();

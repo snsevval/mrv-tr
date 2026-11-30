@@ -1463,12 +1463,14 @@ async function cfgDrawPartners(el, c) {
 // Verifier details (THETIS) → Request partnership → Confirmation message → Confirm → Pending
 function cfgVerifierDetails(d, c, onDone) {
   const taken = cfgPartnersOf(c).some(p => p.number === d.number && (p.status === 'Pending' || p.status === 'Established'));
-  const canAsk = (d.accreditation === 'Accredited' || d.accreditation === 'Pending') && !taken;
+  const created = Boolean(CURRENT_ME?.createdUser);
+  const canAsk = (d.accreditation === 'Accredited' || d.accreditation === 'Pending') && !taken && !created;
   const w = modal('Verifier details', `<div class="cfg-vdetails">
       ${[['Number', d.number], ['Name', d.name], ['Country', d.country], ['Principal place of business', d.ppb], ['Address', d.address],
         ['Registered by', d.registeredBy], ['Accreditation status', d.accreditation], ['Accreditation number', d.accNumber], ['NAB', d.nab]]
         .map(([k, v]) => `<div class="cfg-vd-row"><span>${k}</span><b>${esc(v || '')}</b></div>`).join('')}
-      ${canAsk ? '' : `<p class="cfg-note">${taken ? 'A partnership with this verifier already exists for this company.'
+      ${canAsk ? '' : `<p class="cfg-note">${created ? 'Only self-registered users can establish partnerships with verifiers.'
+        : taken ? 'A partnership with this verifier already exists for this company.'
         : 'To establish a partnership, Verifier accreditation status has to be Accredited or Pending.'}</p>`}</div>`,
     `<button type="button" class="btn" id="vdAsk"${canAsk ? '' : ' disabled'}>Request partnership</button><button type="button" class="btn" id="vdClose">Close</button>`,
     { stacked: true, className: 'cfg-vd-dialog' });
@@ -1647,7 +1649,7 @@ function renderVerifierPartnerships(body, verifierId) {
         ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>`;
     body.onclick = e => {
       const b = e.target.closest('[data-vc]'); if (!b) return; e.stopPropagation();
-      const r = rows[Number(b.dataset.vc)], open = r.status === 'Pending';
+      const r = rows[Number(b.dataset.vc)], open = r.status === 'Pending' && !CURRENT_ME?.createdUser;
       popup(b, `<div class="item" data-go="view">View</div><div class="item${open ? '' : ' disabled'}" data-go="accept">Accept partnership</div><div class="item${open ? '' : ' disabled'}" data-go="reject">Reject partnership</div>`, async go => {
         if (go === 'view') return cfgPartnershipDetails(r.id, draw);
         if (!open) return;
@@ -5636,7 +5638,7 @@ function faqPage() {
 function renderPublic(page, sub) {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.toggle('active', a.dataset.pub === page));
   // aktivasyon sayfası: üst çubukta yalnız logo (THETIS "Activate user account")
-  document.body.classList.toggle('pub-bare', page === 'activate');
+  document.body.classList.toggle('pub-bare', page === 'activate' || page === 'change-password');
   if (page === 'eumrv') {
     $('#view').innerHTML = publicLanding();
     // Ana sayfadaki Login de sağ üstteki gerçek girişi (kullanıcı adı + parola) açar
@@ -5655,6 +5657,8 @@ function renderPublic(page, sub) {
     renderActivateAccount(sub || '');
   } else if (page === 'login') {
     renderLoginForm();
+  } else if (page === 'change-password') {
+    if (PENDING_PW_USER) renderChangePassword(PENDING_PW_USER); else location.hash = '#public/login';
   } else if (page === 'faq') {
     $('#view').innerHTML = faqPage();
     document.querySelectorAll('.faq-q').forEach(q => q.onclick = () => {
@@ -8027,7 +8031,9 @@ function applyUser(me) {
   const role = WS_ROLE[me.workspace] || 'company';
   state.role = role;
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
-  ROLES[role].sub = WS_LABEL[me.workspace] || '';
+  // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
+  const entity = { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
+  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }
 
@@ -8139,12 +8145,45 @@ async function applyReportStatuses() {
 }
 
 async function enterPrivate(me) {
+  // Add User ile oluşturulan kullanıcı ilk girişte parolasını değiştirmek zorunda (THETIS)
+  if (me.mustChangePassword) return renderChangePassword(me);
   CURRENT_ME = me;
   PARTNERSHIPS = null;   // önceki oturumun ortaklık önbelleği taşınmasın
   applyUser(me);
   await loadRealShips(me);
   if (!location.hash || location.hash.indexOf('#public') === 0) location.hash = ROLES[state.role].home;
   else route();
+}
+let PENDING_PW_USER = null;   // parolasını değiştirmesi gereken oturum
+function renderChangePassword(me) {
+  PENDING_PW_USER = me;
+  document.body.classList.add('public');
+  document.body.classList.toggle('pub-bare', true);
+  if (location.hash !== '#public/change-password') history.replaceState(null, '', '#public/change-password');
+  $('#view').innerHTML = `<section class="public-page login-page">
+      <h2 class="pub-title">Change password</h2>
+      <p>Welcome ${esc(me.fullName || me.userName || '')}. A new password is required at your first login. Please define your new password.</p>
+      <form class="login-form" id="cpForm" novalidate><div class="login-grid cp-grid">
+        <label for="cpCur">Current password</label><input id="cpCur" type="password" autocomplete="current-password">
+        <label for="cpNew">New password</label><input id="cpNew" type="password" autocomplete="new-password">
+        <label for="cpNew2">Retype password</label><input id="cpNew2" type="password" autocomplete="new-password">
+        <span></span><div><button type="submit" class="btn" id="cpSave">Submit</button><button type="button" class="btn" id="cpOut">Logout</button>
+          <p class="er-create-error" id="cpErr" role="alert" hidden></p></div>
+      </div></form></section>`;
+  $('#cpOut').onclick = () => { document.body.classList.remove('pub-bare'); doLogout(); };
+  $('#cpForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#cpErr'), b = $('#cpSave');
+    err.hidden = true; b.disabled = true;
+    try {
+      const fresh = await api.changePassword($('#cpCur').value, $('#cpNew').value, $('#cpNew2').value);
+      PENDING_PW_USER = null;
+      document.body.classList.remove('pub-bare');
+      toast('Your password has been changed.');
+      await enterPrivate(fresh);
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The password could not be changed.'; err.hidden = false; b.disabled = false; }
+  };
+  $('#cpCur').focus();
 }
 async function doLogout() {
   try { await api.logout(); } catch (e) {}

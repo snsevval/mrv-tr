@@ -85,12 +85,19 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return p is null ? NotFound() : Ok(Dto(p, withHistory: true));
     }
 
+    // THETIS: "created user"lar ortaklık kuramaz (yalnız kendi kaydolmuş kullanıcı)
+    private Task<bool> IsCreatedUserAsync(ApplicationUser me) =>
+        db.UserClaims.AnyAsync(c => c.UserId == me.Id && c.ClaimType == ConfigController.ClaimPrefix + "createdBy");
+    private ObjectResult CreatedUserForbidden() =>
+        StatusCode(403, new { message = "Only self-registered users can manage partnerships." });
+
     [HttpPost]
     public async Task<IActionResult> Create(RequestPartnershipRequest req)
     {
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
         if (org.Type != OrganizationType.Sirket || me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (await IsCreatedUserAsync(me)) return CreatedUserForbidden();
         if (string.IsNullOrWhiteSpace(req.CompanyRef) || string.IsNullOrWhiteSpace(req.VerifierNumber))
             return BadRequest(new { message = "Company and verifier are required." });
         // THETIS: ortaklık için doğrulayıcının akreditasyon durumu Accredited veya Pending olmalı
@@ -121,6 +128,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
         if (org.Type != OrganizationType.Dogrulayici || me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (await IsCreatedUserAsync(me)) return CreatedUserForbidden();
         var p = await db.VerifierPartnerships.Include(x => x.Company).FirstOrDefaultAsync(x => x.Id == id && (x.VerifierId == org.Id || x.Verifier!.ParentOrganizationId == org.Id));
         if (p is null) return NotFound();
         if (p.Status != PartnershipStatus.Pending) return Conflict(new { message = "Only pending requests can be answered." });
@@ -144,6 +152,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
         if (org.Type != OrganizationType.Sirket || me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (await IsCreatedUserAsync(me)) return CreatedUserForbidden();
         var p = await db.VerifierPartnerships.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == org.Id);
         if (p is null) return NotFound();
         if (p.Status is not (PartnershipStatus.Pending or PartnershipStatus.Established))

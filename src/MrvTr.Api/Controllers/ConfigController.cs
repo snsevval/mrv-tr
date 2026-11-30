@@ -31,6 +31,7 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     public const string ExpiryClaim = ClaimPrefix + "expiry";
     public const string NotificationsClaim = ClaimPrefix + "notifications";
     public const string CreatedAtClaim = ClaimPrefix + "createdAt";
+    public const string MustChangePasswordClaim = ClaimPrefix + "mustChangePassword";
 
     // ---- Config > Verifiers (THETIS "Add a new Verifier"): doğrulayıcı kurum künyesi ----
     public record VerifierDetailsRequest(string? Number, string? Name, string? Address, string? City, string? Country,
@@ -201,7 +202,7 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         {
             new(ClaimPrefix + "createdBy", me.Id), new(ClaimPrefix + "address", req.Address.Trim()),
             new(ClaimPrefix + "city", req.City.Trim()), new(ClaimPrefix + "country", req.Country.Trim()),
-            new(ClaimPrefix + "mustChangePassword", "true"),
+            new(MustChangePasswordClaim, "true"),
         };
         if (!string.IsNullOrWhiteSpace(req.Website)) claims.Add(new(ClaimPrefix + "website", req.Website.Trim()));
         if (req.ExpiryDate is { } expiry) claims.Add(new(ExpiryClaim, expiry.ToString("yyyy-MM-dd")));

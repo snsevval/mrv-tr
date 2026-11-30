@@ -2088,3 +2088,5 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .cfg-dialog [data-cv-pane] .cfg-grid { table-layout: fixed; min-width: 0; }
 .cfg-dialog [data-cv-pane] .cfg-grid th:first-child, .cfg-dialog [data-cv-pane] .cfg-grid td:first-child { width: 120px; }
 .cfg-dialog [data-cv-pane] .cfg-grid th { white-space: normal; }
+.cp-grid { grid-template-columns: 130px 276px; }
+#cpOut { margin-left: 6px; }

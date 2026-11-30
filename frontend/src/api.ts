@@ -13,6 +13,8 @@ export interface Me {
   orgRole: string
   detailsPending?: boolean
   accreditationPending?: boolean
+  mustChangePassword?: boolean
+  createdUser?: boolean
   city?: string | null
   country?: string | null
 }
@@ -467,6 +469,9 @@ export const api = {
   },
   async login(username: string, password: string): Promise<Me> {
     return ok<Me>(await fetch('/api/auth/login', jsonPost({ username, password })))
+  },
+  async changePassword(currentPassword: string, newPassword: string, retypePassword: string): Promise<Me> {
+    return ok<Me>(await fetch('/api/auth/change-password', jsonPost({ currentPassword, newPassword, retypePassword })))
   },
   async logout(): Promise<void> {
     await fetch('/api/auth/logout', { ...opts, method: 'POST' })

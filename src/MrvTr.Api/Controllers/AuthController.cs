@@ -19,6 +19,31 @@ public class AuthController(
     UserManager<ApplicationUser> userManager,
     MrvTrDbContext db) : ControllerBase
 {
+    public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword, string? RetypePassword);
+
+    // İlk girişte zorunlu parola değişikliği (created user) — başarıyla değişince işaret kalkar, oturum yenilenir
+    [HttpPost("change-password")]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null) return Unauthorized();
+        if (string.IsNullOrEmpty(req.CurrentPassword) || string.IsNullOrEmpty(req.NewPassword))
+            return UnprocessableEntity(new { message = "Please fill in the mandatory fields." });
+        if (req.NewPassword != req.RetypePassword)
+            return UnprocessableEntity(new { message = "The passwords do not match." });
+        if (req.NewPassword == req.CurrentPassword)
+            return UnprocessableEntity(new { message = "The new password must be different from the current password." });
+        var result = await userManager.ChangePasswordAsync(user, req.CurrentPassword, req.NewPassword);
+        if (!result.Succeeded)
+            return UnprocessableEntity(new { message = result.Errors.Any(e => e.Code == "PasswordMismatch")
+                ? "The current password is not correct." : string.Join(" ", result.Errors.Select(e => e.Description)) });
+        var must = (await userManager.GetClaimsAsync(user)).Where(c => c.Type == ConfigController.MustChangePasswordClaim).ToList();
+        if (must.Count > 0) await userManager.RemoveClaimsAsync(user, must);
+        await signInManager.RefreshSignInAsync(user);
+        return Ok(await BuildMe(user));
+    }
+
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
@@ -80,8 +105,15 @@ public class AuthController(
                 .Select(o => o.Nab != null && o.Nab != "" && o.AccreditationNumber != null && o.AccreditationNumber != "")
                 .ToListAsync()
             : new List<bool>();
+        var flags = await db.UserClaims.Where(c => c.UserId == user.Id
+                && (c.ClaimType == ConfigController.MustChangePasswordClaim || c.ClaimType == ConfigController.ClaimPrefix + "createdBy"))
+            .Select(c => c.ClaimType).ToListAsync();
         return new
         {
+            // Config > Users > Add User: "Request new password at next login"
+            mustChangePassword = flags.Contains(ConfigController.MustChangePasswordClaim),
+            // "created user": ortaklık kuramaz, diğer kullanıcıları yönetemez
+            createdUser = flags.Contains(ConfigController.ClaimPrefix + "createdBy"),
             city = P("city"),
             country = P("country"),
             userId = user.Id,
