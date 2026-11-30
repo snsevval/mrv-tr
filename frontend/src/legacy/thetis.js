@@ -8897,8 +8897,8 @@ function applyUser(me) {
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
   const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
-  // THETIS: kendisi kayıt olan şirket / bayrak devleti "Company, Self register" · "Flag, Self register" (doğrulayıcı 10.2.2: "Verifier, Config Administrator")
-  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' && role === 'verifier' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
+  // THETIS güncel (7.0.1 / 10.2.2): "Company, Config Administrator" · "Verifier, Config Administrator"; bayrak devleti "Flag, Self register"
+  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' && role !== 'flagstate' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }
 
