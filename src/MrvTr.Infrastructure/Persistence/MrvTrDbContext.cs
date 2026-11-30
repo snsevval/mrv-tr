@@ -29,6 +29,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
     public DbSet<VerifierAccreditation> VerifierAccreditations => Set<VerifierAccreditation>();
     public DbSet<MrvTr.Domain.Reporting.ReportFinding> ReportFindings => Set<MrvTr.Domain.Reporting.ReportFinding>();
+    public DbSet<MrvTr.Domain.Reporting.VerificationReport> VerificationReports => Set<MrvTr.Domain.Reporting.VerificationReport>();
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -118,6 +119,15 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.ReportedBy).HasMaxLength(256);
             e.Property(x => x.EditedBy).HasMaxLength(256);
             e.HasIndex(x => new { x.ReportId, x.Number }).IsUnique();
+        });
+        builder.Entity<MrvTr.Domain.Reporting.VerificationReport>(e =>
+        {
+            e.HasOne<MrvTr.Domain.Reporting.EmissionReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ReportId, x.Version }).IsUnique();
+            foreach (var p in new[] { "CreatedBy", "EditedBy", "EntityName", "VrSignatory", "DocSignatory" }) e.Property(p).HasMaxLength(256);
+            e.Property(x => x.MpReference).HasMaxLength(100);
+            e.Property(x => x.ErReference).HasMaxLength(100);
+            e.Property(x => x.StandardsUsed).HasMaxLength(500);
         });
         builder.Entity<AccreditationStatusEvent>(e =>
         {

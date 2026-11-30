@@ -512,6 +512,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         // Kısmi rapor: aynı şirketin o dönemki yıllık kaydı tam yılı kapsamıyorsa tarih aralığı (THETIS My Fleet)
         var shipIds = plans.Select(p => p.ShipId).Distinct().ToList();
         var annual = await db.AnnualEmissions.AsNoTracking().Where(a => shipIds.Contains(a.ShipId)).ToListAsync();
+        var reportIds = plans.Select(p => p.Id).ToList();
+        var lastVr = (await db.VerificationReports.AsNoTracking().Where(v => reportIds.Contains(v.ReportId)).ToListAsync())
+            .GroupBy(v => v.ReportId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.Version).First());
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var reports = plans.Select(p =>
         {
             var record = p.regime == nameof(Regime.Mrv)
@@ -523,6 +527,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 p.Id, p.imo, p.shipName, p.regime, p.Period, p.Revision, p.status, p.Total, p.UpdatedAt,
                 partialFrom = partial ? range!.Value.Item1 : p.PartialFrom,
                 partialTo = partial ? range!.Value.Item2 : p.PartialTo,
+                vrStatus = lastVr.TryGetValue(p.Id, out var vr) ? vr.Status.ToString() : null,
+                vrVersion = vr?.Version,
+                docStatus = vr is { Status: VerificationReportStatus.Satisfactory, DocIssueDate: not null } ? (vr.DocExpiryDate >= today ? "Valid" : "Expired") : null,
+                docIssueDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
             };
         }).ToList();
         return Ok(new { count = reports.Count, reports });

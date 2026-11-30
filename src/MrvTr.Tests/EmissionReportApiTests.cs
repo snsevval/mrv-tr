@@ -148,6 +148,51 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
         (await sirket.DeleteAsync($"/api/emission-reports/{id}")).EnsureSuccessStatusCode();
     }
 
+    /// <summary>THETIS V10: doğrulayıcı VR belge sürümü üretir; Satisfactory + DoC issue date → DoC (dönem+2 30 Haziran'a kadar geçerli).</summary>
+    [Fact]
+    public async Task Verifier_generates_verification_report_and_document_of_compliance()
+    {
+        var sirket = await LoginAsync("sirket");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2022 });
+        var id = (await create.Content.ReadFromJsonAsync<ReportDto>(J))!.Id;
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var J2 = (string s) => System.Text.Json.JsonDocument.Parse(s).RootElement;
+
+        // taslakken VR = Pending ER Assessment; DoC alanı yok sayılır
+        var info = J2(await dogrulayici.GetStringAsync($"/api/emission-reports/{id}/verification-reports"));
+        Assert.True(info.GetProperty("canEdit").GetBoolean());
+        Assert.Equal("PendingErAssessment", info.GetProperty("vrStatus").GetString());
+        Assert.Equal("2024-06-30", info.GetProperty("docExpiryDate").GetString());
+
+        await Tr(sirket, id, "Gonder");
+        await Tr(dogrulayici, id, "Dogrula");
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        // DoC issue date zorunlu (Satisfactory)
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports",
+            new { mpNotInThetis = true, vrDate = today })).StatusCode);
+        var gen = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports", new
+        {
+            mpNotInThetis = true, vrDate = today, vrSignatory = "Doğrulayıcı Yöneticisi", docIssueDate = today,
+            verificationStatement = "The emission report is free from material misstatements.", observations = "Observations not printed on the pdf files",
+        });
+        gen.EnsureSuccessStatusCode();
+        var vr = J2(await gen.Content.ReadAsStringAsync());
+        Assert.Equal(1, vr.GetProperty("version").GetInt32());
+        Assert.Equal("Satisfactory", vr.GetProperty("status").GetString());
+        Assert.Equal("2024-06-30", vr.GetProperty("docExpiryDate").GetString());
+        Assert.Equal("Expired", vr.GetProperty("docStatus").GetString());   // 2022 dönemi: geçerlilik geçmiş
+
+        // şirket görür, üretemez; listede VR durumu
+        Assert.Equal(1, J2(await sirket.GetStringAsync($"/api/emission-reports/{id}/verification-reports")).GetProperty("versions").GetArrayLength());
+        Assert.Equal(HttpStatusCode.Forbidden, (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports",
+            new { mpNotInThetis = true, vrDate = today, docIssueDate = today })).StatusCode);
+        var row = J2(await sirket.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray()
+            .First(r => r.GetProperty("id").GetString() == id.ToString());
+        Assert.Equal("Satisfactory", row.GetProperty("vrStatus").GetString());
+
+        (await dogrulayici.DeleteAsync($"/api/emission-reports/{id}/verification-reports/{vr.GetProperty("id").GetString()}")).EnsureSuccessStatusCode();
+    }
+
     /// <summary>THETIS C18: verifier doğrudan değerlendirir; şirket Submitted to Commission'dan revize eder (Under Revision) ve silebilir.</summary>
     [Fact]
     public async Task Company_revises_submitted_report_to_under_revision_and_deletes_it()

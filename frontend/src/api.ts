@@ -27,6 +27,50 @@ export interface Ship {
   flag?: string
 }
 
+export interface VrVersion {
+  id: string
+  version: number
+  createdAt: string
+  createdBy: string
+  entityName: string
+  editedAt: string
+  editedBy: string
+  erStatus: string
+  status: 'PendingErAssessment' | 'Unsatisfactory' | 'Satisfactory'
+  mpReference: string | null
+  mpNotInThetis: boolean
+  erReference: string
+  vrDate: string
+  vrSignatory: string | null
+  standardsUsed: string | null
+  docIssueDate: string | null
+  docExpiryDate: string | null
+  docSignatory: string | null
+  observations: string | null
+  allIssues: string | null
+  procedures: string | null
+  changes: string | null
+  verificationStatement: string | null
+  uncorrected: string | null
+  recommendations: string | null
+  misstatements: number
+  nonConformities: number
+  docStatus: 'Valid' | 'Expired' | null
+}
+export interface VrInfo {
+  canEdit: boolean
+  erStatus: string
+  vrStatus: VrVersion['status']
+  erReference: string
+  docExpiryDate: string
+  mpReferences: string[]
+  signatories: string[]
+  versions: VrVersion[]
+  period: number
+  ship: { imo: string; name: string; shipType: string | null; flag: string | null }
+  company: { name: string; address: string | null; city: string | null; country: string | null; ppb: string | null; number: string | null } | null
+  verifier: { name: string; address: string | null; city: string | null; country: string | null; ppb: string | null; nab: string | null; accreditationNumber: string | null; logo: string | null } | null
+}
 export interface ReportFinding {
   id: string
   number: number
@@ -512,6 +556,18 @@ export const api = {
   async saveConfigVerifier(v: Record<string, unknown>, id?: string): Promise<void> {
     await ok(await fetch(id ? `/api/config/verifiers/${encodeURIComponent(id)}` : '/api/config/verifiers',
       id ? { ...jsonPost(v), method: 'PUT' } : jsonPost(v)))
+  },
+  // ER "Verification Report revision" (VR + DoC)
+  async verificationReports(id: string): Promise<VrInfo> {
+    return ok<VrInfo>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/verification-reports`, opts))
+  },
+  async saveVerificationReport(id: string, body: Record<string, unknown>, vrId?: string): Promise<VrVersion> {
+    const base = `/api/emission-reports/${encodeURIComponent(id)}/verification-reports`
+    return ok<VrVersion>(await fetch(vrId ? `${base}/${encodeURIComponent(vrId)}` : base, vrId ? { ...jsonPost(body), method: 'PUT' } : jsonPost(body)))
+  },
+  async deleteVerificationReport(id: string, vrId: string): Promise<void> {
+    const r = await fetch(`/api/emission-reports/${encodeURIComponent(id)}/verification-reports/${encodeURIComponent(vrId)}`, { ...opts, method: 'DELETE' })
+    if (!r.ok) await ok(r)
   },
   // ER "Misstatements or Non-conformities"
   async reportFindings(id: string): Promise<{ findings: ReportFinding[] }> {

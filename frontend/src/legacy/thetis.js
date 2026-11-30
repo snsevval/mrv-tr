@@ -846,6 +846,15 @@ function openCompanyActions(btn, row) {
 // Menu groups as in the reference photos. Only the MRV Monitoring Plan submenu (Edit, Clone, Delete) is visible
 // there; the other submenu items are placeholders.
 // Doğrulayıcı My Fleet: atandığı kapsamın izleme planı / raporu görüntülenir (değerlendirme ve doğrulama o sayfalarda)
+// My Fleet › Download › Verification Report vN / DoC (THETIS): satırın raporunun son VR sürümü
+async function fleetDownloadVr(s, doc) {
+  try {
+    const info = await api.verificationReports(s._er.id);
+    const v = (info.versions || [])[0];
+    if (!v || (doc && !v.docStatus)) { toast(doc ? 'No DoC is available for this report.' : 'No verification report is available.'); return; }
+    vrPrint(info, v, doc ? 'doc' : 'vr');
+  } catch (e) { toast((e && e.message) || 'The document could not be downloaded.'); }
+}
 function openVerifierShipActions(btn, s, sub, off) {
   const hasMrv = fleetHasScope(s, 'MrvEts'), hasFeu = fleetHasScope(s, 'FuelEu');
   const plans = s._mpPlans || {};
@@ -853,7 +862,9 @@ function openVerifierShipActions(btn, s, sub, off) {
   popup(btn, `${item(hasMrv && plans.Mrv, 'MRV Monitoring Plan', 'mp-view')}
     ${item(hasMrv && s._er, 'MRV Emission Report', 'er-view')}
     ${item(hasFeu && plans.FuelEu, 'FEU Monitoring Plan', 'feu-view')}
-    ${item(hasFeu && s._feu, 'FEU Report', 'feu-rp-view')}`, go => {
+    ${item(hasFeu && s._feu, 'FEU Report', 'feu-rp-view')}
+    ${s._er?.vrVersion ? `<div class="item">Download <span>›</span>${sub([['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus]])}</div>` : off('Download')}`, go => {
+    if (go === 'dl-vr' || go === 'dl-doc') return fleetDownloadVr(s, go === 'dl-doc');
     if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
     else if (go === 'feu-view') location.hash = mpPath(s._imo, plans.FuelEu);
     else if (go === 'er-view') showShipEmissionReport(s._er.id);
@@ -888,7 +899,8 @@ function openShipActions(btn, s) {
     ${blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
     ${blocked || !hasFeu ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
     ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
-    ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)']])}</div>`}`,
+    ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)'],
+      ...(s._er?.vrVersion ? [['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus]] : [])])}</div>`}`,
   async (go, it) => {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
     if (go === 'mrv-assign') return openAssignVerifier(s);
@@ -976,6 +988,7 @@ function openShipActions(btn, s) {
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
     else if (go === 'dl-csv') exportCsv(LIST_PAGES.myfleet.cols, [s], `${s.imo}.csv`);
+    else if (go === 'dl-vr' || go === 'dl-doc') fleetDownloadVr(s, go === 'dl-doc');
     else if (go.endsWith('-delete') && !confirm(`${label} — ${s.name}?`)) return;
     else toast(`${label} — ${s.name}`);
   });
@@ -1343,6 +1356,18 @@ const cfgPartnersOf = c => (PARTNERSHIPS || []).filter(p => p.companyRef === Str
 const PARTNER_STATUS = { Pending: 'Pending', Established: 'Established', Rejected: 'Rejected', Terminated: 'Terminated', Cancelled: 'Cancelled', Revoked: 'Revoked' };
 
 // Bilgi bandı (My Fleet + Config): kurulmuş + kapatılmamış ortaklık → "has accepted…"; hiç kurulmuş yok → "No verifier partnership…"
+// THETIS: şirkete "Ship X VR on ER YYYY Satisfactory. DoC is available" (× → Dismiss message)
+function docBandHtml() {
+  const out = [];
+  for (const sh of SHIPS) for (const r of sh._ers || []) {
+    if (r.vrStatus !== 'Satisfactory' || r.docStatus !== 'Valid') continue;
+    const k = `doc:${r.id}:${r.vrVersion}`;
+    let hidden = null; try { hidden = localStorage.getItem('vrNotice:' + k); } catch (e) { /* yok */ }
+    if (!hidden) out.push(`<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> Ship ${esc(sh.name)} VR on ER ${esc(r.period)} Satisfactory. DoC is available
+      <button type="button" class="cfg-band-close" data-docdismiss="${esc(k)}" aria-label="Close">×</button></div>`);
+  }
+  return out.join('');
+}
 function partnerBandHtml() {
   const list = PARTNERSHIPS || [];
   const fresh = list.find(p => p.status === 'Established' && !p.noticeDismissed);
@@ -1408,9 +1433,18 @@ async function fillPartnerBand() {
   await loadPartnerships();
   const box = document.getElementById('cfgPartnerBand');
   if (!box) return;
-  box.innerHTML = partnerBandHtml();
+  box.innerHTML = docBandHtml() + partnerBandHtml();
   // × → "Dismiss message" onayı (THETIS): onaylanınca mesaj bir daha gösterilmez
   box.onclick = e => {
+    const d = e.target.closest('[data-docdismiss]');
+    if (d) {
+      const w = modal('Dismiss message', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+        <p>Once a message is dismissed you will no longer have access to it. Please confirm the dismissal of this message.</p></div>`,
+        '<button type="button" class="btn" id="ddYes">Confirm</button><button type="button" class="btn" id="ddNo">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+      $('#ddNo', w.el).onclick = w.close;
+      $('#ddYes', w.el).onclick = () => { try { localStorage.setItem('vrNotice:' + d.dataset.docdismiss, '1'); } catch (err) { /* yok */ } w.close(); box.innerHTML = docBandHtml() + partnerBandHtml(); };
+      return;
+    }
     const b = e.target.closest('[data-pdismiss]'); if (!b) return;
     const w = modal('Dismiss message', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
       <p>Once a message is dismissed you will no longer have access to it. Please confirm the dismissal of this message.</p></div>`,
@@ -1420,7 +1454,7 @@ async function fillPartnerBand() {
     $('#pdYes', w.el).onclick = async () => {
       try { await api.dismissPartnershipNotice(b.dataset.pdismiss); } catch (err) { toast(err.message || 'Could not dismiss the message.'); return; }
       const p = (PARTNERSHIPS || []).find(x => x.id === b.dataset.pdismiss); if (p) p.noticeDismissed = true;
-      w.close(); box.innerHTML = partnerBandHtml();
+      w.close(); box.innerHTML = docBandHtml() + partnerBandHtml();
     };
   };
 }
@@ -7678,7 +7712,7 @@ async function renderEmissionReportDetail(id, tab) {
             <span class="right">${versions.length ? `Displaying 1 - ${versions.length} of ${versions.length}` : 'No data to display'}</span></div></div>
           <div class="er-res"><button type="button" class="btn dark" data-er-genver${canGen ? '' : ' disabled'}>${isFeu ? 'Generate FEU RP document version' : 'Generate ER document version'}</button></div>`;
       }
-      case 'verification-revision': return erDetailHistory(events.filter(event => event.actorOrgType === 'Dogrulayici' && !event.rejected));
+      case 'verification-revision': return '<div class="er-vr" data-er-vr><p role="status">Loading…</p></div>';
       case 'docs': return erDetailEmpty('No documents available.');
       default: return `<div class="er-detail-info er-detail-particulars">
         ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period]])}
@@ -7717,6 +7751,7 @@ async function renderEmissionReportDetail(id, tab) {
     <div class="er-detail-panel">${panel()}</div>`;
     if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
     if (tab === 'findings') erDrawFindings($('[data-er-findings]', detail), id, role === 'company' || role === 'verifier');
+    if (tab === 'verification-revision') erDrawVr($('[data-er-vr]', detail), id, report);
   }
 
   // Sunucuda MP yoksa (422) gemi sayfasındaki Monitoring Plan tablolarından doldur
@@ -8059,6 +8094,164 @@ function openErFinding(reportId, f, onSaved, readOnly = false) {
     } catch (e) { err.textContent = (e && e.message) || 'The record could not be saved.'; err.hidden = false; }
   };
   $('#erfType', el).focus();
+}
+
+// ---- THETIS "Verification Report revision" (V10): VR belge sürümleri + DoC ----
+const VR_STATUS_LABEL = { PendingErAssessment: 'Pending ER Assessment', Unsatisfactory: 'Unsatisfactory', Satisfactory: 'Satisfactory' };
+const VR_DESC = [['allIssues', 'All issues relevant to the work carried out by the verifier'],
+  ['procedures', 'Summary of procedures including site visits or waiving reasons'], ['changes', 'Summary of changes to the MP and activity data'],
+  ['verificationStatement', 'Verification statement'], ['uncorrected', 'Description of uncorrected misstatements and non-conformities'],
+  ['recommendations', 'Recommendations for improvement']];
+const vrD = d => d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '';
+const vrStamp = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
+const vrDaysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
+async function erDrawVr(box, reportId, report) {
+  if (!box) return;
+  let info;
+  try { info = await api.verificationReports(reportId); }
+  catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The verification reports could not be loaded.')}</p>`; return; }
+  if (!box.isConnected) return;
+  const list = info.versions || [];
+  box.innerHTML = `<div class="er-res"><table class="grid compact er-vrgrid">
+      <thead><tr><th class="nosort" rowspan="2"></th><th class="nosort" rowspan="2">Date <span class="arrow">↓</span></th><th class="nosort" rowspan="2">Version</th>
+        <th class="nosort" rowspan="2">Status</th><th class="nosort" rowspan="2">Misstatements</th><th class="nosort" rowspan="2">Non-conformities</th>
+        <th class="nosort er-grp" colspan="3">Generated by</th><th class="nosort" rowspan="2">Observations</th></tr>
+        <tr><th class="nosort">User</th><th class="nosort">Entity</th><th class="nosort">Entity name</th></tr></thead>
+      <tbody>${list.length ? list.map((v, i) => `<tr><td class="act"><button type="button" class="actbtn split" data-vr="${i}">Actions<i></i></button></td>
+        <td>${esc(vrStamp(v.createdAt))}</td><td>${v.version}</td><td>${esc(VR_STATUS_LABEL[v.status])}</td><td>${v.misstatements}</td><td>${v.nonConformities}</td>
+        <td>${esc(v.createdBy)}</td><td>Verifier</td><td class="cfg-ellipsis" title="${esc(v.entityName)}">${esc(v.entityName)}</td>
+        <td class="cfg-ellipsis" title="${esc(v.observations || '')}">${esc(v.observations || '')}</td></tr>`).join('')
+        : '<tr><td colspan="10" class="none">No records found!</td></tr>'}</tbody></table>
+      <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
+        <span class="right">${list.length ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div></div>
+    <div class="er-res"><button type="button" class="btn dark" id="vrGen"${info.canEdit ? '' : ' disabled'}>Generate VR document version</button></div>`;
+  const reload = () => erDrawVr(box, reportId, report);
+  $('#vrGen', box).onclick = () => { if (info.canEdit) openVrDialog(reportId, info, null, reload); };
+  box.onclick = e => {
+    const b = e.target.closest('[data-vr]'); if (!b) return; e.stopPropagation();
+    const v = list[Number(b.dataset.vr)], hasDoc = Boolean(v.docStatus);
+    popup(b, `<div class="item${info.canEdit ? '' : ' disabled'}" data-go="edit">Edit</div><div class="item${info.canEdit ? '' : ' disabled'}" data-go="delete">Delete</div>
+      <div class="item">Download <span>›</span><div class="menu sub"><div class="item" data-go="dl-vr">VR</div>
+        ${hasDoc ? '<div class="item" data-go="dl-doc">DoC</div>' : '<div class="item disabled" aria-disabled="true">DoC</div>'}</div></div>`, go => {
+      if (go === 'edit' && info.canEdit) openVrDialog(reportId, info, v, reload);
+      else if (go === 'delete' && info.canEdit) {
+        const w = modal('Delete', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+          <p>Verification Report version ${v.version} will be deleted. Do you want to continue?</p></div>`,
+          '<button type="button" class="btn" id="vrDelYes">Confirm</button><button type="button" class="btn" id="vrDelNo">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+        $('#vrDelNo', w.el).onclick = w.close;
+        $('#vrDelYes', w.el).onclick = async () => { try { await api.deleteVerificationReport(reportId, v.id); w.close(); toast('Verification report version deleted'); reload(); } catch (err) { toast(err.message || 'Could not delete.'); } };
+      } else if (go === 'dl-vr') vrPrint(info, v, 'vr');
+      else if (go === 'dl-doc' && hasDoc) vrPrint(info, v, 'doc');
+    });
+  };
+}
+function openVrDialog(reportId, info, v, onSaved) {
+  const x = v || {};
+  const status = v ? v.status : info.vrStatus, satisfactory = status === 'Satisfactory';
+  const me = CURRENT_ME?.fullName || CURRENT_ME?.userName || '';
+  const now = new Date().toISOString();
+  const desc = Object.fromEntries(VR_DESC.map(([k]) => [k, x[k] || '']));
+  const expiry = v?.docExpiryDate || info.docExpiryDate;
+  const opt = (list, cur) => ['', ...list].map(o => `<option${o === (cur || '') ? ' selected' : ''}>${esc(o)}</option>`).join('');
+  const sigs = [...new Set([...(info.signatories || []), ...(x.vrSignatory ? [x.vrSignatory] : []), ...(x.docSignatory ? [x.docSignatory] : [])])];
+  const row = (label, input, req = false) => `<div class="cfg-row"><label>${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
+  const m = modal(v ? 'Edit VR document version' : 'Generate VR document version', `
+    <div class="cfg-head vr-head">${field('Date', vrStamp(x.createdAt || now))}${field('Generated by', x.createdBy || me)}
+      ${field('Last edited on', vrStamp(x.editedAt || now))}${field('Last edited by', x.editedBy || me)}
+      ${field('ER Status', erDetailStatus(x.erStatus || info.erStatus))}${field('Reporting Period', info.period)}
+      ${field('VR Status', VR_STATUS_LABEL[status])}${field('VR Version', x.version || ((info.versions || []).reduce((n, y) => Math.max(n, y.version), 0) + 1))}</div>
+    <div class="tabs cfg-mtabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button><button type="button" data-vr-tab="desc">Descriptive Elements</button></div>
+    <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
+      ${row('MP Reference', `<select id="vrMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
+      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="vrMpOut"${x.mpNotInThetis ? ' checked' : ''}> MP not in THETIS MRV</label>
+        <button type="button" class="acc-tip" data-tip="Select when the monitoring plan assessed by the verifier is not recorded in THETIS MRV.">?</button></div></div>
+      ${row('Emission Report', esc(x.erReference || info.erReference || ''))}${row('Reporting Period', esc(info.period))}
+      ${row('ER Status', esc(erDetailStatus(x.erStatus || info.erStatus)))}
+      ${row('VR Date', `<input type="date" id="vrDate" value="${esc(x.vrDate || '')}">`, true)}
+      ${row('VR Signatory', `<select id="vrSig">${opt(sigs, x.vrSignatory)}</select>`)}
+      ${row('Standards used', `<input id="vrStd" maxlength="500" value="${esc(x.standardsUsed || '')}">`)}
+      <div class="cfg-row"><label>DoC issue date${satisfactory ? ' *' : ''}</label><div class="vr-doc"><button type="button" class="acc-tip" data-tip="The DoC is issued only when the VR status is Satisfactory (emission report verified as satisfactory).">?</button>
+        <input type="date" id="vrDoc" value="${esc(x.docIssueDate || '')}"${satisfactory ? '' : ' disabled'}></div></div>
+      ${row('DoC expiry date', satisfactory ? `${esc(vrD(expiry))} (${vrDaysTo(expiry) >= 0 ? `${vrDaysTo(expiry)} days to expire` : 'expired'})` : '')}
+      ${row('DoC Signatory', `<select id="vrDocSig"${satisfactory ? '' : ' disabled'}>${opt(sigs, x.docSignatory)}</select>`)}
+      ${row('Observations', `<textarea id="vrObs" rows="3" maxlength="8000">${esc(x.observations || '')}</textarea>`)}
+      <p class="er-create-error" id="vrErr" role="alert" hidden></p>
+    </form>
+    <div class="vr-desc" data-vr-pane="desc" hidden>${VR_DESC.map(([k, l]) => `<div class="vr-desc-item"><div class="vr-desc-title">${l}</div>
+      <div class="vr-desc-text" data-vr-text="${k}">${esc(desc[k])}</div><button type="button" class="btn" data-vr-edit="${k}">Edit</button></div>`).join('')}</div>`,
+    '<button type="button" class="btn" id="vrSave">Save</button><button type="button" class="btn" id="vrClose">Close</button>',
+    { stacked: true, className: 'cfg-dialog vr-dialog' });
+  const el = m.el;
+  el.querySelectorAll('.acc-tip').forEach(b => b.onclick = e => { e.preventDefault(); toast(b.dataset.tip); });
+  $('#vrClose', el).onclick = m.close;
+  $('#vrMpOut', el).onchange = e => { $('#vrMp', el).disabled = e.target.checked; if (e.target.checked) $('#vrMp', el).value = ''; };
+  el.querySelectorAll('[data-vr-tab]').forEach(b => b.onclick = () => {
+    el.querySelectorAll('[data-vr-tab]').forEach(y => y.classList.toggle('active', y === b));
+    el.querySelectorAll('[data-vr-pane]').forEach(p => { p.hidden = p.dataset.vrPane !== b.dataset.vrTab; });
+  });
+  el.querySelectorAll('[data-vr-edit]').forEach(b => b.onclick = () => {
+    const k = b.dataset.vrEdit, title = VR_DESC.find(d => d[0] === k)[1];
+    const w = modal(title, `<textarea id="vrTxt" class="cfg-obs-input" rows="10" maxlength="8000">${esc(desc[k])}</textarea>`,
+      '<button type="button" class="btn" id="vrTxtOk">Save</button><button type="button" class="btn" id="vrTxtNo">Close</button>', { stacked: true, className: 'vr-text-dialog' });
+    $('#vrTxtNo', w.el).onclick = w.close;
+    $('#vrTxtOk', w.el).onclick = () => { desc[k] = $('#vrTxt', w.el).value; $(`[data-vr-text="${k}"]`, el).textContent = desc[k]; w.close(); };
+    $('#vrTxt', w.el).focus();
+  });
+  $('#vrSave', el).onclick = async () => {
+    const err = $('#vrErr', el), out = $('#vrMpOut', el).checked;
+    const body = { mpReference: out ? null : $('#vrMp', el).value || null, mpNotInThetis: out, vrDate: $('#vrDate', el).value || null,
+      vrSignatory: $('#vrSig', el).value || null, standardsUsed: $('#vrStd', el).value, docIssueDate: satisfactory ? $('#vrDoc', el).value || null : null,
+      docSignatory: satisfactory ? $('#vrDocSig', el).value || null : null, observations: $('#vrObs', el).value, ...desc };
+    const miss = [[!out && !body.mpReference, 'MP Reference'], [!body.vrDate, 'VR Date'], [satisfactory && !body.docIssueDate, 'DoC issue date']].filter(([b]) => b).map(([, l]) => l);
+    const showErr = t => { $('[data-vr-tab="part"]', el).click(); err.textContent = t; err.hidden = false; };
+    if (miss.length) return showErr('Please fill in the mandatory fields: ' + miss.join(', '));
+    try { await api.saveVerificationReport(reportId, body, v?.id); m.close(); toast(v ? 'Verification report version saved' : 'Verification report version generated'); onSaved(); }
+    catch (e) { showErr((e && e.message) || 'The verification report could not be saved.'); }
+  };
+}
+// VR / DoC çıktısı (THETIS PDF düzeni) — yazdırma penceresinden PDF olarak kaydedilir
+function vrPrint(info, v, kind) {
+  const s = info.ship, c = info.company || {}, vf = info.verifier || {};
+  const pair = (k, val) => `<tr><td class="k">${k}</td><td>${esc(val ?? '')}</td></tr>`;
+  const block = (title, left, right) => `<h3>${title}</h3><div class="cols"><table>${left}</table><table>${right}</table></div>`;
+  const addr = o => [o.address, [o.city, o.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const head = `<div class="top">${vf.logo ? `<img src="${esc(vf.logo)}" alt="">` : '<span></span>'}<div class="vaddr">${esc(vf.name || '')}<br>${esc(vf.address || '')}<br>${esc([vf.city, vf.country].filter(Boolean).join(', '))}</div></div>`;
+  const shipBlock = block('SHIP PARTICULARS', pair('IMO number', s.imo) + pair('Ship type', s.shipType), pair('Name', s.name) + pair('Flag', s.flag));
+  const coBlock = block('COMPANY (ISM COMPANY)', pair('Name', c.name) + pair('Address', addr(c)), pair('Principal place of business', c.ppb) + pair('IMO company number', c.number));
+  const vfBlock = block('VERIFIER', pair('Name', vf.name) + pair('Address', addr(vf)) + pair('Accreditation number', vf.accreditationNumber),
+    pair('Principal place of business', vf.ppb) + pair('National accreditation body', vf.nab));
+  const signed = (name, date) => `<div class="sig"><div>Signed</div><div class="line"></div><div>Name &nbsp; ${esc(name || '')}</div><div>Date &nbsp; ${esc(vrD(date))}</div></div>`;
+  let body, title;
+  if (kind === 'vr') {
+    title = `${s.name} VERIFICATION REPORT`;
+    body = `${head}<h1>${esc(title)}</h1><p class="c">In accordance with EU Regulation 2015/757 as amended</p>
+      <p class="c">This Verification Report states that the ${esc(info.period)} Emission Report for ${esc(s.name)}, IMO ${esc(s.imo)},<br>has been found <b>${esc(VR_STATUS_LABEL[v.status])}</b>.</p>
+      ${shipBlock}${coBlock}${vfBlock}
+      ${block('REFERENCES', pair('Emission Report', v.erReference) + pair('Reporting Period', info.period) + pair('Standards used', v.standardsUsed),
+        pair('Monitoring Plan', v.mpNotInThetis ? 'Not in THETIS MRV' : v.mpReference))}
+      <h3>DESCRIPTIVE ELEMENTS</h3>${VR_DESC.slice(1).map(([k, l]) => `<h4>${l}</h4><p class="t">${esc(v[k] || '')}</p>`).join('')}
+      ${signed(v.vrSignatory, v.vrDate)}<div class="foot">${esc(s.name)} Verification Report, version ${v.version}, ${esc(vrD(v.createdAt.slice(0, 10)))}</div>`;
+  } else {
+    title = 'DOCUMENT OF COMPLIANCE';
+    body = `${head}<h1>${title}</h1>
+      <p class="c">This is to certify that the ship ${esc(s.name)} emissions report covering the reporting period ${esc(info.period)}<br>has been considered as satisfactory regarding the requirements of Regulation (EU) 2015/757</p>
+      <p class="c">This document of compliance has been issued on ${esc(vrD(v.docIssueDate))}</p>
+      <p class="c">This document of compliance is linked to emissions report ER ${esc(info.period)} ${esc((v.erReference || '').split(' / ')[0].replace('ER ', ''))} and is valid until ${esc(vrD(v.docExpiryDate))}</p>
+      <p class="c">This document shall be kept on board the vessel from 30 June ${Number(info.period) + 1}</p>
+      ${block('', pair('Issue date', vrD(v.docIssueDate)) + pair('Expiry date', vrD(v.docExpiryDate)) + pair('Issued by', v.docSignatory),
+        pair('Reporting period', info.period) + pair('Emission Report', v.erReference) + pair('Verification Report', `Version ${v.version}, generated on ${vrD(v.createdAt.slice(0, 10))}`))}
+      ${shipBlock}${coBlock}${signed(v.docSignatory, v.docIssueDate)}`;
+  }
+  const w = window.open('', '_blank');
+  if (!w) { toast('Please allow pop-ups to download the document.'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${kind === 'vr' ? `verification_report_revision_${v.version}` : `document_of_compliance_${v.version}`}</title>
+    <style>body{font:12px/1.45 Arial,sans-serif;color:#222;max-width:760px;margin:24px auto;padding:0 20px}h1{text-align:center;font-size:17px;font-weight:400;margin:24px 0 10px}
+    h3{font-size:11px;font-weight:600;border-bottom:1px solid #444;padding-bottom:3px;margin:22px 0 8px}h4{font-size:11px;text-decoration:underline;font-weight:400;margin:14px 0 4px}
+    .c{text-align:center;margin:6px 0}.top{display:flex;justify-content:space-between;align-items:flex-start}.top img{max-height:60px;max-width:220px}.vaddr{text-align:right;font-size:10px}
+    .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}td{padding:1px 6px 1px 0;vertical-align:top}td.k{color:#555;width:46%;font-size:10px}.t{white-space:pre-wrap}
+    .sig{margin:40px 0 0 50%;font-size:11px}.sig .line{border-bottom:1px solid #444;height:18px;margin-bottom:6px}.foot{margin-top:30px;font-size:10px;color:#555}</style></head>
+    <body>${body}<script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
 }
 
 function renderEmissionReports() {
@@ -8434,7 +8627,8 @@ function fleetRows() {
       const st = erDetailStatus(r.status);
       // kısmi rapor: "2024 (from 01/01 to 15/05)"
       const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';
-      out.push({ ...s, report: `MRV: ${st}`, period: r.period, periodNote, er: st, erStatus: st, _er: r });
+      out.push({ ...s, report: `MRV: ${st}`, period: r.period, periodNote, er: st, erStatus: st, _er: r,
+        vr: r.vrStatus ? `MRV: ${VR_STATUS_LABEL[r.vrStatus] || r.vrStatus}` : '', doc: r.docStatus || '' });
     }
     for (const r of s._feus || []) {
       const periodNote = r.partialFrom ? `from ${erDM(r.partialFrom)} to ${erDM(r.partialTo)}` : '';

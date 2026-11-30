@@ -958,6 +958,113 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("ReportFindings");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Reporting.VerificationReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AllIssues")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Changes")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateOnly?>("DocExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("DocIssueDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DocSignatory")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTime>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EditedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("EntityName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("ErReference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("ErStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Misstatements")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("MpNotInThetis")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MpReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("NonConformities")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Observations")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Procedures")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Recommendations")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StandardsUsed")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Uncorrected")
+                        .HasColumnType("text");
+
+                    b.Property<string>("VerificationStatement")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("VrDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("VrSignatory")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReportId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("VerificationReports");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.ResponsibilityPeriod", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1663,6 +1770,15 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Reporting.ReportFinding", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Reporting.EmissionReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Reporting.VerificationReport", b =>
                 {
                     b.HasOne("MrvTr.Domain.Reporting.EmissionReport", null)
                         .WithMany()

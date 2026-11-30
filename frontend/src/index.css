@@ -2120,3 +2120,15 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .er-fgrid { table-layout: fixed; }
 .erf-head { grid-template-columns: 140px 1fr 140px 1fr; }
 .erf-dialog { max-width: 560px; }
+
+/* Verification Report revision / Generate VR document version (THETIS V10) */
+.vr-dialog { max-width: 900px; }
+.vr-head { grid-template-columns: 120px 1fr 120px 1fr; }
+.vr-chk { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; }
+.vr-doc { display: flex; align-items: center; gap: 8px; }
+.vr-desc-item { border-bottom: 1px solid #c9d4d9; padding: 10px 0; }
+.vr-desc-title { font-size: 13px; margin-bottom: 6px; }
+.vr-desc-text { white-space: pre-wrap; font-size: 12.5px; color: #333; margin-bottom: 6px; }
+.vr-desc-text:empty { display: none; }
+.vr-text-dialog { max-width: 640px; }
+.er-vrgrid { table-layout: fixed; }
