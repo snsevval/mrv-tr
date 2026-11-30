@@ -12,7 +12,7 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log)
 {
     public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
 
-    public async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
+    public virtual async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
     {
         if (!Configured)
         {

@@ -19,6 +19,8 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17-alpine")
         .Build();
 
+    public RecordingEmailSender? Mail { get; private set; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development"); // DbSeeder (göç + tohum) yalnız Development'ta koşar
@@ -37,6 +39,12 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
             foreach (var d in toRemove) services.Remove(d);
 
             services.AddDbContext<MrvTrDbContext>(o => o.UseNpgsql(_db.GetConnectionString()));
+
+            // giden e-postalar testte kaydedilir (SMTP yok)
+            foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Api.Services.EmailSender)).ToList()) services.Remove(d);
+            services.AddSingleton<MrvTr.Api.Services.EmailSender>(sp => Mail ??= new RecordingEmailSender(
+                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MrvTr.Api.Services.EmailSender>>()));
         });
     }
 
@@ -107,4 +115,16 @@ public class RoleVisibilityTests(PostgresApiFactory factory) : IClassFixture<Pos
 
     private sealed record ShipsEnvelope(string Workspace, int Count, List<ShipDto> Ships);
     private sealed record ShipDto(Guid Id, string Imo, string Name, string? ShipType, string? Flag);
+}
+
+/// <summary>Testte gönderilen e-postaları kaydeder.</summary>
+public class RecordingEmailSender(Microsoft.Extensions.Configuration.IConfiguration config,
+    Microsoft.Extensions.Logging.ILogger<MrvTr.Api.Services.EmailSender> log) : MrvTr.Api.Services.EmailSender(config, log)
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string To, string Subject)> Sent { get; } = new();
+    public override Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
+    {
+        Sent.Enqueue((to, subject));
+        return Task.CompletedTask;
+    }
 }

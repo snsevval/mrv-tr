@@ -1184,6 +1184,8 @@ const CFG_DIRECTORY = [
 ];
 const cfgKey = () => 'cfgCompanies:' + (CURRENT_ME?.organizationId || 'demo');
 function cfgCompanies() { try { return JSON.parse(localStorage.getItem(cfgKey()) || '[]'); } catch (e) { return []; } }
+// THETIS Company ID: sıralı (101, 102, …)
+const cfgNextCompanyId = () => String(Math.max(100, ...cfgCompanies().map(x => +x.id).filter(n => n > 0 && n < 1e6)) + 1);
 function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(list)); } catch (e) { /* depolama yok */ } }
 
 function renderConfig(tab) {
@@ -1726,9 +1728,11 @@ async function cfgAddVerifier(el, c) {
     ({ number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab }));
   try {   // sistemde kayıtlı (yetkili) doğrulayıcı kuruluşlar — bunların kabulü gerçek doğrulayıcı kullanıcısından gelir
     const real = (await api.authorizedVerifiers()).verifiers || [];
-    real.forEach((v, i) => { if (!directory.some(d => d.name === v.name))
-      directory.push({ number: String(60001 + i), name: v.name, address: '', city: '', country: 'Türkiye', accreditation: 'Accredited',
-        ppb: 'Europe', registeredBy: '', accNumber: '', nab: 'TÜRKAK', id: v.id }); });
+    // künye doğrulayıcının kendi kaydından (Number, adres, ülke, akreditasyon, NAB, Registered by)
+    real.forEach(v => { if (!directory.some(d => d.name === v.name))
+      directory.push({ number: v.number || '', name: v.name, address: v.address || '', city: v.city || '', country: v.country || '',
+        accreditation: v.accreditation || '', ppb: v.principalPlace || '', registeredBy: v.registeredBy || '', accNumber: v.accreditationNumber || '',
+        nab: v.nab || '', id: v.id }); });
   } catch (e) { /* örnek liste yeterli */ }
   const w = modal('Add verifier', `<div class="cfg-vsearch"><label for="cvQ">Verifier</label><input id="cvQ"><button type="button" class="btn" id="cvGo">Search</button></div>
     <table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number ↑</th><th>Name</th><th>Address</th><th>City</th><th>Country</th><th>Accreditation<br>status</th></tr></thead>
@@ -1758,7 +1762,9 @@ async function cfgAddVerifier(el, c) {
   $('#cvClose', wel).onclick = w.close;
   $('#cvRows', wel).onclick = e => {
     const b = e.target.closest('[data-cv]'); if (!b) return; e.stopPropagation();
-    cfgVerifierDetails(found[Number(b.dataset.cv)], c, () => { w.close(); cfgDrawPartners(el, c); });
+    // THETIS: Actions › View → Verifier details
+    popup(b, '<div class="item" data-go="view">View</div>',
+      () => cfgVerifierDetails(found[Number(b.dataset.cv)], c, () => { w.close(); cfgDrawPartners(el, c); }));
   };
   $('#cvQ', wel).focus();
 }
@@ -2195,7 +2201,7 @@ function openCfgCompany(existing, startTab = 'details') {
     const err = $('#ccErr', el);
     if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
     const list = cfgCompanies();
-    const rec = { ...c, id: c.id || String(Date.now()), nature, number: v('ccNumber'), name: v('ccName'), address: v('ccAddress'),
+    const rec = { ...c, id: c.id || cfgNextCompanyId(), nature, number: v('ccNumber'), name: v('ccName'), address: v('ccAddress'),
       city: v('ccCity'), country: v('ccCountry'), ppb: v('ccPpb'), logo: v('ccLogo'),
       contact: { name: v('ccCName'), title: v('ccCTitle'), jobTitle: v('ccCJob'), address: v('ccCAddr'), phone: v('ccCPhone'), email: v('ccCEmail') } };
     const i = list.findIndex(x => x.id === rec.id);
@@ -2236,7 +2242,7 @@ function renderShipCompany(imo, box, s) {
     const scope = b.dataset.scEdit, d = shipScopeCompany(s, scope);
     openFeuCompanyDialog(d, async next => {
       const list = cfgCompanies(), i = list.findIndex(x => x.name === d.company.name);
-      const rec = { ...(i >= 0 ? list[i] : { id: String(Date.now()) }), ...next.company, contact: next.contact };
+      const rec = { ...(i >= 0 ? list[i] : { id: cfgNextCompanyId() }), ...next.company, contact: next.contact };
       if (i >= 0) list[i] = rec; else list.push(rec);
       cfgSave(list);
       try { localStorage.setItem(shipNatureKey(imo, scope), next.company.nature || ''); } catch (e) { /* yok say */ }

@@ -14,6 +14,14 @@ public class PartnershipTests(PostgresApiFactory factory) : IClassFixture<Postgr
     {
         var company = factory.CreateClient();
         (await company.PostAsJsonAsync("/api/auth/login", new { username = "sirket", password = "Deneme!123" })).EnsureSuccessStatusCode();
+        // THETIS e-posta bildirimi: şirket "Verifier accepts a partnership request" (1) mesajını seçer
+        var me = J(await company.GetStringAsync("/api/config/users")).GetProperty("users").EnumerateArray()
+            .First(u => u.GetProperty("userName").GetString() == "sirket");
+        (await company.PutAsJsonAsync($"/api/config/users/{me.GetProperty("id").GetString()}", new
+        {
+            fullName = me.GetProperty("name").GetString(), email = "sirket@mrv.local", telephone = "1", address = "a", city = "b", country = "Türkiye",
+            notifications = new[] { 1 },
+        })).EnsureSuccessStatusCode();
         var vid = J(await company.GetStringAsync("/api/fleet/verifiers")).GetProperty("verifiers")[0].GetProperty("id").GetString();
         var req = await company.PostAsJsonAsync("/api/partnerships", new
         {
@@ -34,7 +42,11 @@ public class PartnershipTests(PostgresApiFactory factory) : IClassFixture<Postgr
         // Pending: Revoke / Re-establish uygun değil
         Assert.Equal(HttpStatusCode.Conflict, (await verifier.PostAsync($"/api/partnerships/{id}/revoke", null)).StatusCode);
         (await verifier.PostAsJsonAsync($"/api/partnerships/{id}/accept", new { observation = "Contract 2017/12" })).EnsureSuccessStatusCode();
+        Assert.Contains(factory.Mail!.Sent, m => m.To == "sirket@mrv.local"
+            && m.Subject == "[THETIS-MRV] Verifier Örnek Doğrulama Kuruluşu has accepted your partnership request");
+        // revoke (4) seçilmedi → e-posta gitmez
         (await verifier.PostAsync($"/api/partnerships/{id}/revoke", null)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(factory.Mail!.Sent, m => m.Subject.Contains("has revoked"));
         Assert.Equal("Revoked", J(await company.GetStringAsync($"/api/partnerships/{id}")).GetProperty("status").GetString());
         (await verifier.PostAsync($"/api/partnerships/{id}/reestablish", null)).EnsureSuccessStatusCode();
 

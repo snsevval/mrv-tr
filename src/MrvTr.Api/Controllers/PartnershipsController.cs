@@ -24,8 +24,26 @@ public record ObservationRequest(string? Observation);
 [ApiController]
 [Authorize]
 [Route("api/partnerships")]
-public class PartnershipsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db) : ControllerBase
+public class PartnershipsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
+    MrvTr.Api.Services.EmailSender mail) : ControllerBase
 {
+    // THETIS e-posta bildirimleri: kullanıcı Config › Edit User › Email Notifications'ta ilgili mesajı seçtiyse gönderilir.
+    // Sıra numaraları arayüzdeki listelerle aynı (şirket: 1 accepts, 2 re-establishes, 3 rejects, 4 revokes · doğrulayıcı: 3 requests)
+    private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierRequests = 3;
+
+    private async Task NotifyAsync(Guid orgId, int message, string text)
+    {
+        var users = await db.Users.Where(u => u.OrganizationId == orgId && u.Email != null).Select(u => new { u.Id, u.Email }).ToListAsync();
+        var ids = users.Select(u => u.Id).ToList();
+        var subscribed = (await db.UserClaims.Where(c => ids.Contains(c.UserId) && c.ClaimType == ConfigController.NotificationsClaim)
+                .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync())
+            .Where(c => (c.ClaimValue ?? "").Split(',').Contains(message.ToString())).Select(c => c.UserId).ToHashSet();
+        var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)}</p><p>This is an automatically generated email, please do not reply. "
+            + "For addition support please contact THETIS-MRV support team through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
+        foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
+            await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
+    }
+
     private async Task<(ApplicationUser? me, Organization? org)> CurrentAsync()
     {
         var me = await userManager.GetUserAsync(User);
@@ -129,6 +147,12 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         Log(p, me, "Company", "Request");
         db.VerifierPartnerships.Add(p);
         await db.SaveChangesAsync();
+        // doğrulayıcı hesabına (doğrulayıcı kurumu alt kayıtsa üst hesabın kullanıcılarına) istek e-postası
+        if (req.VerifierId is Guid target)
+        {
+            var account = await db.Organizations.Where(o => o.Id == target).Select(o => o.ParentOrganizationId ?? o.Id).FirstAsync();
+            await NotifyAsync(account, VerifierRequests, $"Company {p.CompanyName} has requested a partnership agreement to {p.VerifierName}");
+        }
         return Ok(Dto(p));
     }
 
@@ -153,6 +177,9 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         p.RespondedAt = DateTime.UtcNow;
         Log(p, me, "Verifier", action, obs);
         await db.SaveChangesAsync();
+        await (to == PartnershipStatus.Revoked
+            ? NotifyAsync(p.CompanyId, CompanyRevokes, $"Verifier {p.VerifierName} has revoked the partnership with {p.CompanyName}")
+            : NotifyAsync(p.CompanyId, CompanyReestablishes, $"Verifier {p.VerifierName} has re-established the partnership with {p.CompanyName}"));
         return Ok(Dto(p));
     }
 
@@ -179,6 +206,10 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (obs.Length > 1000) return BadRequest(new { message = "Observation is too long (max 1000 characters)." });
         Log(p, me, "Verifier", accept ? "Accept" : "Reject", obs);
         await db.SaveChangesAsync();
+        // THETIS: "[THETIS-MRV] Verifier X has accepted your partnership request"
+        await (accept
+            ? NotifyAsync(p.CompanyId, CompanyAccepts, $"Verifier {p.VerifierName} has accepted your partnership request")
+            : NotifyAsync(p.CompanyId, CompanyRejects, $"Verifier {p.VerifierName} has rejected your partnership request"));
         return Ok(Dto(p));
     }
 
