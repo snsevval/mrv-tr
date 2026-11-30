@@ -106,7 +106,11 @@ export interface Partnership {
   companyNumber: string
   companyCountry: string
   observation: string
-  status: 'Pending' | 'Established' | 'Rejected' | 'Cancelled' | 'Terminated'
+  status: 'Pending' | 'Established' | 'Rejected' | 'Cancelled' | 'Terminated' | 'Revoked'
+  companyNature?: string
+  companyAddress?: string
+  companyPpb?: string
+  registeredBy?: string | null
   history: { at: string; user: string; entity: string; action: string; status: string; observation: string }[] | null
   requestedAt: string
   respondedAt: string | null
@@ -550,8 +554,12 @@ export const api = {
   async requestPartnership(req: Record<string, unknown>): Promise<Partnership> {
     return ok<Partnership>(await fetch('/api/partnerships', jsonPost(req)))
   },
-  async answerPartnership(id: string, accept: boolean): Promise<Partnership> {
-    return ok<Partnership>(await fetch(`/api/partnerships/${id}/${accept ? 'accept' : 'reject'}`, jsonPost({})))
+  async answerPartnership(id: string, accept: boolean, observation = ''): Promise<Partnership> {
+    return ok<Partnership>(await fetch(`/api/partnerships/${id}/${accept ? 'accept' : 'reject'}`, jsonPost({ observation })))
+  },
+  // Doğrulayıcı: kurulmuş ortaklığı geri al (Revoke) / yeniden kur (Re-establish)
+  async verifierPartnershipAction(id: string, action: 'revoke' | 'reestablish', observation = ''): Promise<Partnership> {
+    return ok<Partnership>(await fetch(`/api/partnerships/${id}/${action}`, jsonPost({ observation })))
   },
   async cancelPartnership(id: string): Promise<void> {
     await ok(await fetch(`/api/partnerships/${id}`, { ...opts, method: 'DELETE' }))

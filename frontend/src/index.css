@@ -2105,3 +2105,12 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .adm-acc { table-layout: auto; }
 .adm-acc .adm-obs { max-width: 320px; white-space: normal; }
 .acc-form input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+
+/* Doğrulayıcı › Companies partnerships (THETIS) */
+.cfg-psearch { display: grid; grid-template-columns: 110px 1fr 110px 1fr; gap: 8px 14px; align-items: center; background: #eef2f4; padding: 12px 14px; margin-top: 10px; }
+.cfg-psearch #vpQ { grid-column: 2 / 5; }
+.cfg-psearch-btns { grid-column: 1 / 5; display: flex; gap: 6px; }
+.cfg-dialog [data-cv-pane] .cfg-ptable { table-layout: fixed; min-width: 0; }
+.cfg-pact p { margin: 0 0 12px; }
+.cfg-pact textarea { width: 100%; box-sizing: border-box; }
+.cfg-pact-dialog { max-width: 380px; }

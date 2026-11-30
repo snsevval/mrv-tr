@@ -1110,7 +1110,7 @@ function renderConfig(tab) {
   state.cfgTab = tab;
   const me = CURRENT_ME || {};
   const companies = isVer ? [] : cfgCompanies();
-  const band = isVer ? `${cfgPartnerBand()}<div id="vcBand"></div>` : !companies.length
+  const band = isVer ? cfgPartnerBand() : !companies.length
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
     : cfgPartnerBand();
   $('#view').innerHTML = `${band}
@@ -1124,7 +1124,7 @@ function renderConfig(tab) {
     <div id="cfgBody"></div>
   </section>`;
   $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
-  if (isVer) loadPartnerships().then(verifierPendingBand);
+  if (isVer) fillPartnerBand();
   if (companies.length && PARTNERSHIPS) fillPartnerBand();
   const body = $('#cfgBody');
   if (tab === 'users') {
@@ -1340,7 +1340,7 @@ async function loadPartnerships() {
   return PARTNERSHIPS;
 }
 const cfgPartnersOf = c => (PARTNERSHIPS || []).filter(p => p.companyRef === String(c.id));
-const PARTNER_STATUS = { Pending: 'Pending', Established: 'Established', Rejected: 'Rejected', Terminated: 'Terminated', Cancelled: 'Cancelled' };
+const PARTNER_STATUS = { Pending: 'Pending', Established: 'Established', Rejected: 'Rejected', Terminated: 'Terminated', Cancelled: 'Cancelled', Revoked: 'Revoked' };
 
 // Bilgi bandı (My Fleet + Config): kurulmuş + kapatılmamış ortaklık → "has accepted…"; hiç kurulmuş yok → "No verifier partnership…"
 function partnerBandHtml() {
@@ -1351,6 +1351,8 @@ function partnerBandHtml() {
   return list.some(p => p.status === 'Established') ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
 }
 function cfgPartnerBand() {
+  if (CURRENT_ME?.workspace === 'Dogrulayici' && !CURRENT_ME.detailsPending && !CURRENT_ME.accreditationPending)
+    return `<div id="cfgPartnerBand">${PARTNERSHIPS ? verifierRequestBandHtml() : ''}</div>`;
   if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.detailsPending)
     return '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Verifier company are still pending. Please configure Verifier company details in the Config menu</div>';
   if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.accreditationPending)
@@ -1358,7 +1360,25 @@ function cfgPartnerBand() {
   if (CURRENT_ME?.workspace !== 'Sirket') return '';
   return `<div id="cfgPartnerBand">${PARTNERSHIPS ? partnerBandHtml() : ''}</div>`;
 }
+// THETIS: "Company X has requested a partnership agreement to <Verifier>. Please follow-up as appropriate" (× ile gizlenir)
+const vrDismissKey = id => 'vrNotice:' + id;
+function verifierRequestBandHtml() {
+  return (PARTNERSHIPS || []).filter(p => p.status === 'Pending' && !(() => { try { return localStorage.getItem(vrDismissKey(p.id)); } catch (e) { return null; } })())
+    .map(p => `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> Company ${esc(p.companyName)} has requested a partnership agreement to ${esc(p.name)}. Please follow-up as appropriate
+      <button type="button" class="cfg-band-close" data-vrdismiss="${esc(p.id)}" aria-label="Close">×</button></div>`).join('');
+}
 async function fillPartnerBand() {
+  if (CURRENT_ME?.workspace === 'Dogrulayici') {
+    await loadPartnerships();
+    const box = document.getElementById('cfgPartnerBand'); if (!box) return;
+    box.innerHTML = verifierRequestBandHtml();
+    box.onclick = e => {
+      const b = e.target.closest('[data-vrdismiss]'); if (!b) return;
+      try { localStorage.setItem(vrDismissKey(b.dataset.vrdismiss), '1'); } catch (err) { /* yok say */ }
+      box.innerHTML = verifierRequestBandHtml();
+    };
+    return;
+  }
   if (CURRENT_ME?.workspace !== 'Sirket') return;
   await loadPartnerships();
   const box = document.getElementById('cfgPartnerBand');
@@ -1503,7 +1523,8 @@ function cfgVerifierDetails(d, c, onDone) {
       try {
         await api.requestPartnership({ companyRef: String(c.id), companyNumber: c.number, companyName: c.name, companyCountry: c.country,
           verifierNumber: d.number, verifierName: d.name, verifierCountry: d.country, accreditation: d.accreditation,
-          accreditationNumber: d.accNumber, nab: d.nab, verifierId: d.id || null });
+          accreditationNumber: d.accNumber, nab: d.nab, verifierId: d.id || null,
+          companyNature: c.nature || '', companyAddress: c.address || '', companyPpb: c.ppb || '' });
         cm.close(); w.close(); onDone();
       } catch (err) { btn.disabled = false; toast(err.message || 'Could not send the partnership request.'); }
     };
@@ -1620,7 +1641,8 @@ function openCfgVerifier(existing, onSaved) {
   drawLogo();
   // akreditasyon değiştiyse kapatınca liste + mesaj panosu tazelenir
   let accrChanged = false;
-  $('#cvClose', el).onclick = () => { m.close(); if (accrChanged) onSaved(); };
+  // kapatınca liste (ortaklık / akreditasyon sayıları) + mesaj panosu tazelenir (THETIS)
+  $('#cvClose', el).onclick = () => { m.close(); if (existing || accrChanged) onSaved(); };
   const showTab = async t => {
     el.querySelectorAll('[data-cv-tab]').forEach(b => b.classList.toggle('active', b.dataset.cvTab === t));
     el.querySelectorAll('[data-cv-pane]').forEach(x => { x.hidden = x.dataset.cvPane !== t; });
@@ -1643,10 +1665,9 @@ function openCfgVerifier(existing, onSaved) {
   $('#cvNumber', el).focus();
 }
 // Config: şirketlerden gelen bekleyen ortaklık istekleri (hesabın tüm doğrulayıcı kurumları)
-function verifierPendingBand(all) {
-  const band = $('#vcBand'); if (!band) return;
-  const pending = (all || []).filter(r => r.status === 'Pending').length;
-  band.innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
+function verifierPendingBand() {
+  const box = document.getElementById('cfgPartnerBand');
+  if (box && CURRENT_ME?.workspace === 'Dogrulayici') box.innerHTML = verifierRequestBandHtml();
 }
 // Doğrulayıcı kurumu penceresi › Companies partnerships: o kurumun ortaklıkları (View / Accept / Reject)
 // ---- Accreditations (THETIS): Date ↑ · NAB · Number · Accreditation status · Active; Add accreditation ----
@@ -1765,32 +1786,113 @@ async function renderAdminAccreditations() {
   });
 }
 
+const CFG_NATURES_ALL = () => CFG_NATURES;
 function renderVerifierPartnerships(body, verifierId) {
+  const f = { q: '', nature: '', status: '' };
   const draw = async () => {
     const all = await loadPartnerships();
-    verifierPendingBand(all);
-    const rows = all.filter(r => !verifierId || r.verifierId === verifierId)
-      .sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1));
+    verifierPendingBand();
     if (!body.isConnected) return;
-    body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Company</th><th>Registered by</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
+    const mine = all.filter(r => !verifierId || r.verifierId === verifierId);
+    const rows = mine.filter(r => (!f.q || (r.companyName || '').toLowerCase().includes(f.q.toLowerCase()))
+      && (!f.nature || r.companyNature === f.nature) && (!f.status || r.status === f.status));
+    const natures = [...new Set([...CFG_NATURES_ALL(), ...mine.map(r => r.companyNature).filter(Boolean)])];
+    body.innerHTML = `<form class="cfg-psearch" onsubmit="return false">
+        <label for="vpQ">Company</label><input id="vpQ" value="${esc(f.q)}">
+        <label for="vpNature">Nature</label><select id="vpNature"><option value=""></option>${natures.map(n => `<option${n === f.nature ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <label for="vpStatus">Partnership</label><select id="vpStatus"><option value=""></option>${Object.keys(PARTNER_STATUS).map(k => `<option value="${k}"${k === f.status ? ' selected' : ''}>${PARTNER_STATUS[k]}</option>`).join('')}</select>
+        <div class="cfg-psearch-btns"><button type="submit" class="btn" id="vpSearch">Search</button><button type="button" class="btn" id="vpReset">Reset</button></div>
+      </form>
+      <table class="grid cfg-grid cfg-ptable"><thead><tr><th></th><th>Nature</th><th>Number</th><th>Name</th><th>Country</th><th>Partnership</th></tr></thead>
       <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-vc="${i}">Actions<i></i></button></td>
-        <td>${esc(r.companyName)}</td><td>${esc(r.companyOrg || '')}</td><td>${esc(fmtDMY(r.requestedAt))}</td><td>${esc(PARTNER_STATUS[r.status] || r.status)}</td>
-        <td>${esc(r.respondedAt ? fmtDMY(r.respondedAt) : '')}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+        <td>${esc(r.companyNature || '')}</td><td>${esc(r.companyNumber || '')}</td><td>${esc(r.companyName)}</td><td>${esc(r.companyCountry || '')}</td>
+        <td>${esc(PARTNER_STATUS[r.status] || r.status)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
       <div class="pager">${pagerHtml(rows.length ? 1 : 0, rows.length ? 1 : 0, !rows.length)}<span class="cfg-count">${rows.length
         ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>`;
+    $('#vpSearch', body).onclick = () => { f.q = $('#vpQ', body).value.trim(); f.nature = $('#vpNature', body).value; f.status = $('#vpStatus', body).value; draw(); };
+    $('#vpReset', body).onclick = () => { f.q = ''; f.nature = ''; f.status = ''; draw(); };
     body.onclick = e => {
       const b = e.target.closest('[data-vc]'); if (!b) return; e.stopPropagation();
-      const r = rows[Number(b.dataset.vc)], open = r.status === 'Pending' && !CURRENT_ME?.createdUser;
-      popup(b, `<div class="item" data-go="view">View</div><div class="item${open ? '' : ' disabled'}" data-go="accept">Accept partnership</div><div class="item${open ? '' : ' disabled'}" data-go="reject">Reject partnership</div>`, async go => {
-        if (go === 'view') return cfgPartnershipDetails(r.id, draw);
-        if (!open) return;
-        try { await api.answerPartnership(r.id, go === 'accept'); toast(go === 'accept' ? `Partnership with ${r.companyName} accepted` : `Partnership with ${r.companyName} rejected`); }
-        catch (err) { toast(err.message || 'Could not answer the request.'); }
-        draw();
-      });
+      const r = rows[Number(b.dataset.vc)];
+      popup(b, '<div class="item" data-go="view">View</div>', () => cfgCompanyPartnershipDetails(r.id, draw));
     };
   };
   draw();
+}
+// THETIS "Company partnership details" (doğrulayıcı): şirket künyesi + Observation/Edit + Partnership history;
+// Partnership ▾ Accept · Reject · Request · Revoke · Re-establish
+async function cfgCompanyPartnershipDetails(id, onChange) {
+  let p;
+  try { p = await api.partnership(id); } catch (err) { toast(err.message || 'Could not load the partnership.'); return; }
+  const canAct = CURRENT_ME?.orgRole !== 'SaltOkuyucu' && !CURRENT_ME?.createdUser;
+  const fmtAt = v => v ? `${fmtDMY(v)}<br>${new Date(v).toTimeString().slice(0, 5)}` : '';
+  const hist = p.history || [];
+  const w = modal('Company partnership details', `<div class="cfg-pd">
+      <div class="cfg-pd-grid">
+        ${field('Nature', p.companyNature)}${field('Address', p.companyAddress)}
+        ${field('Number', p.companyNumber)}${field('Country', p.companyCountry)}
+        ${field('Name', p.companyName)}${field('Principal place of business', p.companyPpb)}
+        ${field('Registered by', p.registeredBy || p.companyOrg || '')}${field('Partnership', PARTNER_STATUS[p.status] || p.status)}
+      </div>
+      <div class="cfg-pd-obs"><span>Observation</span><div id="pdObs">${esc(p.observation || '')}</div></div>
+      <button type="button" class="btn" id="pdEdit"${CURRENT_ME?.orgRole !== 'SaltOkuyucu' ? '' : ' disabled'}>Edit</button>
+      <div class="section-title">Partnership history</div>
+      <table class="grid cfg-grid cfg-hgrid"><thead><tr><th>Date</th><th>User</th><th>Entity</th><th>Action</th><th>Partnership</th><th>Observation</th></tr></thead>
+        <tbody>${hist.length ? hist.map(h => `<tr><td>${fmtAt(h.at)}</td><td>${esc(h.user)}</td><td>${esc(h.entity)}</td><td>${esc(h.action)}</td>
+          <td>${esc(PARTNER_STATUS[h.status] || h.status)}</td><td class="cfg-ellipsis" title="${esc(h.observation)}">${esc(h.observation)}</td></tr>`).join('')
+          : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+      <div class="pager">${pagerHtml(hist.length ? 1 : 0, hist.length ? 1 : 0, !hist.length)}<span class="cfg-count">${hist.length
+        ? `Displaying 1 - ${hist.length} of ${hist.length}` : 'No data to display'}</span></div></div>`,
+    `<button type="button" class="btn split" id="pdMenu"${canAct ? '' : ' disabled'}>Partnership<i></i></button>
+     <button type="button" class="btn" id="pdClose">Close</button>`,
+    { stacked: true, className: 'cfg-pd-dialog' });
+  const refresh = () => { w.close(); onChange(); cfgCompanyPartnershipDetails(id, onChange); };
+  $('#pdClose', w.el).onclick = w.close;
+  const ITEMS = [['accept', 'Accept', p.status === 'Pending'], ['reject', 'Reject', p.status === 'Pending'], ['request', 'Request', false],
+    ['revoke', 'Revoke', p.status === 'Established'], ['reestablish', 'Re-establish', p.status === 'Revoked']];
+  const TEXT = {
+    accept: ['Accept of partnership', `<p>Please confirm that you accept the partnership request from Company <b>${esc(p.companyName)}</b>.</p>
+      <p>By accepting this partnership you are accepting the responsibilities set down for verifiers as per EU MRV Regulation 2015/757 on ships to which the Company will associate you.</p>`],
+    reject: ['Reject of partnership', `<p>Please confirm that you reject the partnership request from Company <b>${esc(p.companyName)}</b>.</p>`],
+    revoke: ['Revoke of partnership', `<p>Please confirm that you revoke the partnership with Company <b>${esc(p.companyName)}</b>.</p>
+      <p>The Company will no longer be able to associate you to its ships.</p>`],
+    reestablish: ['Re-establish of partnership', `<p>Please confirm that you re-establish the partnership with Company <b>${esc(p.companyName)}</b>.</p>`],
+  };
+  $('#pdMenu', w.el).onclick = e => {
+    e.stopPropagation();
+    if (!canAct) return;
+    popup(e.currentTarget, ITEMS.map(([k, l, on]) => `<div class="item${on ? '' : ' disabled'}" data-go="${k}">${l}</div>`).join(''), go => {
+      const it = ITEMS.find(x => x[0] === go); if (!it || !it[2]) return;
+      const [title, html] = TEXT[go];
+      const c = modal(title, `<div class="cfg-pact">${html}<p>For clarity, you may add an observation to this action.</p>
+          <label for="paObs">Observations:</label><textarea id="paObs" rows="3" maxlength="1000"></textarea></div>`,
+        '<button type="button" class="btn" id="paYes">Confirm</button><button type="button" class="btn" id="paNo">Close</button>',
+        { stacked: true, className: 'cfg-pact-dialog' });
+      $('#paNo', c.el).onclick = c.close;
+      $('#paYes', c.el).onclick = async () => {
+        const obs = $('#paObs', c.el).value.trim(), btn = $('#paYes', c.el); btn.disabled = true;
+        try {
+          if (go === 'accept' || go === 'reject') await api.answerPartnership(p.id, go === 'accept', obs);
+          else await api.verifierPartnershipAction(p.id, go, obs);
+          c.close(); toast(`Partnership with ${p.companyName}: ${go === 'accept' ? 'Established' : go === 'reject' ? 'Rejected' : go === 'revoke' ? 'Revoked' : 'Established'}`);
+          refresh();
+        } catch (err) { btn.disabled = false; toast(err.message || 'Could not update the partnership.'); }
+      };
+      $('#paObs', c.el).focus();
+    });
+  };
+  $('#pdEdit', w.el).onclick = () => {
+    if (CURRENT_ME?.orgRole === 'SaltOkuyucu') return;
+    const ew = modal('Observation', `<textarea id="pdObsIn" rows="5" maxlength="1000" class="cfg-obs-input">${esc(p.observation || '')}</textarea>`,
+      '<button type="button" class="btn" id="pdObsSave">Save</button><button type="button" class="btn" id="pdObsClose">Close</button>',
+      { stacked: true, className: 'annual-fill-dialog' });
+    $('#pdObsClose', ew.el).onclick = ew.close;
+    $('#pdObsSave', ew.el).onclick = async () => {
+      try { await api.setPartnershipObservation(id, $('#pdObsIn', ew.el).value); ew.close(); toast('Observation saved'); refresh(); }
+      catch (err) { toast(err.message || 'Could not save the observation.'); }
+    };
+    $('#pdObsIn', ew.el).focus();
+  };
 }
 function cfgDrawDocs(el, c) {
   const box = $('[data-cc-pane="docs"]', el);

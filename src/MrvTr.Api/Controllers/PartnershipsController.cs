@@ -11,7 +11,8 @@ namespace MrvTr.Api.Controllers;
 public record RequestPartnershipRequest(
     string CompanyRef, string? CompanyNumber, string CompanyName, string? CompanyCountry,
     string VerifierNumber, string VerifierName, string? VerifierCountry, string Accreditation,
-    string? AccreditationNumber, string? Nab, Guid? VerifierId);
+    string? AccreditationNumber, string? Nab, Guid? VerifierId,
+    string? CompanyNature = null, string? CompanyAddress = null, string? CompanyPpb = null);
 
 public record ObservationRequest(string? Observation);
 
@@ -36,6 +37,8 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
     private static object Dto(VerifierPartnership p, bool withHistory = false) => new
     {
         p.Id, p.CompanyRef, p.CompanyNumber, p.CompanyName, p.CompanyCountry, p.VerifierId,
+        p.CompanyNature, p.CompanyAddress, p.CompanyPpb,
+        registeredBy = withHistory ? p.Events.Where(e => e.Action == "Request").OrderBy(e => e.At).Select(e => e.UserName).FirstOrDefault() : null,
         number = p.VerifierNumber, name = p.VerifierName, country = p.VerifierCountry,
         accreditation = p.Accreditation, p.AccreditationNumber, p.Nab, status = p.Status.ToString(),
         p.Observation, p.RequestedAt, p.RespondedAt, p.NoticeDismissed, companyOrg = p.Company?.Name,
@@ -121,6 +124,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
             VerifierId = req.VerifierId, VerifierNumber = req.VerifierNumber.Trim(), VerifierName = req.VerifierName.Trim(),
             VerifierCountry = req.VerifierCountry?.Trim() ?? "", Accreditation = req.Accreditation,
             AccreditationNumber = req.AccreditationNumber?.Trim() ?? "", Nab = req.Nab?.Trim() ?? "", RequestedByUserId = me.Id,
+            CompanyNature = Clip(req.CompanyNature, 100), CompanyAddress = Clip(req.CompanyAddress, 500), CompanyPpb = Clip(req.CompanyPpb, 200),
         };
         Log(p, me, "Company", "Request");
         db.VerifierPartnerships.Add(p);
@@ -128,7 +132,39 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return Ok(Dto(p));
     }
 
-    private async Task<IActionResult> RespondAsync(Guid id, bool accept)
+    private static string Clip(string? v, int max) { var t = (v ?? "").Trim(); return t.Length > max ? t[..max] : t; }
+
+    /// <summary>
+    /// Doğrulayıcı "Partnership" menüsü: Accept / Reject (Pending), Revoke (Established), Re-establish (Revoked).
+    /// İsteğe bağlı gözlem geçmişe yazılır.
+    /// </summary>
+    private async Task<IActionResult> VerifierActionAsync(Guid id, PartnershipStatus from, PartnershipStatus to, string action, string? observation)
+    {
+        var (me, org) = await CurrentAsync();
+        if (me is null || org is null) return Unauthorized();
+        if (org.Type != OrganizationType.Dogrulayici || me.Role == OrgRole.SaltOkuyucu) return Forbid();
+        if (await IsCreatedUserAsync(me)) return CreatedUserForbidden();
+        var p = await db.VerifierPartnerships.Include(x => x.Company).FirstOrDefaultAsync(x => x.Id == id && (x.VerifierId == org.Id || x.Verifier!.ParentOrganizationId == org.Id));
+        if (p is null) return NotFound();
+        if (p.Status != from) return Conflict(new { message = $"This action is not available for a partnership in status {p.Status}." });
+        var obs = (observation ?? "").Trim();
+        if (obs.Length > 1000) return BadRequest(new { message = "Observation is too long (max 1000 characters)." });
+        p.Status = to;
+        p.RespondedAt = DateTime.UtcNow;
+        Log(p, me, "Verifier", action, obs);
+        await db.SaveChangesAsync();
+        return Ok(Dto(p));
+    }
+
+    [HttpPost("{id:guid}/revoke")]
+    public Task<IActionResult> Revoke(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ObservationRequest? req) =>
+        VerifierActionAsync(id, PartnershipStatus.Established, PartnershipStatus.Revoked, "Revoke", req?.Observation);
+
+    [HttpPost("{id:guid}/reestablish")]
+    public Task<IActionResult> Reestablish(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ObservationRequest? req) =>
+        VerifierActionAsync(id, PartnershipStatus.Revoked, PartnershipStatus.Established, "Re-establish", req?.Observation);
+
+    private async Task<IActionResult> RespondAsync(Guid id, bool accept, string? observation = null)
     {
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
@@ -139,16 +175,20 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (p.Status != PartnershipStatus.Pending) return Conflict(new { message = "Only pending requests can be answered." });
         p.Status = accept ? PartnershipStatus.Established : PartnershipStatus.Rejected;
         p.RespondedAt = DateTime.UtcNow;
-        Log(p, me, "Verifier", accept ? "Accept" : "Reject");
+        var obs = (observation ?? "").Trim();
+        if (obs.Length > 1000) return BadRequest(new { message = "Observation is too long (max 1000 characters)." });
+        Log(p, me, "Verifier", accept ? "Accept" : "Reject", obs);
         await db.SaveChangesAsync();
         return Ok(Dto(p));
     }
 
     [HttpPost("{id:guid}/accept")]
-    public Task<IActionResult> Accept(Guid id) => RespondAsync(id, accept: true);
+    public Task<IActionResult> Accept(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ObservationRequest? req) =>
+        RespondAsync(id, accept: true, req?.Observation);
 
     [HttpPost("{id:guid}/reject")]
-    public Task<IActionResult> Reject(Guid id) => RespondAsync(id, accept: false);
+    public Task<IActionResult> Reject(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ObservationRequest? req) =>
+        RespondAsync(id, accept: false, req?.Observation);
 
     /// <summary>Şirket: bekleyen isteği geri çeker (Cancelled) ya da kurulmuş ortaklığı sonlandırır (Terminated).</summary>
     [HttpDelete("{id:guid}")]

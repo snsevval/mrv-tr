@@ -7,6 +7,7 @@ public enum PartnershipStatus
     Rejected = 3,      // doğrulayıcı reddetti
     Cancelled = 4,     // şirket bekleyen isteği geri çekti
     Terminated = 5,    // kurulmuş ortaklık sonlandırıldı
+    Revoked = 6,       // doğrulayıcı kurulmuş ortaklığı geri aldı (Revoke) — Re-establish ile yeniden kurulur
 }
 
 /// <summary>
@@ -38,6 +39,11 @@ public class VerifierPartnership
     public string Accreditation { get; set; } = "";
     public string AccreditationNumber { get; set; } = "";
     public string Nab { get; set; } = "";
+
+    // THETIS "Company partnership details": şirket kaydının künyesi (doğrulayıcı görür)
+    public string CompanyNature { get; set; } = "";
+    public string CompanyAddress { get; set; } = "";
+    public string CompanyPpb { get; set; } = "";
 
     public PartnershipStatus Status { get; set; } = PartnershipStatus.Pending;
     public string Observation { get; set; } = "";

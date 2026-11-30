@@ -275,6 +275,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.VerifierName).HasMaxLength(200);
             e.Property(x => x.VerifierCountry).HasMaxLength(100);
             e.Property(x => x.Accreditation).HasMaxLength(40);
+            e.Property(x => x.CompanyNature).HasMaxLength(100);
+            e.Property(x => x.CompanyAddress).HasMaxLength(500);
+            e.Property(x => x.CompanyPpb).HasMaxLength(200);
             e.Property(x => x.RequestedByUserId).HasMaxLength(450);
             e.Property(x => x.CompanyNumber).HasMaxLength(20);
             e.Property(x => x.CompanyCountry).HasMaxLength(100);
