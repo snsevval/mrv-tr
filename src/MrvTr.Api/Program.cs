@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
 using MrvTr.Infrastructure;
@@ -18,6 +19,9 @@ builder.Services.AddOpenApi();
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MrvTr.Api.Services.EmailSender>();
+// Şifreleme anahtarları veritabanında: bulut sunucusu yeniden başlasa da oturumlar ve sıfırlama bağlantıları geçerli kalır
+builder.Services.AddDataProtection().SetApplicationName("mrv-tr")
+    .PersistKeysToDbContext<MrvTr.Infrastructure.Persistence.MrvTrDbContext>();
 
 // Çerez tabanlı kimlik: API olduğumuz için redirect yerine 401/403 döneriz
 builder.Services.ConfigureApplicationCookie(options =>
@@ -53,11 +57,14 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     await DbSeeder.SeedAsync(scope.ServiceProvider);
 }
-else if (migrateOnStartup || provisionFirstCompany)
+else if (migrateOnStartup || provisionFirstCompany || app.Configuration.GetValue<bool>("Database:SeedDemoData"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     if (migrateOnStartup)
         await DbSeeder.MigrateAsync(scope.ServiceProvider);
+    // Demo kurulumu: veritabanı boşsa örnek kurum / kullanıcı / gemi verisi (Database__SeedDemoData=true)
+    if (app.Configuration.GetValue<bool>("Database:SeedDemoData"))
+        await DbSeeder.SeedAsync(scope.ServiceProvider);
     if (provisionFirstCompany)
         await DbSeeder.BootstrapFirstCompanyAsync(scope.ServiceProvider, bootstrap);
 }

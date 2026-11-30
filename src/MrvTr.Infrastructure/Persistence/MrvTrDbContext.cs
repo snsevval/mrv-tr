@@ -15,7 +15,7 @@ namespace MrvTr.Infrastructure.Persistence;
 /// Sonraki milestone'larda İzleme planı, Rapor, Revizyon, Durum olayı, Hesaplama kaydı,
 /// Denetim izi vb. eklenecek.
 /// </summary>
-public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>
+public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
     public MrvTrDbContext(DbContextOptions<MrvTrDbContext> options) : base(options)
     {
@@ -26,6 +26,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
     public DbSet<ShipReleaseRequest> ShipReleaseRequests => Set<ShipReleaseRequest>();
     public DbSet<ConfigCompany> ConfigCompanies => Set<ConfigCompany>();
+    // oturum çerezi / sıfırlama bağlantısı şifreleme anahtarları (sunucu yeniden başlayınca oturumlar düşmesin)
+    public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys => Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
     public DbSet<StoredDocument> StoredDocuments => Set<StoredDocument>();
     public DbSet<UserRegistration> UserRegistrations => Set<UserRegistration>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
