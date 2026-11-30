@@ -642,6 +642,10 @@ export const api = {
     return ok<{ verifiers: AuthorizedVerifier[] }>(await fetch('/api/fleet/verifiers', opts))
   },
   // THETIS Add ship › "Report ship in wrong company for …" (önceki şirkete e-posta; isteğe bağlı bırakılınca bildirim)
+  // THETIS Add ship preview › "Report ships not found" (sistem yöneticisine)
+  async reportShipsNotFound(imos: string[]): Promise<void> {
+    await ok(await fetch('/api/fleet/ships/not-found', jsonPost({ imos })))
+  },
   async reportWrongCompany(imo: string, scopes: string[], notify: boolean): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/wrong-company`, jsonPost({ scopes, notify })))
   },

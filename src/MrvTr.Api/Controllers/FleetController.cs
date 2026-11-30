@@ -49,6 +49,25 @@ public partial class FleetController : ControllerBase
     public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null,
         string? Nature = null, string? CompanyName = null);
     public record WrongCompanyRequest(List<LegalScope>? Scopes, bool Notify = true);
+    public record ShipsNotFoundRequest(List<string>? Imos);
+
+    // --- THETIS Add ship preview › "Report ships not found": sistem yöneticisine bildirilir ---
+    [HttpPost("ships/not-found")]
+    public async Task<IActionResult> ReportShipsNotFound(ShipsNotFoundRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+        var imos = (req.Imos ?? []).Select(x => (x ?? "").Trim()).Where(x => x.Length is >= 7 and <= 10 && x.All(char.IsDigit)).Distinct().Take(500).ToList();
+        if (imos.Count == 0) return BadRequest(new { message = "No ships to report." });
+        var me = await userManager.GetUserAsync(User);
+        var admins = await db.Users.Where(u => u.Email != null && db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi))
+            .Select(u => u.Email!).ToListAsync();
+        var text = $"Ships not found reported by company {org!.Name}";
+        var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)} ({System.Net.WebUtility.HtmlEncode(me?.FullName ?? me?.UserName ?? "")}, "
+            + $"{System.Net.WebUtility.HtmlEncode(me?.Email ?? "")}). Please follow up.</p><p>IMO numbers: {string.Join(", ", imos)}</p>" + MailFooter;
+        foreach (var a in admins) await mail.SendAsync(a, "[THETIS-MRV] " + text, body);
+        return Ok(new { message = "Ships not found were reported to the System Administrator for follow-up actions", imos });
+    }
     public record ReleaseShipRequest(LegalScope? Scope = null);
     public record AssignVerifierRequest(Guid VerifierId, Regime Regime);
     public record RegimeRequest(Regime Regime);

@@ -9098,7 +9098,9 @@ function openAddShip() {
       the reporting period or for ships which they took responsibility during the reporting period</p>
     <div class="tabs as-tabs"><button type="button" class="active" data-as-tab="imo">Search by IMO number</button><button type="button" data-as-tab="file">Search by file</button></div>
     <div class="as-pane" data-as-pane="imo"><label for="asImo">IMO number</label><input id="asImo" autocomplete="off"></div>
-    <div class="as-pane" data-as-pane="file" hidden><label for="asFile">File</label><input id="asFile" type="file" accept=".txt,.csv,text/plain,text/csv"></div>
+    <div class="as-pane as-file" data-as-pane="file" hidden><label for="asFileName">Upload file <span class="as-help" title="Text or CSV file with the IMO numbers, one per line (a header line is allowed)">?</span></label>
+      <div class="as-upload"><input id="asFileName" readonly><button type="button" class="btn" id="asBrowse">Browse...</button>
+        <input id="asFile" type="file" accept=".txt,.csv,text/plain,text/csv" hidden></div></div>
     <p class="er-create-error" id="asErr" role="alert" hidden></p>`,
     '<button type="button" class="btn" id="asSearch">Search</button><button type="button" class="btn" id="asCancel">Cancel</button>',
     { className: 'mp-xml-dialog as-dialog' });
@@ -9112,6 +9114,8 @@ function openAddShip() {
     err.hidden = true;
   });
   $('#asCancel', m.el).onclick = m.close;
+  $('#asBrowse', m.el).onclick = () => $('#asFile', m.el).click();
+  $('#asFile', m.el).onchange = () => { $('#asFileName', m.el).value = $('#asFile', m.el).files[0]?.name || ''; };
   $('#asImo', m.el).onkeydown = e => { if (e.key === 'Enter') $('#asSearch', m.el).click(); };
   $('#asSearch', m.el).onclick = async () => {
     err.hidden = true;
@@ -9120,7 +9124,7 @@ function openAddShip() {
     else {
       const f = $('#asFile', m.el).files[0];
       if (!f) return fail('Please select a file.');
-      imos = (await f.text()).split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+      imos = (await f.text()).split(/[\s,;]+/).map(x => x.trim()).filter(x => /^\d+$/.test(x));
     }
     imos = [...new Set(imos)];
     if (!imos.length) return fail('Please enter an IMO number.');
@@ -9150,7 +9154,7 @@ function openAddShipPreview(results) {
     const free = r.freeScopes || [];
     const addable = Boolean(r.found && free.length > 0);
     const claimed = claims.map(c => c.scope);
-    const comment = !r.found ? 'Ship not found'
+    const comment = !r.found ? 'Not found'
       : claimed.length ? `Ship claimed by other company for ${scText(claimed)}`
       : !free.length && mine.length ? 'Ship already in your fleet' : '';
     // ISM Company / Shipowner sütunları: "Fuel EU: Oceanix" (kapsam: şirket, niteliğine göre)
@@ -9184,7 +9188,8 @@ function openAddShipPreview(results) {
       <label>Under the legal scope *</label>${msHtml('asScope', ['Fuel EU', 'MRV/ETS'], [])}<span></span><span></span>
     </div>
     <p class="er-create-error" id="asErr2" role="alert" hidden></p>`,
-    '<button type="button" class="btn" id="asAdd" disabled>Add ships found</button><button type="button" class="btn" id="asClose">Close</button>',
+    `<span><button type="button" class="btn" id="asAdd" disabled>Add ships found</button>${rows.some(r => !r.found)
+      ? '<button type="button" class="btn" id="asNotFound">Report ships not found</button>' : ''}</span><button type="button" class="btn" id="asClose">Close</button>`,
     { className: 'mp-xml-dialog as-preview' });
   const el = m.el;
   const nature = $('#asNature', el), scope = $('#asScope', el);
@@ -9202,7 +9207,7 @@ function openAddShipPreview(results) {
         <td class="ell" title="${esc(r.shipType || '')}">${esc(r.shipType || '')}</td>
         <td class="ell" title="${esc(r.ism)}">${esc(r.ism)}</td><td class="ell" title="${esc(r.owner)}">${esc(r.owner)}</td>
         <td>${r.addable ? `<input type="date" data-as-date="${i}" value="${esc(r.date)}" max="${today}">` : ''}</td>
-        <td>${r.found ? 'THETIS-MRV' : ''}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
+        <td>${r.found ? 'THETIS-MRV' : '-'}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
         <td>${r.claimed.length ? `<button type="button" class="btn split" data-as-act="${i}">Actions<i></i></button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="10" class="none">No records found!</td></tr>';
     $('#asCount', el).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
@@ -9220,6 +9225,16 @@ function openAddShipPreview(results) {
   $('#asCo', el).onchange = sync;
   draw();
   $('#asClose', el).onclick = m.close;
+  // THETIS: "Report ships not found" → "Ships not found were reported to the System Administrator for follow-up actions"
+  if ($('#asNotFound', el)) $('#asNotFound', el).onclick = async () => {
+    const b = $('#asNotFound', el); b.disabled = true;
+    try {
+      await api.reportShipsNotFound(rows.filter(r => !r.found).map(r => r.imo));
+      const w = modal('Report ships not found', '<p class="as-nf-msg">Ships not found were reported to the System Administrator for follow-up actions</p>',
+        '<button type="button" class="btn" id="asNfOk">OK</button>', { stacked: true, className: 'mp-xml-dialog as-report-dialog as-nf-dialog' });
+      $('#asNfOk', w.el).onclick = w.close;
+    } catch (e) { b.disabled = false; const er = $('#asErr2', el); er.textContent = (e && e.message) || 'The ships could not be reported.'; er.hidden = false; }
+  };
   $('#asAdd', el).onclick = () => {
     const err = $('#asErr2', el); err.hidden = true;
     const scopes = msValues(scope);
