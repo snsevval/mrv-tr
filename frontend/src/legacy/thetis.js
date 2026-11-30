@@ -588,6 +588,8 @@ const fleetCompanyText = r => {
 const fleetHasScope = (r, sc) => !r._imo || (r._scopes || ['MrvEts', 'FuelEu']).includes(sc);
 const fleetGt = r => { const g = r.gt ?? (r._imo ? shipParticulars(r).ship.gt : ''); return g === '' || g == null || isNaN(+g) ? null : +g; };
 
+const flagVrStatus = r => !r.erStatus ? '' : ['Dogrulandi', 'IdareyeSunuldu', 'IdariKararVerildi'].includes(r.erStatus) ? 'Satisfactory'
+  : r.erStatus === 'OlumsuzSonuclandi' ? 'Not satisfactory' : '';
 const LIST_PAGES = {
   myfleet: {
     data: fleetRows,
@@ -668,6 +670,42 @@ const LIST_PAGES = {
     ],
     actions: (btn, r) => r._verifierRow ? openVerifierCompanyActions(btn, r) : openCompanyActions(btn, r),
   },
+  // THETIS F02 "Flag State user first login": bayrağı taşıyan gemiler (filoyu şirketler kurar)
+  flagfleet: {
+    data: () => SHIPS,
+    sort: { col: 'period', dir: -1 },
+    selected: -1,
+    filters: [
+      [fText('imo', 'IMO Number', imoMatch), fSelect('type', 'Ship type', () => SHIP_TYPES, eq('type')),
+       fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],
+      [fSelect('name', 'Ship Name', () => uniq(SHIPS.map(s => s.name)), eq('name')), fSelect('flag', 'Flag', () => uniq(SHIPS.map(s => s.flag)), eq('flag')),
+       fSelect('inFleet', 'In Fleet', () => ['Both', 'Yes', 'No'], (r, v) => v === 'Both' || r.inFleet === (v === 'Yes'), 'Yes')],
+      [fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName).filter(Boolean)), eq('companyName')),
+       fSelect('verifier', 'Verifier', () => uniq(SHIPS.map(s => s.verifier).filter(Boolean)), eq('verifier'))],
+      [fSelect('period', 'Reporting Period', () => uniq(SHIPS.map(s => s.period).filter(Boolean)).sort().reverse(), eq('period')),
+       fSelect('er', 'ER Status', () => ER_STATUSES, (r, v) => erDetailStatus(r.erStatus) === v)],
+      [fSelect('vr', 'VR Status', () => VR_STATUSES, (r, v) => flagVrStatus(r) === v),
+       fSelect('doc', 'DoC Status', () => DOC_STATUSES, (r, v) => (flagVrStatus(r) === 'Satisfactory' ? 'Issued' : 'Not issued') === v)],
+    ],
+    cols: [
+      { key: 'imo', label: 'IMO' },
+      { key: 'alert', label: 'Alert', html: r => `<span class="fs-alert" data-tip="${esc(r.alert || 'No alerts')}">i</span>`, value: r => r.alert || '' },
+      { key: 'name', label: 'Name', tip: true },
+      { key: 'flag', label: 'Flag', html: r => flag(r.flag) },
+      { key: 'type', label: 'Ship Type', tip: true },
+      { key: 'erStatus', label: 'ER Status', tip: true, html: r => esc(erDetailStatus(r.erStatus)), value: r => erDetailStatus(r.erStatus) },
+      { key: 'vrStatus', label: 'VR Status', html: r => esc(flagVrStatus(r)), value: flagVrStatus },
+      { key: 'period', label: 'Reporting Period' },
+      { key: 'verifier', label: 'Verifier', tip: true },
+      { key: 'companyName', label: 'Company', tip: true },
+    ],
+    actions: (btn, s) => popup(btn, '<div class="item" data-go="view">Ship <span>›</span></div>', () => {
+      const w = modal('Ship', `<div class="cfg-summary">${field('IMO', s.imo)}${field('Name', s.name)}${fieldHtml('Flag', flag(s.flag))}
+        ${field('Ship type', s.type)}${field('Company', s.companyName)}${field('Verifier', s.verifier)}</div>`,
+        '<button type="button" class="btn" id="fsClose">Close</button>', { className: 'cfg-dialog' });
+      $('#fsClose', w.el).onclick = w.close;
+    }),
+  },
   emissionReport: {   // public GHG Emission Report
     data: () => REPORT,
     public: true,
@@ -734,8 +772,8 @@ function renderListPage(pid) {
   const rows = all.slice(from, from + state.pageSize);
 
   $('#view').innerHTML = `
-  ${P.public ? '' : pid === 'myfleet' && CURRENT_ME ? '<div class="mb-lite"><button class="btn" id="alertHistory">Alert history</button></div>' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
-  <section class="search${P.flatSearch ? ' flat' : ''}">
+  ${P.public || pid === 'flagfleet' ? '' : pid === 'myfleet' && CURRENT_ME ? '<div class="mb-lite"><button class="btn" id="alertHistory">Alert history</button></div>' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
+  <section class="search${P.flatSearch ? ' flat' : ''}${pid === 'flagfleet' ? ' five' : ''}">
     <div class="grid">${P.filters.map(col => `<div class="col">${col.map(f => filterFieldHtml(f, S.filters[f.id])).join('')}</div>`).join('')}</div>
     <div class="actions">
       <button class="btn" id="doSearch">Search</button>
@@ -765,7 +803,7 @@ function renderListPage(pid) {
   ${P.footer ? P.footer() : ''}`;
 
   if (pid === 'myfleet' && CURRENT_ME) $('#alertHistory').onclick = () => openAlertHistory();
-  else if (!P.public) bindMessageBoard(pid);
+  else if (!P.public && pid !== 'flagfleet') bindMessageBoard(pid);
   if (pid === 'myfleet') fillPartnerBand();
   const view = $('#view');
   const rerender = () => { readFilters(); renderListPage(pid); };
@@ -1151,20 +1189,21 @@ function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(lis
 function renderConfig(tab) {
   const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
   if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
-  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : [['users', 'Users'], ['companies', 'Companies']];
+  const isFlag = state.role === 'flagstate', own = isVer || isFlag;   // kendi şehir/ülkesi (şirket kaydı yok)
+  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : isFlag ? [['users', 'Users']] : [['users', 'Users'], ['companies', 'Companies']];
   tab = tab || state.cfgTab || 'users';
   if (!TABS.some(([k]) => k === tab)) tab = 'users';
   state.cfgTab = tab;
   const me = CURRENT_ME || {};
-  const companies = isVer ? [] : cfgCompanies();
-  const band = isVer ? cfgPartnerBand() : !companies.length
+  const companies = own ? [] : cfgCompanies();
+  const band = isFlag ? '' : isVer ? cfgPartnerBand() : !companies.length
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
     : cfgPartnerBand();
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
     <div class="cfg-summary">
-      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', isVer ? me.city || '' : companies[0]?.city || '')}
-      ${field('Entity', cfgEntity())}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', isVer ? me.country || '' : companies[0]?.country || '')}
+      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', own ? me.city || '' : companies[0]?.city || '')}
+      ${field('Entity', cfgEntity())}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', own ? me.country || '' : companies[0]?.country || '')}
     </div>
     <div class="tabs">${TABS.map(([k, l]) =>
       `<button data-cfg-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
@@ -1669,7 +1708,7 @@ async function cfgAddVerifier(el, c) {
 }
 
 // Doğrulayıcı Config: kendisine gelen ortaklık istekleri → Accept / Reject
-const cfgEntity = () => CURRENT_ME?.workspace === 'Dogrulayici' ? 'Verifier' : 'Company';
+const cfgEntity = () => state.role === 'flagstate' ? 'Flag' : CURRENT_ME?.workspace === 'Dogrulayici' ? 'Verifier' : 'Company';
 // Config > Verifiers (THETIS): doğrulayıcı kurum künyesi — Number, Name, Country, Companies partnerships, Ships under assessment, Accredited by EU NAB
 async function cfgVerifiersTab(body) {
   body.innerHTML = '<p role="status">Loading…</p>';
@@ -6183,8 +6222,8 @@ const ROLES = {
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
-  flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
-               nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
+  flagstate: { who: 'Republic of Türkiye', sub: 'Flag, Self register',
+               nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
   sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
                nav: ['oversight', 'mplans', 'ereports', 'config', 'support'], home: '#private/oversight' },
@@ -8753,6 +8792,7 @@ function route() {
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'mrv-mp') renderRealMonitoringPlan(decodeURIComponent(parts[3]), parts[5], parts[6]);
   else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
   else if (section === 'verifier') renderVerifier(parts[2]);
+  else if (section === 'myfleet' && state.role === 'flagstate') renderListPage('flagfleet');
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
   else if (LIST_PAGES[section]) {
     renderListPage(section);
@@ -8778,12 +8818,14 @@ const WS_LABEL = { Sirket: 'Şirket', Dogrulayici: 'Doğrulayıcı', YetkiliIdar
 let CURRENT_ME = null;
 
 function applyUser(me) {
-  const role = WS_ROLE[me.workspace] || 'company';
+  // THETIS Flag State: kayıtla gelen (ülkesi belli) bayrak devleti hesabı; ülkesiz yetkili idare hesabı ayrı
+  const role = me.workspace === 'YetkiliIdare' && me.country ? 'flagstate' : WS_ROLE[me.workspace] || 'company';
   state.role = role;
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
-  const entity = { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
-  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
+  const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
+  // THETIS F02: bayrak devleti kaydı "Flag, Self register"
+  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' && role !== 'flagstate' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }
 
@@ -8820,7 +8862,8 @@ async function loadRealShips(me) {
       FORMER_SHIPS = [];
     } else {
       const r = await api.ships();
-      list = r.ships.map((s, i) => mapRealShip(s, i, me, [], ''));
+      list = r.ships.map((s, i) => ({ ...mapRealShip(s, i, me, [], s.company || ''),
+        verifier: s.verifier || '', erStatus: s.erStatus || '', period: s.period ? String(s.period) : '' }));
     }
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));

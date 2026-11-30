@@ -2164,3 +2164,20 @@ header.top nav.main a span sub { font-size: .7em; vertical-align: -0.25em; line-
 .adm-fs { table-layout: auto; }
 table.grid.adm-fs td { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; }
 table.grid.adm-fs td:last-child { white-space: nowrap; }
+
+/* THETIS F02 Flag State My Fleet: Alert sütunu mavi bilgi simgesi */
+.fs-alert { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #1f6fb2; color: #fff;
+  font: italic bold 11px/16px Georgia, serif; text-align: center; cursor: default; }
+table.g-flagfleet td[data-label="Alert"] { text-align: center; }
+/* THETIS F02: 5 sütunlu filtre + video kare ölçülerinden sütun genişlikleri */
+@media (min-width: 1100px) { .search.five .grid { grid-template-columns: repeat(5, 1fr); } }
+.g-flagfleet col.c-imo, .g-flagfleet col.c-alert { width: 7.6%; }
+.g-flagfleet col.c-name { width: 8.5%; }
+.g-flagfleet col.c-flag, .g-flagfleet col.c-type, .g-flagfleet col.c-erStatus, .g-flagfleet col.c-vrStatus, .g-flagfleet col.c-companyName { width: 9.5%; }
+.g-flagfleet col.c-period, .g-flagfleet col.c-verifier { width: 10%; }
+.search.five .f label { white-space: nowrap; }
+.search.five .f input, .search.five .f select { min-width: 0; }
+@media (min-width: 1100px) {
+  .search.five .grid { gap: 5px 12px; }
+  .search.five .f { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}

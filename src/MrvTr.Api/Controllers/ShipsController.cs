@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
+using MrvTr.Domain.Reporting;
 using MrvTr.Infrastructure.Identity;
 using MrvTr.Infrastructure.Persistence;
 
@@ -53,6 +54,10 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             // RAPORA BİREBİR (Tablo 42): yetkili idare YALNIZ "yetki alanı + kendisine SUNULMUŞ rapor"
             // olan gemiyi görür. Rapor sunma akışı/modeli henüz yok → şu an hiçbir gemi görmez.
             // TODO(M6): idari gönderim ("İdareye sunuldu") + yetki alanı süzgeci ile doldurulacak.
+            // THETIS Flag State (kayıtla gelen, ülkesi belli bayrak devleti hesabı): bayrağını taşıyan gemiler.
+            // Filoyu bayrak devleti değil, gemiye bayrak tanımlayan şirketler kurar.
+            OrganizationType.YetkiliIdare when !string.IsNullOrWhiteSpace(org.Country) =>
+                db.Ships.Where(s => s.Flag == org.Country),
             OrganizationType.YetkiliIdare =>
                 db.Ships.Where(_ => false),
 
@@ -85,6 +90,35 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                     assignments = asg.Where(a => a.ShipId == s.Id).Select(a => new { regime = a.Regime.ToString(), a.verifierName }),
                     scopeCompanies = holders.Where(h => h.ShipId == s.Id && scopes.Contains(h.Scope))
                         .Select(h => new { scope = h.Scope.ToString(), h.company, mine = false }),
+                };
+            }).ToList();
+            return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });
+        }
+
+        if (org.Type == OrganizationType.YetkiliIdare && ships.Count > 0)
+        {
+            // THETIS Flag State My Fleet: IMO · Alert · Name · Flag · Ship Type · ER Status · VR Status · Reporting Period · Verifier · Company
+            var ids = ships.Select(s => s.Id).ToList();
+            var companies = await db.ResponsibilityPeriods
+                .Where(rp => ids.Contains(rp.ShipId) && rp.Scope == LegalScope.MrvEts && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
+                .Select(rp => new { rp.ShipId, company = rp.Company.Name }).ToListAsync();
+            var verifiers = await db.VerifierAssignments
+                .Where(a => ids.Contains(a.ShipId) && a.Regime != Regime.FuelEu && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
+                .Select(a => new { a.ShipId, verifier = a.Verifier.Name }).ToListAsync();
+            // taslak şirket içidir; bayrak devleti gönderilmiş son MRV raporunu görür
+            var reports = await db.EmissionReports
+                .Where(r => ids.Contains(r.ShipId) && r.Regime != Regime.FuelEu && r.Status != EmissionReportStatus.Taslak)
+                .Select(r => new { r.ShipId, r.Period, r.Status }).ToListAsync();
+            var rows = ships.Select(s =>
+            {
+                var er = reports.Where(r => r.ShipId == s.Id).OrderByDescending(r => r.Period).FirstOrDefault();
+                return new
+                {
+                    s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
+                    company = companies.FirstOrDefault(c => c.ShipId == s.Id)?.company,
+                    verifier = verifiers.FirstOrDefault(v => v.ShipId == s.Id)?.verifier,
+                    erStatus = er?.Status.ToString(),
+                    period = er?.Period,
                 };
             }).ToList();
             return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });
