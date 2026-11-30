@@ -1439,10 +1439,13 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
     if (miss.length) return fail('Please fill in the mandatory fields: ' + miss.join(', '));
     if ($('#cuPass', el).value !== $('#cuPass2', el).value) return fail('Passwords do not match.');
     if (edit || selected.size) return save();
-    const w = modal('Warning message', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">!</span>
+    // THETIS F03 "Warning message": turuncu üçgen ikon, ortalanmış Close
+    const w = modal('Warning message', `<div class="cfg-warn-msg"><svg class="cfg-warn-ico" viewBox="0 0 28 26" aria-hidden="true">
+        <path d="M14 2L26.5 24H1.5z" fill="#fff4d6" stroke="#e0a526" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M14 9.5v7.5M14 19.6v1.2" stroke="#d9951a" stroke-width="2" stroke-linecap="round"/></svg>
       <p>No message is selected to be sent by email to "${esc(v('cuName'))}". In case you want the user to receive messages by email,
       please consult the Email Notification tab for further configuration.</p></div>`,
-      '<button type="button" class="btn" id="cuWarnClose">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+      '<button type="button" class="btn" id="cuWarnClose">Close</button>', { stacked: true, className: 'annual-fill-dialog cfg-warn-dialog' });
     const done = () => { w.close(); save(); };
     $('#cuWarnClose', w.el).onclick = done;
     $('.modal-x', w.el).onclick = done;
