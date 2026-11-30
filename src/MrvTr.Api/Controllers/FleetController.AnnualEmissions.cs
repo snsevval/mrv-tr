@@ -56,7 +56,7 @@ public partial class FleetController
     [HttpGet("ships/{imo}/annual-emissions")]
     public async Task<IActionResult> ShipAnnualEmissions(string imo, CancellationToken token)
     {
-        var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
+        var (shipId, company, error) = await GetShipForReadAsync(imo, token);
         if (error is not null) return error;
 
         var companyId = company!.Id;
@@ -205,6 +205,36 @@ public partial class FleetController
         await records.ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Okuma: şirket kendi gemisi; doğrulayıcı (THETIS: atandığı gemide salt okunur) geminin şu anki sorumlu şirketinin verisi.
+    /// </summary>
+    private async Task<(Guid shipId, Organization? company, IActionResult? error)> GetShipForReadAsync(string imo, CancellationToken token)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null) return (Guid.Empty, null, Unauthorized());
+        var org = await db.Organizations.FindAsync([user.OrganizationId], token);
+        if (org?.Type == OrganizationType.YetkiliIdare)
+        {
+            // yetkili idare: yalnız kendisine sunulmuş (İdareye sunuldu / karar verildi) raporun gemisi ve şirketi (rapor Tablo 42)
+            var sub = await db.EmissionReports.Where(r => r.Ship.Imo == imo
+                    && (r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdareyeSunuldu || r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdariKararVerildi))
+                .OrderByDescending(r => r.Period).Select(r => new { r.ShipId, r.Company }).FirstOrDefaultAsync(token);
+            return sub is null ? (Guid.Empty, null, NotFound(new { message = "Ship not found." })) : (sub.ShipId, sub.Company, null);
+        }
+        if (org?.Type != OrganizationType.Dogrulayici) return await GetAnnualShipAsync(imo, token);
+        var assigned = await db.VerifierAssignments
+            .Where(a => a.Ship.Imo == imo && (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
+                && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
+            .Select(a => new { a.ShipId, a.Regime }).ToListAsync(token);
+        if (assigned.Count == 0) return (Guid.Empty, null, NotFound(new { message = "Ship not found." }));
+        var shipId = assigned[0].ShipId;
+        var scopes = assigned.Select(a => LegalScopes.Of(a.Regime)).ToList();
+        var holder = await db.ResponsibilityPeriods
+            .Where(rp => rp.ShipId == shipId && scopes.Contains(rp.Scope) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
+            .OrderBy(rp => rp.Scope).Select(rp => rp.Company).FirstOrDefaultAsync(token);
+        return holder is null ? (Guid.Empty, null, NotFound(new { message = "Ship not found." })) : (shipId, holder, null);
     }
 
     private async Task<(Guid shipId, Organization? company, IActionResult? error)> GetAnnualShipAsync(string imo, CancellationToken token)

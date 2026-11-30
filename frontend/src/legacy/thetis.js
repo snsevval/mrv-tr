@@ -394,6 +394,13 @@ const pagerHtml = (page, pages, off = false) => `
   <button data-pg="last" ${off || page >= pages ? 'disabled' : ''}>»</button>
   <button data-pg="refresh">⟳</button>`;
 
+// Listelerin ⟳ (refresh) butonu: kendi işleyicisi olmayan sayfa listelerinde sayfayı sunucudan yeniden yükler
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pg="refresh"]');
+  if (!b || b.onclick || b.closest('.overlay, .port-emissions, .annual-emissions') || !b.closest('#view')) return;
+  if (CURRENT_ME) loadRealShips(CURRENT_ME).then(route); else route();
+});
+
 // Show the full text of a value cut off with an ellipsis.
 const tip = document.createElement('div');
 tip.className = 'tip';
@@ -642,17 +649,17 @@ const LIST_PAGES = {
     },
   },
   mycompanies: {
-    data: () => CURRENT_ME?.workspace === 'Dogrulayici' ? verifierCompanyRows() : ROWS,
+    data: () => mcRows(),
     flatSearch: true,
     sort: { col: 'period', dir: -1 },
     selected: 0,
     filters: [
       [fText('imo', 'IMO Number', imoMatch), fSelect('alert', 'Alert', () => [], eq('alert'))],
-      [fSelect('company', 'Company', () => uniq(ROWS.map(r => r.company)), eq('company')), fSelect('country', 'Country', () => uniq(ROWS.map(r => r.country)), eq('country'))],
-      [fSelect('cer', 'CER Status', () => uniq(ROWS.map(r => r.cer)), eq('cer')), fSelect('cvr', 'CVR Status', () => uniq(ROWS.map(r => r.cvr)), eq('cvr'))],
-      [fSelect('verifier', 'Verifier', () => uniq(ROWS.map(r => r.verifier)), eq('verifier')),
-       fSelect('period', 'Reporting Period', () => uniq(ROWS.map(r => r.period)).reverse(), eq('period'))],
-      [fSelect('ms', 'Attributed to MS', () => uniq(ROWS.map(r => r.ms)), eq('ms'))],
+      [fSelect('company', 'Company', () => uniq(mcRows().map(r => r.company)), eq('company')), fSelect('country', 'Country', () => uniq(mcRows().map(r => r.country)), eq('country'))],
+      [fSelect('cer', 'CER Status', () => uniq(mcRows().map(r => r.cer)), eq('cer')), fSelect('cvr', 'CVR Status', () => uniq(mcRows().map(r => r.cvr)), eq('cvr'))],
+      [fSelect('verifier', 'Verifier', () => uniq(mcRows().map(r => r.verifier)), eq('verifier')),
+       fSelect('period', 'Reporting Period', () => uniq(mcRows().map(r => r.period)).reverse(), eq('period'))],
+      [fSelect('ms', 'Attributed to MS', () => uniq(mcRows().map(r => r.ms)), eq('ms'))],
     ],
     cols: [
       { key: 'imo', label: 'IMO Number' },
@@ -668,7 +675,7 @@ const LIST_PAGES = {
       { key: 'verifier', label: 'Verifier' },
       { key: 'ms', label: 'Attributed to MS', html: r => flag(r.ms) },
     ],
-    actions: (btn, r) => r._verifierRow ? openVerifierCompanyActions(btn, r) : openCompanyActions(btn, r),
+    actions: (btn, r) => r._verifierRow ? openVerifierCompanyActions(btn, r) : r._companyRow ? openRealCompanyActions(btn, r) : openCompanyActions(btn, r),
   },
   // THETIS F02 "Flag State user first login": bayrağı taşıyan gemiler (filoyu şirketler kurar)
   flagfleet: {
@@ -834,12 +841,14 @@ function renderListPage(pid) {
     S.sort = { col, dir: S.sort.col === col ? -S.sort.dir : 1 };
     rerender();
   });
-  view.querySelectorAll('tbody tr[data-key]').forEach(tr => tr.onclick = () => { S.selected = +tr.dataset.key; rerender(); });
+  view.querySelectorAll('tbody tr[data-key]').forEach(tr => tr.onclick = () => { S.selected = isNaN(+tr.dataset.key) ? tr.dataset.key : +tr.dataset.key; rerender(); });
   view.querySelectorAll('.actbtn').forEach(b => b.onclick = e => {
     e.stopPropagation();
-    S.selected = +b.dataset.act;
-    view.querySelectorAll('tbody tr').forEach(tr => tr.classList.toggle('sel', +tr.dataset.key === S.selected));
-    P.actions(b, P.data()[S.selected]);
+    // satır anahtarı sayı (prototip) ya da metin ("vc0", "cc0-1") olabilir
+    const k = isNaN(+b.dataset.act) ? b.dataset.act : +b.dataset.act;
+    S.selected = k;
+    view.querySelectorAll('tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.key === String(k)));
+    P.actions(b, P.data().find(r => String(r.key) === String(k)) ?? P.data()[k]);
   });
   view.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => {
     const p = { first: 1, prev: S.page - 1, next: S.page + 1, last: pages, refresh: S.page }[b.dataset.pg];
@@ -905,6 +914,47 @@ function verifierCompanyRows() {
   return [...by.values()].map((r, i) => ({ key: 'vc' + i, _verifierRow: true, imo: '', alert: '', company: r.company, country: '',
     ships: r.ships.size, shipsErs: r.ers.size, cer: '', cvr: '', period: r.periods.length ? Math.max(...r.periods) : '', co2: '',
     verifier: CURRENT_ME?.organizationName || '', ms: '' }));
+}
+// My Companies kaynağı: doğrulayıcı → atandığı şirketler; şirket → kendi şirketleri (gerçek gemiler + raporlar); giriş yoksa prototip
+const mcRows = () => !CURRENT_ME ? ROWS : CURRENT_ME.workspace === 'Dogrulayici' ? verifierCompanyRows() : companyCompanyRows();
+// Şirket › My Companies: Config'teki şirketler (yoksa kurum) × raporlama dönemi; gemi / rapor sayıları ve CO2eq gerçek MRV raporlarından
+function companyCompanyRows() {
+  const configured = cfgCompanies();
+  const list = configured.length ? configured.map(c => ({ name: c.name, number: c.number || '', country: c.country || '' }))
+    : [{ name: CURRENT_ME?.organizationName || '', number: '', country: CURRENT_ME?.country || '' }];
+  const rows = [];
+  list.forEach((c, ci) => {
+    const ships = SHIPS.filter(sh => sh.inFleet !== false && (sh._scopeCompanies || []).some(x => x.mine && x.scope === 'MrvEts' && (x.company === c.name || !configured.length)));
+    const byPeriod = new Map();
+    for (const sh of ships) for (const e of sh._ers || []) {
+      const g = byPeriod.get(+e.period) || { ers: 0, co2: 0, vers: new Set(), ships: new Set() };
+      g.ers++; g.co2 += +e.total || 0; g.ships.add(sh._imo);
+      fleetMrvVerifier(sh) && g.vers.add(fleetMrvVerifier(sh));
+      byPeriod.set(+e.period, g);
+    }
+    const ms = EU_MEMBER_STATES.includes(c.country) ? c.country : '';
+    const base = { _companyRow: true, imo: c.number, alert: '', company: c.name, country: c.country, cer: '', cvr: '', ms, _company: c };
+    [...byPeriod.entries()].sort((a, b) => b[0] - a[0]).forEach(([p, g], i) => rows.push({ ...base, key: `cc${ci}-${i}`, ships: g.ships.size,
+      shipsErs: g.ers, period: p, co2: Math.round(g.co2), verifier: [...g.vers].join(', ') }));
+    rows.push({ ...base, key: `cc${ci}`, ships: ships.length, shipsErs: null, period: null, co2: null,
+      verifier: uniq(ships.map(fleetMrvVerifier).filter(Boolean)).join(', ') });
+  });
+  return rows;
+}
+function openRealCompanyActions(btn, r) {
+  popup(btn, `<div class="item">Company <span>›</span><div class="menu sub"><div class="item" data-go="edit">Edit</div>
+      <div class="item" data-go="ships">Ships</div><div class="item" data-go="shipsers">Ships ERs</div></div></div>
+    <div class="item disabled" aria-disabled="true">Company Emission Report</div>
+    <div class="item" data-go="download">Download</div>`, go => {
+    if (go === 'edit') { state.cfgTab = 'companies'; location.hash = '#private/config'; }
+    else if (go === 'download') exportCsv(LIST_PAGES.mycompanies.cols, [r], `${r.imo || 'company'}-${r.period ?? 'all'}.csv`);
+    else {
+      // My Fleet bu şirket (ve ER satırında dönem) ile süzülür
+      const S = state.lists.myfleet;
+      S.filters = { ...S.filters, company: r.company }; S.applied = { ...S.applied, company: r.company };
+      location.hash = '#private/myfleet';
+    }
+  });
 }
 function openVerifierCompanyActions(btn, r) {
   popup(btn, '<div class="item" data-go="ships">Ships</div>', () => {
@@ -1056,6 +1106,11 @@ function openShipActions(btn, s) {
     if (go === 'feu-rp-create' && s._imo) { openFeuReportParticulars(s._imo); return; }
     if (go === 'feu-rp-edit' && s._feu) { showShipEmissionReport(s._feu.id); return; }
     if (go === 'feu-rp-delete' && s._feu) { openErDelete(s._feu, async () => { toast('FuelEU report deleted'); await reloadFleet(); }); return; }
+    if (go === 'dl-mp' && s._imo) {
+      const plan = (s._mpPlans || {}).Mrv || (s._mpPlans || {}).FuelEu;
+      if (plan) location.hash = mpPath(s._imo, plan, 'mp-revision'); else toast('No monitoring plan has been created for this ship.');
+      return;
+    }
     // --- prototip (ilgili milestone'da gerçeğe dönecek) ---
     const label = `${it.closest('.sub').parentElement.firstChild.textContent.trim()} › ${it.textContent}`;
     if (go === 'mp-edit') location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`;
@@ -1089,7 +1144,7 @@ function renderShipEdit(imo, tab) {
       <button class="btn split" id="mpMenu">Monitoring Plan<i></i></button>
       <button class="btn split" id="erMenu">Emission Report<i></i></button>
       <span class="right">
-        <button class="btn split" id="dlBtn" disabled>Download<i></i></button>
+        <button class="btn split" id="dlBtn">Download<i></i></button>
         <button class="btn" id="printBtn">Print to PDF</button>
         <button class="btn" id="histBtn">Data history</button>
       </span>
@@ -1104,8 +1159,30 @@ function renderShipEdit(imo, tab) {
   bindMessageBoard('myfleet');
   $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
   $('#printBtn').onclick = () => window.print();
-  $('#dlBtn').onclick = () => toast('Download — ' + s.name);
-  $('#histBtn').onclick = () => toast('Data history — ' + s.name);
+  // Download: Monitoring plan (MP revision sekmesi) · Emission report (Report revision) · Verification report / DoC · Ship data (CSV)
+  $('#dlBtn').onclick = e => {
+    e.stopPropagation();
+    const plans = s._mpPlans || {}, er = (s._ers || [])[0];
+    const items = [...(plans.Mrv ? [['mrv-mp', 'MRV Monitoring Plan']] : []), ...(plans.FuelEu ? [['feu-mp', 'FEU Monitoring Plan']] : []),
+      ...(er ? [['er', `Emission Report ${er.period}`]] : []), ...(er?.vrVersion ? [['vr', `Verification Report v${er.vrVersion}`]] : []),
+      ...(er?.docStatus ? [['doc', 'DoC']] : []), ['csv', 'Ship data (CSV)']];
+    popup(e.currentTarget, items.map(([g, l]) => `<div class="item" data-go="${g}">${esc(l)}</div>`).join(''), go => {
+      if (go === 'mrv-mp') location.hash = mpPath(s._imo, plans.Mrv, 'mp-revision');
+      else if (go === 'feu-mp') location.hash = mpPath(s._imo, plans.FuelEu, 'mp-revision');
+      else if (go === 'er') location.hash = erDetailPath(er.id, 'report-revision');
+      else if (go === 'vr' || go === 'doc') fleetDownloadVr({ ...s, _er: er }, go === 'doc');
+      else exportCsv(LIST_PAGES.myfleet.cols, [s], `${s._imo || s.imo}.csv`);
+    });
+  };
+  $('#histBtn').onclick = async () => {
+    let ev = [];
+    try { ev = (await api.shipHistory(s._imo || s.imo)).events || []; } catch (err) { toast((err && err.message) || 'The data history could not be loaded.'); return; }
+    const w = modal(`Data history — ${s.name}`, `<table class="grid cfg-grid"><thead><tr><th>Date ↓</th><th>Event</th><th>Company / Verifier</th><th>Details</th></tr></thead>
+      <tbody>${ev.length ? ev.map(x => `<tr><td>${esc(fmtDMY(x.date))}</td><td>${esc(x.event)}</td><td>${esc(x.entity)}</td><td>${esc(x.detail)}</td></tr>`).join('')
+        : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>`,
+      '<button type="button" class="btn" id="dhClose">Close</button>', { className: 'cfg-dialog' });
+    $('#dhClose', w.el).onclick = w.close;
+  };
   $('#mpMenu').onclick = e => { e.stopPropagation(); popup(e.currentTarget, `<div class="item" data-go="Mrv">MRV Monitoring Plan</div>${s._imo ? '<div class="item" data-go="FuelEu">FEU Monitoring Plan</div>' : ''}`, go => {
     if (s._imo) { if (s.alert) toast(s.alert); else openRealPlan(s, go); return; }
     location.hash = `#private/myfleet/ship/${s.id}/monitoring-plan/${s.mpId}/mp-particulars`; }); };
@@ -1145,15 +1222,72 @@ function renderShipParticulars(box, s) {
   }, { shipPage: true });
 }
 
+// Ship › Voyage figures: geminin seferlerinden raporlama dönemi bazında özet (MRV kayıtları)
+async function renderShipFigures(imo, box) {
+  box.innerHTML = '<span class="l">loading…</span>';
+  let voyages = [];
+  try { voyages = (await api.shipVoyages(imo)).voyages || []; } catch (e) { /* boş */ }
+  if (!box.isConnected) return;
+  const by = new Map();
+  for (const v of voyages) {
+    const rec = (v.records || []).find(r => r.regime === 'Mrv');
+    const period = rec?.period || +(v.departureDate || '').slice(0, 4);
+    if (!period) continue;
+    const g = by.get(period) || { n: 0, dist: 0, hours: 0, fuel: 0, co2: 0, port: 0 };
+    const port = (v.fuels || []).length > 0 && v.fuels.every(f => f.category === 'Within port');
+    if (port) g.port++; else g.n++;
+    g.dist += +v.distanceNm || 0; g.hours += +v.seaHours || 0;
+    g.fuel += (v.fuels || []).reduce((t, f) => t + (+f.mass || 0), 0);
+    g.co2 += +(rec?.total || 0);
+    by.set(period, g);
+  }
+  const rows = [...by.entries()].sort((a, b) => b[0] - a[0]);
+  const n2 = x => num(Math.round(x * 100) / 100);
+  box.innerHTML = rows.length ? `<table class="grid cfg-grid ship-figures"><thead><tr><th>Reporting period ↓</th><th>Voyages</th><th>Port calls</th>
+      <th>Distance travelled<br><small>[n miles]</small></th><th>Time at sea<br><small>[hours]</small></th>
+      <th>Fuel consumption<br><small>[m tonnes]</small></th><th>CO<sub>2eq</sub> emissions<br><small>[m tonnes]</small></th></tr></thead>
+    <tbody>${rows.map(([p, g]) => `<tr><td>${p}</td><td>${g.n}</td><td>${g.port}</td><td>${n2(g.dist)}</td><td>${n2(g.hours)}</td><td>${n2(g.fuel)}</td><td>${n2(g.co2)}</td></tr>`).join('')}</tbody></table>
+    <div class="pager">${pagerHtml(1, 1)}<span class="cfg-count">Displaying 1 - ${rows.length} of ${rows.length}</span></div>`
+    : '<div class="port-emissions-empty" role="status">No Voyage emissions have been added</div>';
+}
+// Ship › Publication of information: AB MRV Tüzüğü (EU) 2015/757 Madde 21 — doğrulanmış raporlardan kamuya açıklanacak bilgiler
+async function renderShipPublication(imo, box, s) {
+  box.innerHTML = '<span class="l">loading…</span>';
+  const verified = (s._ers || []).filter(r => ['Dogrulandi', 'IdareyeSunuldu', 'IdariKararVerildi'].includes(r.status));
+  const details = await Promise.all(verified.map(r => api.emissionReport(r.id).catch(() => null)));
+  if (!box.isConnected) return;
+  const p = shipParticulars(s), sh = p.ship;
+  const n2 = x => x == null || x === '' ? '' : num(Math.round(+x * 100) / 100);
+  const rows = verified.map((r, i) => ({ r, d: details[i] || {} })).sort((a, b) => b.r.period - a.r.period);
+  box.innerHTML = `<p class="pub-intro">Information made public by the European Commission by 30 June of each year (Regulation (EU) 2015/757, Article 21),
+      based on the verified emission reports of the ship.</p>
+    <div class="mp-ship-grid pub-ship">
+      <span class="k">IMO</span><span class="v">${esc(s.imo)}</span><span class="k">Name</span><span class="v">${esc(s.name)}</span>
+      <span class="k">Ship type</span><span class="v">${esc(s.type || '')}</span>
+      <span class="k">Port of registry</span><span class="v">${esc(sh.registry || '')}</span><span class="k">Home port</span><span class="v">${esc(sh.home || '')}</span>
+      <span class="k">Technical efficiency</span><span class="v">${esc(mpEffText(sh))}</span>
+    </div>
+    ${rows.length ? `<table class="grid cfg-grid pub-grid"><thead><tr><th>Reporting period ↓</th><th>Total CO<sub>2</sub> emissions<br><small>[m tonnes]</small></th>
+      <th>Total fuel consumption<br><small>[m tonnes]</small></th><th>Time at sea<br><small>[hours]</small></th>
+      <th>CO<sub>2</sub> per distance<br><small>[kg / n mile]</small></th><th>DoC issue date</th><th>DoC expiry date</th><th>Verifier</th><th>Publication date</th></tr></thead>
+      <tbody>${rows.map(({ r, d }) => `<tr><td>${esc(r.period)}</td><td>${n2(r.total)}</td><td>${n2(d.fuelConsumption)}</td><td>${n2(d.seaHours)}</td>
+        <td>${d.distanceNm ? n2(r.total * 1000 / d.distanceNm) : ''}</td><td>${esc(fmtDMY(r.docIssueDate || ''))}</td><td>${esc(fmtDMY(r.docExpiryDate || ''))}</td>
+        <td>${esc(d.verifier || '')}</td><td>30-06-${+r.period + 1}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="port-emissions-empty" role="status">No verified emission report available for publication</div>'}`;
+}
+
 async function renderShipTab(imo, tab) {
   const box = document.getElementById('shipTab'); if (!box) return;
+  // doğrulayıcı / salt okuyucu: gemi verileri salt okunur (ekleme / yükleme / silme yok)
+  box.classList.toggle('ship-ro', CURRENT_ME?.workspace !== 'Sirket' || CURRENT_ME?.orgRole === 'SaltOkuyucu');
   const s = SHIPS.find(x => x._imo === imo || x.imo === imo) || {};
   // Bilgi sekmeleri
   if (tab === 'ship') { renderShipParticulars(box, s); return; }
   if (tab === 'company') return renderShipCompany(imo, box, s);
   if (tab === 'verifier') return renderShipVerifier(imo, box, s);
   if (tab === 'docs') return renderShipDocs(imo, box);
-  if (tab === 'figures' || tab === 'publication') { box.innerHTML = '<div class="placeholder">This section is not implemented yet.</div>'; return; }
+  if (tab === 'figures') return renderShipFigures(imo, box);
+  if (tab === 'publication') return renderShipPublication(imo, box, s);
   if (tab === 'port') return renderPortEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
   if (tab === 'annual') return renderAnnualEmissions(imo, box, s.companyName || CURRENT_ME?.organizationName || '');
 
@@ -2275,12 +2409,21 @@ async function renderShipVerifier(imo, box, s) {
   const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu' && s._imo;
   const asg = s._assignments || [];
   let verifiers = [];
-  try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* liste boş kalsın */ }
-  await loadPartnerships();
+  if (CURRENT_ME?.workspace === 'Sirket') {
+    try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* liste boş kalsın */ }
+    await loadPartnerships();
+  } else if (CURRENT_ME?.workspace === 'Dogrulayici') {
+    // doğrulayıcı: kendi kurum künyesi (Config › Verifiers)
+    try {
+      verifiers = ((await api.configVerifiers()).verifiers || []).map(v => ({ id: v.id, name: v.name, number: v.number, address: v.address, city: v.city,
+        country: v.country, principalPlace: v.principalPlaceOfBusiness, nab: v.accreditationBody, accreditationNumber: v.accreditationNumber, registeredBy: v.registeredBy }));
+    } catch (e) { /* yok */ }
+  }
   if (!box.isConnected) return;
   const current = regime => {
     const a = asg.find(x => x.regime === regime);
-    return a ? { assignment: a, v: verifiers.find(x => x.id === a.verifierId) || { name: a.verifierName } } : { assignment: null, v: null };
+    return a ? { assignment: a, v: verifiers.find(x => x.id === a.verifierId) || verifiers.find(x => x.name === a.verifierName) || { name: a.verifierName } }
+      : { assignment: null, v: null };
   };
   // MP doğrulayıcıdayken (Submitted to Verifier) o kapsamın doğrulayıcısı değiştirilemez
   const editable = regime => canWrite && fleetHasScope(s, regime === 'FuelEu' ? 'FuelEu' : 'MrvEts') && (s._mpPlans || {})[regime]?.status !== 'Dogrulayicida';
@@ -4520,7 +4663,7 @@ function mpTabHtml(tab, mp) {
       return subNav + body;
     }
     case 'ccs-ccu':
-      return '<p class="mp-note">On-board CO₂ capture (CCS), utilisation (CCU) units and the fate of the captured CO₂ are declared here, in accordance with the EU MRV Regulation. This ship has no on-board carbon capture or utilisation equipment installed.</p>' +
+      return '<p class="mp-note">On-board CO₂ capture (CCS), utilisation (CCU) units and the fate of the captured CO₂ are declared here, in accordance with the EU MRV Regulation.</p>' +
         mpGrid(CCS_COLS, mp.ccs, 'ccs') +
         '<div class="formbtns"><button class="btn" id="mpAddCcs">Add CCS/CCU unit</button></div>';
     default: return '<div class="placeholder">This tab is not implemented yet.</div>';
@@ -4932,6 +5075,31 @@ function openMpCloneDialog({ planId, regime, imo, versionId = null, after }) {
   };
 }
 // THETIS prosedür "Edit" penceresi: alt alta etiket + kutu; Save / Reset / Clear … Cancel
+// CCS / CCU birimi ve ikame enerji kaynağı alanları (Number otomatik)
+const CCS_FIELDS = [['ident', 'Identification', true], ['type', 'Type (CCS / CCU)', true, ['CCS', 'CCU']], ['method', 'Monitoring method', true],
+  ['equip', 'Measuring equipment description'], ['unc', 'Level of uncertainty +/- [%]', false, null, 'number']];
+const SUB_FIELDS = [['type', 'Type of energy source', true, ['Wind-assisted propulsion', 'Shore-side electricity', 'Solar energy', 'Other']],
+  ['ident', 'Identification', true], ['method', 'Monitoring method', true], ['equip', 'Measuring equipment description']];
+const SUB_COLS = [{ key: 'no', label: 'Number', sorted: true, w: 8 }, { key: 'type', label: 'Type of energy source', w: 22 },
+  { key: 'ident', label: 'Identification', w: 20 }, { key: 'method', label: 'Monitoring method', w: 20 }, { key: 'equip', label: 'Measuring<br>equipment description', w: 22 }];
+function openMpRowDialog(title, fields, row, save) {
+  const ro = !save;
+  const w = modal(title, `<form class="mp-proc-form" id="mpRowForm" novalidate>${fields.map(([k, l, req, opts, type]) => `<label for="mpRow-${k}">${esc(l)}${req ? ' *' : ''}</label>${opts
+      ? `<select id="mpRow-${k}"${ro ? ' disabled' : ''}><option value=""></option>${opts.map(o => `<option${o === row[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : `<input id="mpRow-${k}" maxlength="500"${type ? ` type="${type}" min="0" step="0.1"` : ''} value="${esc(row[k] ?? '')}"${ro ? ' disabled' : ''}>`}`).join('')}
+    <p class="er-create-error" id="mpRowErr" role="alert" hidden></p></form>`,
+    `${ro ? '' : '<button type="button" class="btn" id="mpRowSave">Save</button>'}<button type="button" class="btn" id="mpRowClose">Close</button>`, { className: 'mp-proc-dialog' });
+  $('#mpRowClose', w.el).onclick = w.close;
+  if (ro) return;
+  $('#mpRowSave', w.el).onclick = async () => {
+    const err = $('#mpRowErr', w.el), b = $('#mpRowSave', w.el);
+    const v = Object.fromEntries(fields.map(([k]) => [k, $(`#mpRow-${k}`, w.el).value.trim()]));
+    const miss = fields.filter(([k, , req]) => req && !v[k]).map(([, l]) => l);
+    if (miss.length) { err.textContent = `Please fill in the mandatory fields: ${miss.join(', ')}.`; err.hidden = false; return; }
+    b.disabled = true; err.hidden = true;
+    try { await save(v); w.close(); } catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
+  };
+}
 function openMpProcDialog(labels, values, save) {
   const body = `<form class="mp-proc-form" id="mpProcForm">${labels.map((l, j) =>
     `<label for="mpProc${j}">${esc(l)}</label><input id="mpProc${j}" data-j="${j}" maxlength="2000" value="${esc(values[j] || '')}">`).join('')}
@@ -5617,18 +5785,22 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       case 'fuel-consumers':
         return planTableHtml(fuelConsumersTable(), plan.sources || [], plan.canEditEquipment) + mpProcs(tab, mp);
       case 'substitute':
-        return `<table class="grid cfg-grid"><thead><tr><th>Number</th><th>Type of energy source</th><th>Identification</th><th>Monitoring method</th><th>Measuring equipment description</th></tr></thead>
-          <tbody><tr><td colspan="5">No records found!</td></tr></tbody></table>
-          <div class="formbtns"><button class="btn" id="mpAddSubstitute">Add substitute source of energy</button></div>` + mpProcs(tab, mp);
+        return mpGrid(SUB_COLS, (mp.substitute || []).map((r, i) => ({ ...r, no: String(i + 1) })), 'sub-real')
+          + `<div class="formbtns"><button class="btn" id="mpAddSubstitute"${plan.canEditEquipment ? '' : ' disabled'}>Add substitute source of energy</button></div>` + mpProcs(tab, mp);
+      case 'ccs-ccu':
+        return '<p class="mp-note">On-board CO₂ capture (CCS), utilisation (CCU) units and the fate of the captured CO₂ are declared here, in accordance with the EU MRV Regulation.</p>'
+          + mpGrid(CCS_COLS, (mp.ccs || []).map((r, i) => ({ ...r, no: String(i + 1) })), 'ccs-real')
+          + `<div class="formbtns"><button class="btn" id="mpAddCcs"${plan.canEditEquipment ? '' : ' disabled'}>Add CCS/CCU unit</button></div>`;
       case 'navigation': case 'cargo':
         return mpSubTabsHtml(tab, mp);
       case 'control-activities': case 'further-info':
         return mpProcs(tab, mp);
       case 'docs':
         return `<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
-          <tbody>${(mp.docs || []).length ? mp.docs.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('')
+          <tbody>${(mp.docs || []).length ? mp.docs.map((d, i) => `<tr><td>${d.data ? `<a href="#" data-mp-doc="${i}">${esc(d.name)}</a>` : esc(d.name)}</td>
+            <td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('')
             : '<tr><td colspan="3">No records found!</td></tr>'}</tbody></table>
-          <div class="formbtns"><button class="btn" id="mpUpDoc">Upload document</button><input type="file" id="mpDocFile" hidden></div>`;
+          ${isCompany ? '<div class="formbtns"><button class="btn" id="mpUpDoc">Upload document</button><input type="file" id="mpDocFile" hidden></div>' : ''}`;
       case 'assessment':
         return `<div class="summary mp mp-part">
             ${field('Assessment status', plan.status === 'Degerlendirildi' ? 'Assessed' : plan.status === 'Eskidi' ? 'Outdated' : 'Not assessed')}
@@ -5890,7 +6062,25 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       });
     });
   }
-  $('#mpAddSubstitute')?.addEventListener('click', () => toast('This ship has no substitute sources of energy to declare.'));
+  // CCS / CCU birimleri ve ikame enerji kaynakları: ekle / düzenle / sil (plan bölümü sunucuda)
+  const listEditor = (key, fields, title) => ({
+    add: () => openMpRowDialog(`Add ${title}`, fields, {}, async v => { mp[key] = [...(mp[key] || []), v]; await saveSections([key]); }),
+    row: (btn, i) => {
+      const can = plan.canEditEquipment && isCompany, row = (mp[key] || [])[i];
+      popup(btn, can ? '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>' : '<div class="item" data-go="view">View</div>', async go => {
+        if (go === 'view') return openMpRowDialog(title, fields, row, null);
+        if (go === 'edit') return openMpRowDialog(`Edit ${title}`, fields, row, async v => { mp[key] = mp[key].map((r, j) => j === i ? v : r); await saveSections([key]); });
+        if (!window.confirm(`Delete this ${title}?`)) return;
+        mp[key] = mp[key].filter((_, j) => j !== i); trySave([key]);
+      });
+    },
+  });
+  const ccsEd = listEditor('ccs', CCS_FIELDS, 'CCS/CCU unit'), subEd = listEditor('substitute', SUB_FIELDS, 'substitute source of energy');
+  $('#mpAddCcs')?.addEventListener('click', ccsEd.add);
+  $('#mpAddSubstitute')?.addEventListener('click', subEd.add);
+  view.querySelectorAll('[data-grid="ccs-real"], [data-grid="sub-real"]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); (b.dataset.grid === 'ccs-real' ? ccsEd : subEd).row(b, +b.dataset.i);
+  });
   if (!plan.canEditEquipment) view.querySelectorAll('#tabBody [data-proc-edit], #tabBody [data-gproc-edit], #mpEdit, #mpPartEdit, #mpAddSubstitute')
     .forEach(b => { b.disabled = true; });
   if (CURRENT_ME?.workspace !== 'Sirket') {
@@ -5904,12 +6094,25 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     });
   }
   if (tab === 'docs') {
-    $('#mpUpDoc').onclick = () => $('#mpDocFile').click();
-    $('#mpDocFile').onchange = e => {
-      const f = e.target.files[0]; if (!f) return;
-      mp.docs = [...(mp.docs || []), { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
-      rerender();
-    };
+    // belge sunucuda (plan bölümü "docs") saklanır; listeden indirilir
+    view.querySelectorAll('[data-mp-doc]').forEach(a => a.onclick = e => {
+      e.preventDefault();
+      const d = mp.docs[+a.dataset.mpDoc];
+      const l = document.createElement('a'); l.href = d.data; l.download = d.name; l.click();
+    });
+    if ($('#mpUpDoc')) {
+      $('#mpUpDoc').onclick = () => $('#mpDocFile').click();
+      $('#mpDocFile').onchange = e => {
+        const f = e.target.files[0]; if (!f) return;
+        if (f.size > 35000) { toast('The document is too large (maximum 35 KB).'); return; }
+        const rd = new FileReader();
+        rd.onload = () => {
+          mp.docs = [...(mp.docs || []), { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '', data: rd.result }];
+          trySave(['docs']);
+        };
+        rd.readAsDataURL(f);
+      };
+    }
   }
   // Diğer bölümler (Ship, Company, prosedürler…): Edit / Save / Cancel — prototip ile aynı davranış
   $('#mpEdit')?.addEventListener('click', () => { state.mpEdit = tab; rerender(); });
@@ -5991,8 +6194,8 @@ function publicLanding() {
       <div class="login-box">
         <h3>I am a registered user</h3>
         <button class="btn" id="loginBtn">Login</button>
-        <a class="plink" data-info="The real system sends you to EU Login to reset your password.">I have forgotten my password</a>
-        <a class="plink" data-info="The real system sends you to EU Login to recover your username.">I have forgotten my username</a>
+        <a class="plink" href="#public/forgot-password">I have forgotten my password</a>
+        <a class="plink" href="#public/forgot-username">I have forgotten my username</a>
       </div>
       <div class="login-box">
         <h3>Not a registered user</h3>
@@ -6123,10 +6326,56 @@ function faqPage() {
     </section>`;
 }
 
-function renderPublic(page, sub) {
+// THETIS "I have forgotten my password / username": e-postaya sıfırlama bağlantısı / kullanıcı adı
+function renderForgot(password) {
+  const title = password ? 'Forgotten password' : 'Forgotten username';
+  $('#view').innerHTML = `<section class="public-page login-page"><h2 class="pub-title">${title}</h2>
+      <form class="login-form" id="fgForm" novalidate><div class="login-grid">
+        <label for="fgIn">${password ? 'Username or email' : 'Email'}</label><input id="fgIn" maxlength="256" autocomplete="${password ? 'username' : 'email'}">
+        <span></span><div><button type="submit" class="btn" id="fgGo">Submit</button>
+          <p class="er-create-error" id="fgErr" role="alert" hidden></p><p class="fg-msg" id="fgMsg" role="status" hidden></p></div>
+      </div></form><a href="#public/login" class="reg-home">Back to login</a></section>`;
+  $('#fgForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#fgErr'), msg = $('#fgMsg'), b = $('#fgGo'), v = $('#fgIn').value.trim();
+    err.hidden = true; msg.hidden = true;
+    if (!v) { err.textContent = password ? 'Please enter your username or email.' : 'Please enter your email.'; err.hidden = false; return; }
+    b.disabled = true;
+    try {
+      const r = password ? await api.forgotPassword(v) : await api.forgotUsername(v);
+      // e-posta sunucusu yapılandırılmadıysa (geliştirme) bağlantı / kullanıcı adı burada gösterilir
+      msg.innerHTML = esc(r.message) + (r.resetLink ? `<br><a href="${esc(r.resetLink)}">Define a new password</a>` : '')
+        + (r.username ? `<br>Username: <b>${esc(r.username)}</b>` : '');
+      msg.hidden = false;
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The request could not be sent.'; err.hidden = false; }
+    b.disabled = false;
+  };
+  $('#fgIn').focus();
+}
+function renderResetPassword(userId, token) {
+  $('#view').innerHTML = `<section class="public-page reg-page"><h2 class="pub-title">Define a new password</h2>
+      <form class="reg-form" id="rpForm" novalidate><div class="reg-grid act-grid">
+        <label class="k" for="rpPw">Password</label><input id="rpPw" type="password" autocomplete="new-password">
+        <label class="k" for="rpPw2">Retype Password</label><input id="rpPw2" type="password" autocomplete="new-password">
+        <span></span><div><button type="submit" class="btn" id="rpGo">Submit</button><p class="er-create-error" id="rpErr" role="alert" hidden></p></div>
+      </div></form></section>`;
+  $('#rpForm').onsubmit = async e => {
+    e.preventDefault();
+    const err = $('#rpErr'), b = $('#rpGo');
+    err.hidden = true; b.disabled = true;
+    try {
+      const r = await api.resetPassword(userId, token, $('#rpPw').value, $('#rpPw2').value);
+      $('#view').innerHTML = `<section class="public-page reg-page"><div class="reg-done">${esc(r.message)}</div>
+        <a href="#public/login" class="reg-home">Continue to login</a></section>`;
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The password could not be recorded.'; err.hidden = false; b.disabled = false; }
+  };
+  $('#rpPw').focus();
+}
+
+function renderPublic(page, sub, sub2) {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.toggle('active', a.dataset.pub === page));
   // aktivasyon sayfası: üst çubukta yalnız logo (THETIS "Activate user account")
-  document.body.classList.toggle('pub-bare', page === 'activate' || page === 'change-password');
+  document.body.classList.toggle('pub-bare', page === 'activate' || page === 'change-password' || page === 'reset-password');
   if (page === 'eumrv') {
     $('#view').innerHTML = publicLanding();
     // Ana sayfadaki Login de sağ üstteki gerçek girişi (kullanıcı adı + parola) açar
@@ -6145,6 +6394,10 @@ function renderPublic(page, sub) {
     renderActivateAccount(sub || '');
   } else if (page === 'login') {
     renderLoginForm();
+  } else if (page === 'forgot-password' || page === 'forgot-username') {
+    renderForgot(page === 'forgot-password');
+  } else if (page === 'reset-password') {
+    renderResetPassword(decodeURIComponent(sub || ''), decodeURIComponent(sub2 || ''));
   } else if (page === 'change-password') {
     if (PENDING_PW_USER) renderChangePassword(PENDING_PW_USER); else location.hash = '#public/login';
   } else if (page === 'faq') {
@@ -6310,7 +6563,7 @@ const NAV_SVG = {
 const NAV_LABEL = {
   accreditations: 'Accreditations', flagstates: 'Flag States', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
-  calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları', ereports: 'Emisyon Raporları',
+  calculator: 'Calculator', quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
@@ -6417,7 +6670,39 @@ function openFlagActions(btn, s) {
 }
 
 /* ---------- Authority role: MP approval, ER acceptance, compliance oversight (FG-15, Tablo 2.5) ---------- */
+// Yetkili idare › Oversight: kendisine sunulmuş planlar ve raporlar (sunucu süzer; görüntüleme ≠ karar)
+async function renderRealOversight() {
+  $('#view').innerHTML = '<section class="wsec"><p role="status">Loading…</p></section>';
+  let plans = [], reports = [];
+  try { plans = (await api.monitoringPlans()).plans || []; } catch (e) { /* yok */ }
+  try { reports = (await api.emissionReports()).reports || []; } catch (e) { /* yok */ }
+  if (!location.hash.startsWith('#private/oversight') && location.hash !== '') return;
+  const stat = (n, l) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const awaiting = reports.filter(r => r.status === 'IdareyeSunuldu');
+  const ships = new Set([...plans.map(p => p.imo), ...reports.map(r => r.imo)]);
+  const grid = (cols, rows) => `<div class="tablewrap"><table class="vtable left"><thead><tr><th style="width:120px"></th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
+    <tbody>${rows.length ? rows.join('') : `<tr><td colspan="${cols.length + 1}">No records found!</td></tr>`}</tbody></table></div>`;
+  $('#view').innerHTML = messageBoardHtml('oversight') + `
+    <section class="wsec">
+      <h2 class="wsec-title" style="margin-top:14px">Oversight</h2>
+      <div class="stat-row">
+        ${stat(ships.size, 'Ships monitored')}${stat(plans.length, 'Monitoring plans submitted')}
+        ${stat(reports.length, 'Emission reports verified')}${stat(reports.filter(r => r.docStatus).length, 'DoCs issued')}${stat(awaiting.length, 'Reports awaiting acceptance')}
+      </div>
+      <h3 class="wsec-title">Monitoring plans — submitted to the administering authority</h3>
+      ${grid(['IMO', 'Name', 'Regime', 'Version', 'MP Status'], plans.map(p => `<tr><td class="act"><button class="actbtn" data-ov-mp="${esc(p.id)}" data-imo="${esc(p.imo)}">View</button></td>
+        <td>${esc(p.imo)}</td><td>${esc(p.shipName || '')}</td><td>${esc(p.regime)}</td><td>${esc(p.version)}</td><td>${esc(MP_STATUS_EN[p.status] || p.status)}</td></tr>`))}
+      <h3 class="wsec-title">Emission reports — submitted to the administering authority</h3>
+      ${grid(['IMO', 'Name', 'Regime', 'ER Status', 'DoC', 'Reporting Period'], reports.map(r => `<tr><td class="act"><button class="actbtn" data-ov-er="${esc(r.id)}">View</button></td>
+        <td>${esc(r.imo)}</td><td>${esc(r.shipName || '')}</td><td>${esc(r.regime)}</td><td>${esc(erDetailStatus(r.status))}</td>
+        <td>${r.docStatus ? `${esc(r.docStatus)}${r.docExpiryDate ? ` (until ${esc(fmtDMY(r.docExpiryDate))})` : ''}` : ''}</td><td>${esc(r.period)}</td></tr>`))}
+    </section>`;
+  bindMessageBoard('oversight');
+  document.querySelectorAll('[data-ov-er]').forEach(b => b.onclick = () => { location.hash = erDetailPath(b.dataset.ovEr); });
+  document.querySelectorAll('[data-ov-mp]').forEach(b => b.onclick = () => { location.hash = mpPath(b.dataset.imo, b.dataset.ovMp); });
+}
 function renderOversight() {
+  if (CURRENT_ME) return renderRealOversight();
   const all = SHIPS;
   const mpQueue = all.filter(s => s.mpStatus === 'Submitted to Authority');
   const erQueue = all.filter(s => s.erStatus === 'Submitted to Authority');
@@ -7694,7 +7979,7 @@ async function renderEmissionReportDetail(id, tab) {
   let erAnnual = [];
   try { erAnnual = ((await api.shipAnnualEmissions(report.imo)).items || []).filter(a => +a.period === +report.period); }
   catch (e) { /* yalnız şirket görebilir */ }
-  if (report.regime === 'FuelEu') {
+  if (report.regime === 'FuelEu' && CURRENT_ME?.workspace === 'Sirket') {
     try { feuVerifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* yalnız şirket */ }
   }
   if (!detail.isConnected) return;
@@ -8876,7 +9161,7 @@ function route() {
   document.querySelectorAll('header.top').forEach(h => h.classList.remove('navopen'));
   const parts = (location.hash.replace(/^#/, '') || ROLES[state.role].home.replace(/^#/, '')).split('/');
   document.body.classList.toggle('public', parts[0] === 'public');
-  if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2]);
+  if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2], parts[3]);
   renderNav();
   const section = parts[1] || ROLES[state.role].home.split('/')[1];
   document.querySelectorAll('#privNav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
@@ -8918,9 +9203,10 @@ function applyUser(me) {
   state.role = role;
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
-  const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
+  const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System admin' }[me.workspace];
   // THETIS güncel (7.0.1 / 10.2.2): "Company, Config Administrator" · "Verifier, Config Administrator"; bayrak devleti "Flag, Self register"
-  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' && role !== 'flagstate' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
+  ROLES[role].sub = role === 'sysadmin' ? 'System admin'
+    : entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' && role !== 'flagstate' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }
 
@@ -9096,8 +9382,8 @@ function renderLoginForm() {
         <label for="lgPass">Password</label><input id="lgPass" type="password" autocomplete="current-password">
         <span></span><label class="reg-robot"><input type="checkbox" id="lgRobot"><span>I'm not a robot</span></label>
         <span></span><div class="login-links">
-          <a class="plink" data-info="Please contact the System Support team to reset your password.">I have forgotten my password</a>
-          <a class="plink" data-info="Please contact the System Support team to recover your username.">I have forgotten my username</a></div>
+          <a class="plink" href="#public/forgot-password">I have forgotten my password</a>
+          <a class="plink" href="#public/forgot-username">I have forgotten my username</a></div>
         <span></span><div><button type="submit" class="btn" id="lgEnter" disabled>Enter</button>
           <p class="er-create-error" id="lgErr" role="alert" hidden></p></div>
       </div></form>

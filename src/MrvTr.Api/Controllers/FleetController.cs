@@ -404,6 +404,28 @@ public partial class FleetController : ControllerBase
         return Created("", new { message = "Doğrulayıcı atandı." });
     }
 
+    // --- THETIS gemi sayfası › Data history: sorumluluk dönemleri (kapsam, şirket, tarih) ve doğrulayıcı atamaları ---
+    [HttpGet("ships/{imo}/history")]
+    public async Task<IActionResult> ShipHistory(string imo)
+    {
+        var (shipId, _, error) = await GetShipForReadAsync(imo, HttpContext.RequestAborted);
+        if (error is not null) return error;
+        var periods = await db.ResponsibilityPeriods.Where(rp => rp.ShipId == shipId)
+            .Select(rp => new { rp.Scope, company = rp.CompanyName ?? rp.Company.Name, rp.Nature, rp.StartDate, rp.EndDate }).ToListAsync();
+        var assignments = await db.VerifierAssignments.Where(a => a.ShipId == shipId)
+            .Select(a => new { a.Regime, verifier = a.Verifier.Name, a.StartDate, a.EndDate }).ToListAsync();
+        var events = periods.SelectMany(p => new[]
+            {
+                new { date = p.StartDate, @event = $"Ship added to {ScopeText(p.Scope)} fleet", entity = p.company, detail = p.Nature ?? "" },
+            }.Concat(p.EndDate is { } e ? [new { date = e, @event = $"Ship removed from {ScopeText(p.Scope)} fleet", entity = p.company, detail = "" }] : []))
+            .Concat(assignments.SelectMany(a => new[]
+            {
+                new { date = a.StartDate, @event = $"{(a.Regime == Regime.FuelEu ? "Fuel EU" : "MRV/ETS")} verifier assigned", entity = a.verifier, detail = "" },
+            }.Concat(a.EndDate is { } e ? [new { date = e, @event = $"{(a.Regime == Regime.FuelEu ? "Fuel EU" : "MRV/ETS")} verifier unassigned", entity = a.verifier, detail = "" }] : [])))
+            .OrderByDescending(x => x.date).ToList();
+        return Ok(new { events });
+    }
+
     // --- Atamayı bitir (gemi × rejim) ---
     [HttpPost("ships/{imo}/unassign-verifier")]
     public async Task<IActionResult> UnassignVerifier(string imo, RegimeRequest req)
@@ -711,12 +733,9 @@ public partial class FleetController : ControllerBase
     [HttpGet("ships/{imo}/voyages")]
     public async Task<IActionResult> ShipVoyages(string imo)
     {
-        var (org, error) = await GetCompanyAsync();
+        // şirket kendi gemisi · doğrulayıcı atandığı gemide salt okunur (sorumlu şirketin seferleri)
+        var (_, org, error) = await GetShipForReadAsync(imo, HttpContext.RequestAborted);
         if (error is not null) return error;
-
-        bool mine = await db.ResponsibilityPeriods.AnyAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
-            && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (!mine) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
 
         var voyages = await db.Voyages.Include(v => v.FuelEntries)
             .Where(v => v.Ship.Imo == imo && v.CompanyId == org!.Id)

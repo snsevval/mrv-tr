@@ -653,6 +653,20 @@ export const api = {
   async updateShipParticulars(imo: string, body: { name: string; shipType: string; flag: string; particulars: unknown }): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/particulars`, { ...jsonPost(body), method: 'PUT' }))
   },
+  // THETIS "I have forgotten my password / username"
+  async forgotPassword(login: string): Promise<{ message: string; resetLink?: string | null }> {
+    return ok(await fetch('/api/auth/forgot-password', jsonPost({ login })))
+  },
+  async forgotUsername(email: string): Promise<{ message: string; username?: string | null }> {
+    return ok(await fetch('/api/auth/forgot-username', jsonPost({ email })))
+  },
+  async resetPassword(userId: string, token: string, password: string, retypePassword: string): Promise<{ message: string }> {
+    return ok(await fetch('/api/auth/reset-password', jsonPost({ userId, token, password, retypePassword })))
+  },
+  // THETIS gemi sayfası › Data history
+  async shipHistory(imo: string): Promise<{ events: { date: string; event: string; entity: string; detail: string }[] }> {
+    return ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/history`, opts))
+  },
   async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[]; nature?: string; companyName?: string }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },

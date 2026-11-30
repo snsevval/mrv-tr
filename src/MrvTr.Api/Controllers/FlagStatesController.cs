@@ -30,7 +30,9 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
     public async Task<IActionResult> List()
     {
         if (await AdminOnly() is { } e) return e;
-        var orgs = await db.Organizations.Where(o => o.Type == OrganizationType.YetkiliIdare).OrderBy(o => o.IsApproved).ThenBy(o => o.Name).ToListAsync();
+        // yalnız kayıtla gelen (ülkesi belli) bayrak devleti hesapları
+        var orgs = await db.Organizations.Where(o => o.Type == OrganizationType.YetkiliIdare && o.Country != null && o.Country != "")
+            .OrderBy(o => o.IsApproved).ThenBy(o => o.Name).ToListAsync();
         var ids = orgs.Select(o => o.Id).ToList();
         var users = await db.Users.Where(u => ids.Contains(u.OrganizationId))
             .Select(u => new { u.OrganizationId, u.UserName, u.FullName, u.Email, u.PhoneNumber }).ToListAsync();

@@ -1,0 +1,77 @@
+using System.Net;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using MrvTr.Infrastructure.Identity;
+
+namespace MrvTr.Api.Controllers;
+
+/// <summary>
+/// THETIS giriş sayfası: "I have forgotten my password" / "I have forgotten my username".
+/// Parola: kullanıcı adı veya e-posta → sıfırlama bağlantısı e-postayla (24 saat); bağlantıda yeni parola belirlenir.
+/// Kullanıcı adı: e-posta → kullanıcı adı e-postayla gönderilir.
+/// Hesap var/yok bilgisi sızdırılmaz: yanıt her durumda aynıdır.
+/// </summary>
+[ApiController]
+[Route("api/auth")]
+public class AccountRecoveryController(
+    UserManager<ApplicationUser> userManager,
+    MrvTr.Api.Services.EmailSender mail,
+    IWebHostEnvironment env,
+    IConfiguration config) : ControllerBase
+{
+    public record ForgotPasswordRequest(string? Login);
+    public record ForgotUsernameRequest(string? Email);
+    public record ResetPasswordRequest(string? UserId, string? Token, string? Password, string? RetypePassword);
+
+    private const string Generic = "If the information provided matches an account, an email has been sent with further instructions.";
+    private const string Footer = "<p>This is an automatically generated email, please do not reply. For addition support please contact THETIS-MRV support team "
+        + "through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
+    private string PublicUrl => (config["App:PublicUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
+
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest req)
+    {
+        var login = (req.Login ?? "").Trim();
+        if (login == "") return BadRequest(new { message = "Please enter your username or email." });
+        var user = await userManager.FindByNameAsync(login) ?? await userManager.FindByEmailAsync(login);
+        string? link = null;
+        if (user is { Email: not null })
+        {
+            var token = await userManager.GeneratePasswordResetTokenAsync(user);
+            link = $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
+            await mail.SendAsync(user.Email, "[THETIS-MRV] Password reset for THETIS MRV",
+                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? user.UserName ?? "")}</p>"
+                + "<p>You have requested to reset your password in THETIS MRV. In case you have not done so, please ignore this message.</p>"
+                + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(PublicUrl + link)}\">here</a>.</p>" + Footer);
+        }
+        // e-posta sunucusu yapılandırılana kadar (geliştirme) bağlantı ekranda gösterilir
+        return Ok(new { message = Generic, resetLink = (env.IsDevelopment() || !mail.Configured) ? link : null });
+    }
+
+    [HttpPost("forgot-username")]
+    public async Task<IActionResult> ForgotUsername(ForgotUsernameRequest req)
+    {
+        var email = (req.Email ?? "").Trim();
+        if (email == "") return BadRequest(new { message = "Please enter your email." });
+        var user = await userManager.FindByEmailAsync(email);
+        if (user is { Email: not null })
+            await mail.SendAsync(user.Email, "[THETIS-MRV] Username for THETIS MRV",
+                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? "")}</p><p>Your username in THETIS MRV is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>" + Footer);
+        return Ok(new { message = Generic, username = (env.IsDevelopment() || !mail.Configured) ? user?.UserName : null });
+    }
+
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest req)
+    {
+        if (string.IsNullOrEmpty(req.Password) || string.IsNullOrEmpty(req.RetypePassword))
+            return BadRequest(new { message = "Please fill in the mandatory fields: Password, Retype Password." });
+        if (req.Password != req.RetypePassword) return BadRequest(new { message = "The passwords do not match." });
+        var user = string.IsNullOrEmpty(req.UserId) ? null : await userManager.FindByIdAsync(req.UserId);
+        if (user is null || string.IsNullOrEmpty(req.Token)) return BadRequest(new { message = "This link is invalid or has expired." });
+        var result = await userManager.ResetPasswordAsync(user, req.Token, req.Password);
+        if (!result.Succeeded)
+            return BadRequest(new { message = result.Errors.Any(e => e.Code == "InvalidToken")
+                ? "This link is invalid or has expired." : string.Join(" ", result.Errors.Select(e => e.Description)) });
+        return Ok(new { message = "Your password has been recorded. You can now log in." });
+    }
+}

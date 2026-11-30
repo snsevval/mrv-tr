@@ -2222,3 +2222,11 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 /* Config pencereleri (Add/Edit User, Add Company…): THETIS'teki gibi üste yakın; Save/Close her ekran boyunda görünür */
 .overlay:has(> .cfg-dialog) { padding-block: 20px; }
 .cfg-pgrid td:last-child { white-space: normal; overflow: visible; text-overflow: clip; }
+/* doğrulayıcı / salt okuyucu: gemi sekmelerinde yazma işlemleri yok */
+/* Ship › Voyage figures / Publication of information */
+.ship-figures, .pub-grid { margin-top: 10px; }
+.fg-msg { margin: 8px 0 0; color: #1d2b36; font-size: 13px; }
+.pub-intro { margin: 6px 0 12px; color: var(--label); font-size: 13px; }
+.pub-ship { margin-bottom: 10px; }
+.ship-ro .port-emissions-actions, .ship-ro .annual-emissions-actions, .ship-ro .annual-emissions-grid td:first-child > *,
+.ship-ro .port-emissions-grid th:first-child > *, .ship-ro .port-emissions-grid td:first-child > * { display: none; }

@@ -539,6 +539,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 vrVersion = vr?.Version,
                 docStatus = vr is { Status: VerificationReportStatus.Satisfactory, DocIssueDate: not null } ? (vr.DocExpiryDate >= today ? "Valid" : "Expired") : null,
                 docIssueDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
+                docExpiryDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocExpiryDate : null,
             };
         }).ToList();
         return Ok(new { count = reports.Count, reports });
