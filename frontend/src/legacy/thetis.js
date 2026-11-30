@@ -1363,9 +1363,19 @@ function cfgPartnerBand() {
 // THETIS: "Company X has requested a partnership agreement to <Verifier>. Please follow-up as appropriate" (× ile gizlenir)
 const vrDismissKey = id => 'vrNotice:' + id;
 function verifierRequestBandHtml() {
-  return (PARTNERSHIPS || []).filter(p => p.status === 'Pending' && !(() => { try { return localStorage.getItem(vrDismissKey(p.id)); } catch (e) { return null; } })())
-    .map(p => `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> Company ${esc(p.companyName)} has requested a partnership agreement to ${esc(p.name)}. Please follow-up as appropriate
-      <button type="button" class="cfg-band-close" data-vrdismiss="${esc(p.id)}" aria-label="Close">×</button></div>`).join('');
+  const hidden = k => { try { return localStorage.getItem(vrDismissKey(k)); } catch (e) { return null; } };
+  const band = (k, text) => `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> ${text}
+      <button type="button" class="cfg-band-close" data-vrdismiss="${esc(k)}" aria-label="Close">×</button></div>`;
+  const partners = (PARTNERSHIPS || []).filter(p => p.status === 'Pending' && !hidden(p.id))
+    .map(p => band(p.id, `Company ${esc(p.companyName)} has requested a partnership agreement to ${esc(p.name)}. Please follow-up as appropriate`));
+  // THETIS: "Ship X Monitoring Plan Submitted to Verifier" — doğrulayıcıdan işlem bekleyen planlar
+  const plans = [];
+  for (const sh of SHIPS) for (const [rg, pl] of Object.entries(sh._mpPlans || {})) {
+    if (!pl || pl.status !== 'Dogrulayicida') continue;
+    const k = `mp:${pl.id}:${pl.version}`;
+    if (!hidden(k)) plans.push(band(k, `Ship ${esc(sh.name)} ${rg === 'FuelEu' ? 'Fuel EU ' : ''}Monitoring Plan Submitted to Verifier`));
+  }
+  return [...partners, ...plans].join('');
 }
 async function fillPartnerBand() {
   if (CURRENT_ME?.workspace === 'Dogrulayici') {
@@ -5421,7 +5431,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   let infoSeen = false;
   try { infoSeen = !!infoKey && localStorage.getItem(infoKey) === '1'; } catch (e) { /* depolama yok */ }
   const infoBand = lastEv && lastEv.to === plan.status && lastEv.actorOrgType !== myType && !infoSeen
-    ? `<div class="cfg-band info cfg-band-x mp-info-band"><b>ℹ Info!</b> Ship ${esc(ship.name || plan.shipName)} MP ${esc(MP_STATUS_EN[lastEv.to] || lastEv.to)}<button type="button" class="cfg-band-close" id="mpInfoX" aria-label="Close">×</button></div>` : '';
+    ? `<div class="cfg-band info cfg-band-x mp-info-band"><b>ℹ Info!</b> Ship ${esc(ship.name || plan.shipName)} ${feu ? 'Fuel EU ' : ''}Monitoring Plan ${esc(MP_STATUS_EN[lastEv.to] || lastEv.to)}<button type="button" class="cfg-band-close" id="mpInfoX" aria-label="Close">×</button></div>` : '';
 
   const seenMsg = text => { try { return localStorage.getItem(`mpMsg:${planId}:${text}`) === '1'; } catch (e) { return false; } };
   const contentBands = mpContentMessages(mp, plan.sources, ship).filter(([lvl, text]) => lvl === 'err' || !seenMsg(text)).map(([lvl, text]) =>
@@ -5478,9 +5488,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   });
   // Durum geçişleri → THETIS onay penceresi ("Generate MP document version" kutusu) → sunucudaki durum makinesi
   const MPN = feu ? 'Fuel EU Monitoring Plan' : 'Monitoring Plan';
-  const transition = (ep, title, text, after, withVersion = true) => {
+  // genCheck: THETIS "Assessed" penceresinde yeni sürüm üretimi önerilir (kutu işaretli gelir)
+  const transition = (ep, title, text, after, withVersion = true, genCheck = false) => {
     const w = modal(title, `<div class="mp-tr-body"><p>${text}</p>${withVersion
-      ? '<p>Please indicate if a new document version should be generated and confirm the status change.</p><label class="mp-tr-chk"><input type="checkbox" id="mpTrGen"> Generate MP document version</label>' : ''}
+      ? `<p>Please indicate if a new document version should be generated and confirm the status change.</p><label class="mp-tr-chk"><input type="checkbox" id="mpTrGen"${genCheck ? ' checked' : ''}> Generate MP document version</label>` : ''}
       <p class="er-create-error" id="mpTrErr" role="alert" hidden></p></div>`,
       '<button type="button" class="btn" id="mpTrYes">Confirm</button><button type="button" class="btn" id="mpTrNo">Cancel</button>',
       { className: 'mp-src-dialog' });
@@ -5495,7 +5506,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     `${MPN} status will be changed to <b>Submitted to Verifier</b>.</p>
      <p>Company will not be able to amend its ${MPN} content while the plan is submitted to the verifier.`); });
   $('#mpAssess')?.addEventListener('click', () => { if (canV('Degerlendir')) transition('assess', 'Assessed',
-    `${MPN} status will be changed to <b>Assessed</b>.`); });
+    `${MPN} status will be changed to <b>Assessed</b>.</p>
+     <p>You will not be able to amend the ${MPN} while the plan is Assessed.`, undefined, true, true); });
   $('#mpReqRevision')?.addEventListener('click', () => { if (canV('RevizyonIste')) transition('request-revision', 'Submit to Company',
     `${MPN} status will be changed to <b>Under Revision</b>.</p>
      <p>Company will be able to amend its ${MPN} content and submit it to the verifier again.`); });
