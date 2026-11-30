@@ -640,7 +640,7 @@ const LIST_PAGES = {
     },
   },
   mycompanies: {
-    data: () => ROWS,
+    data: () => CURRENT_ME?.workspace === 'Dogrulayici' ? verifierCompanyRows() : ROWS,
     flatSearch: true,
     sort: { col: 'period', dir: -1 },
     selected: 0,
@@ -666,7 +666,7 @@ const LIST_PAGES = {
       { key: 'verifier', label: 'Verifier' },
       { key: 'ms', label: 'Attributed to MS', html: r => flag(r.ms) },
     ],
-    actions: openCompanyActions,
+    actions: (btn, r) => r._verifierRow ? openVerifierCompanyActions(btn, r) : openCompanyActions(btn, r),
   },
   emissionReport: {   // public GHG Emission Report
     data: () => REPORT,
@@ -855,6 +855,24 @@ async function fleetDownloadVr(s, doc) {
     vrPrint(info, v, doc ? 'doc' : 'vr');
   } catch (e) { toast((e && e.message) || 'The document could not be downloaded.'); }
 }
+// Doğrulayıcı › My Companies: atandığı gemilerin şirketleri (kapsam bazında şirket), gemi / rapor sayıları
+function verifierCompanyRows() {
+  const by = new Map();
+  for (const sh of SHIPS) for (const sc of sh._scopeCompanies || []) {
+    const r = by.get(sc.company) || { company: sc.company, ships: new Set(), ers: new Set(), periods: [] };
+    r.ships.add(sh._imo);
+    for (const e of [...(sh._ers || []), ...(sh._feus || [])]) { r.ers.add(e.id); r.periods.push(+e.period); }
+    by.set(sc.company, r);
+  }
+  return [...by.values()].map((r, i) => ({ key: 'vc' + i, _verifierRow: true, imo: '', alert: '', company: r.company, country: '',
+    ships: r.ships.size, shipsErs: r.ers.size, cer: '', cvr: '', period: r.periods.length ? Math.max(...r.periods) : '', co2: '',
+    verifier: CURRENT_ME?.organizationName || '', ms: '' }));
+}
+function openVerifierCompanyActions(btn, r) {
+  popup(btn, '<div class="item" data-go="ships">Ships</div>', () => {
+    location.hash = '#private/myfleet';
+  });
+}
 function openVerifierShipActions(btn, s, sub, off) {
   // THETIS 10.2.2 (doğrulayıcı): satır türüne göre Ship › · <rejim> Monitoring Plan › · <rapor> › Edit · Download ›
   const hasMrv = fleetHasScope(s, 'MrvEts'), hasFeu = fleetHasScope(s, 'FuelEu');
@@ -868,10 +886,17 @@ function openVerifierShipActions(btn, s, sub, off) {
     if (hasFeu) rows.push(item(plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'));
   }
   const rep = s._feu || s._er;
-  rows.push(rep?.vrVersion ? `<div class="item">Download <span>›</span>${sub([['dl-vr', `Verification Report v${rep.vrVersion}`],
-    ...(s._er ? [['dl-doc', 'DoC', !s._er.docStatus]] : [])])}</div>` : off('Download'));
+  const mpFor = s._feu ? plans.FuelEu : s._er ? plans.Mrv : null;
+  const dl = [...(mpFor ? [['dl-mpv', s._feu ? 'FuelEU Monitoring Plan' : 'Monitoring Plan']] : []),
+    ...(rep ? [['dl-rep', s._feu ? 'FEU Report' : 'Emission Report']] : []),
+    ...(rep?.vrVersion ? [['dl-vr', `Verification Report v${rep.vrVersion}`]] : []), ...(s._er?.vrVersion ? [['dl-doc', 'DoC', !s._er.docStatus]] : []),
+    ...(!rep ? [['dl-csv', 'Ship data (CSV)']] : [])];
+  rows.push(`<div class="item">Download <span>›</span>${sub(dl)}</div>`);
   popup(btn, rows.join(''), go => {
     if (go === 'dl-vr' || go === 'dl-doc') return fleetDownloadVr({ ...s, _er: rep }, go === 'dl-doc');
+    if (go === 'dl-mpv') { location.hash = mpPath(s._imo, mpFor, 'mp-revision'); return; }
+    if (go === 'dl-rep') { location.hash = erDetailPath(rep.id, 'report-revision'); return; }
+    if (go === 'dl-csv') { exportCsv(LIST_PAGES.myfleet.cols, [s], `${s._imo}.csv`); return; }
     if (go === 'ship-view') location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/edit/ship`;
     else if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
     else if (go === 'feu-view') location.hash = mpPath(s._imo, plans.FuelEu);
@@ -6132,7 +6157,7 @@ const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
+               nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'support'], home: '#private/accreditations' },
@@ -8733,7 +8758,7 @@ function applyUser(me) {
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
   const entity = { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Flag State', SistemYonetimi: 'System admin' }[me.workspace];
-  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
+  ROLES[role].sub = entity ? `${entity}, ${me.createdUser ? 'Created' : me.orgRole === 'KurumYoneticisi' ? 'Config Administrator' : 'Self register'}` : (WS_LABEL[me.workspace] || '');
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }
 
