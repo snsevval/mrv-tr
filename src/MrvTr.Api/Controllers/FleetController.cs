@@ -69,6 +69,40 @@ public partial class FleetController : ControllerBase
         return Ok(new { message = "Ships not found were reported to the System Administrator for follow-up actions", imos });
     }
     public record ReleaseShipRequest(LegalScope? Scope = null);
+    public record ShipParticularsRequest(string? Name, string? ShipType, string? Flag, System.Text.Json.JsonElement? Particulars);
+
+    // --- THETIS C09 "Update ship particulars": gemi sayfası › Ship › Edit → Ship Particulars / Owner ---
+    // Geminin aktif sorumlusu olan şirket günceller; Name, Ship type, Flag ve Ice Class zorunlu, Owner'da Name ve Address zorunlu.
+    [HttpPut("ships/{imo}/particulars")]
+    public async Task<IActionResult> UpdateParticulars(string imo, ShipParticularsRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+        var ship = await db.Ships.FirstOrDefaultAsync(s => s.Imo == imo);
+        if (ship is null) return NotFound();
+        bool holder = await db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == ship.Id && rp.CompanyId == org!.Id
+            && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
+        if (!holder) return Forbid();
+        string T(string? v) => (v ?? "").Trim();
+        var missing = new List<string>();
+        if (T(req.Name) == "") missing.Add("Name");
+        if (T(req.ShipType) == "") missing.Add("Ship type");
+        if (T(req.Flag) == "") missing.Add("Flag");
+        string P(string obj, string key) => req.Particulars is { ValueKind: System.Text.Json.JsonValueKind.Object } p
+            && p.TryGetProperty(obj, out var o) && o.ValueKind == System.Text.Json.JsonValueKind.Object
+            && o.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString()!.Trim() : "";
+        if (P("ship", "ice") == "") missing.Add("Ice Class");
+        if (P("owner", "name") == "") missing.Add("Owner name");
+        if (P("owner", "address") == "") missing.Add("Owner address");
+        if (missing.Count > 0) return BadRequest(new { message = "Please fill in the mandatory fields: " + string.Join(", ", missing) });
+        var json = req.Particulars?.GetRawText() ?? "{}";
+        if (json.Length > 20000) return BadRequest(new { message = "Ship particulars are too long." });
+        if (T(req.Name).Length > 200 || T(req.ShipType).Length > 100 || T(req.Flag).Length > 100)
+            return BadRequest(new { message = "One or more fields are too long." });
+        ship.Name = T(req.Name); ship.ShipType = T(req.ShipType); ship.Flag = T(req.Flag); ship.ParticularsJson = json;
+        await db.SaveChangesAsync();
+        return Ok(new { ship.Imo, ship.Name, ship.ShipType, ship.Flag, particulars = ship.ParticularsJson });
+    }
     public record AssignVerifierRequest(Guid VerifierId, Regime Regime);
     public record RegimeRequest(Regime Regime);
 
@@ -111,7 +145,7 @@ public partial class FleetController : ControllerBase
             var myScopes = mine.Where(m => m.ShipId == s.Id).Select(m => m.Scope).Distinct().ToList();
             return new
             {
-                s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
+                s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson,
                 scopes = myScopes.Select(x => x.ToString()),
                 scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
                 {
@@ -129,7 +163,7 @@ public partial class FleetController : ControllerBase
             .Where(rp => rp.CompanyId == org!.Id && rp.EndDate != null && rp.EndDate <= Today && !shipIds.Contains(rp.ShipId))
             .Select(rp => rp.ShipId).Distinct().ToListAsync();
         var formerShips = await db.Ships.Where(s => formerIds.Contains(s.Id)).OrderBy(s => s.Imo)
-            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag }).ToListAsync();
+            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson }).ToListAsync();
 
         return Ok(new { count = ships.Count, ships = result, formerShips });
     }

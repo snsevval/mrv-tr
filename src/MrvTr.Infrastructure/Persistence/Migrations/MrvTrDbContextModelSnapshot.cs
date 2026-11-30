@@ -1210,6 +1210,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("ParticularsJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("ShipType")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");

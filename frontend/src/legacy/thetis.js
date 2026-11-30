@@ -1122,30 +1122,27 @@ function shipParticulars(s) {
     ship: { imo: s.imo || '', name: s.name || '', flag: s.flag || '', type: s.type || '', gt: s.gt ?? '', registry: '', psc: '', dwt: '', home: '', ice: '', classSoc: '', eff: '', other: '' },
     owner: { number: '', name: '', tax: '', contact: '', email: '', phone: '', address: '', city: '', country: '', ppb: '' },
   };
-  try {
-    const saved = JSON.parse(localStorage.getItem(shipParticularsKey(s.imo)) || 'null');
-    if (saved) { Object.assign(p.ship, saved.ship); Object.assign(p.owner, saved.owner); p.ship.imo = s.imo; }
-  } catch (e) { /* depolama yoksa varsayılanlar */ }
+  // THETIS C09: sunucudaki kayıt (yoksa bu tarayıcıdaki eski kayıt)
+  let saved = s._particulars || null;
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(shipParticularsKey(s.imo)) || 'null'); } catch (e) { saved = null; } }
+  if (saved) { Object.assign(p.ship, saved.ship || {}); Object.assign(p.owner, saved.owner || {}); }
+  // Name / Ship type / Flag gemi kaydından
+  Object.assign(p.ship, { imo: s.imo || '', name: s.name || p.ship.name, type: s.type || p.ship.type, flag: s.flag || p.ship.flag });
   return p;
 }
-function renderShipParticulars(box, s, editing = false) {
+function renderShipParticulars(box, s) {
   const p = shipParticulars(s);
   const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
-  box.innerHTML = `${infoGrid(MP_FIELDS.ship, p.ship, 'ship', editing)}
-    <div class="section-title">Owner</div>
-    ${infoGrid(MP_FIELDS.owner, p.owner, 'owner', editing)}
-    <div class="formbtns">${editing
-      ? '<button class="btn wide" data-sp="save">Save</button><button class="btn wide" data-sp="cancel">Cancel</button>'
-      : `<button class="btn wide" data-sp="edit"${canWrite ? '' : ' disabled'}>Edit</button>`}</div>`;
-  box.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
-    const k = b.dataset.sp;
-    if (k === 'edit') return renderShipParticulars(box, s, true);
-    if (k === 'cancel') return renderShipParticulars(box, s, false);
-    box.querySelectorAll('input[data-o][data-k]').forEach(i => { if (p[i.dataset.o]) p[i.dataset.o][i.dataset.k] = i.value.trim(); });
-    try { localStorage.setItem(shipParticularsKey(s.imo), JSON.stringify(p)); } catch (e) { /* yok say */ }
-    toast('Saved.');
-    renderShipParticulars(box, s, false);
-  });
+  // THETIS C09: Ship sekmesi görünümü + Edit → "Ship" penceresi (Ship Particulars / Owner)
+  box.innerHTML = mpShipTabHtml(p, canWrite, false);
+  $('#mpShipEdit', box).onclick = () => openMpShipDialog(p, async next => {
+    await api.updateShipParticulars(s._imo || s.imo, { name: next.ship.name, shipType: next.ship.type, flag: next.ship.flag,
+      particulars: { ship: next.ship, owner: next.owner } });
+    try { localStorage.removeItem(shipParticularsKey(s.imo)); } catch (e) { /* yok */ }
+    // gemi sayfasında kal: özet (Ship type, Flag…) ve Ship sekmesi güncellenir
+    if (CURRENT_ME) await loadRealShips(CURRENT_ME);
+    route();
+  }, { shipPage: true });
 }
 
 async function renderShipTab(imo, tab) {
@@ -5432,7 +5429,7 @@ const MP_PSC_TYPE = {
   'Ro-ro ship': 'Ro-Ro cargo', 'Vehicle carrier': 'Vehicle carrier',
 };
 const mpEffText = sh => sh.effType && sh.effValue !== '' && sh.effValue != null ? `${sh.effType} (${sh.effValue} gCO₂/t·nm)` : (sh.eff || '');
-function mpShipTabHtml(mp, editable) {
+function mpShipTabHtml(mp, editable, withUpdate = true) {
   const sh = mp.ship || {}, ow = mp.owner || {};
   const cell = (k, v, html) => `<span class="k">${esc(k)}</span><span class="v">${html ?? esc(v ?? '')}</span>`;
   return `<div class="mp-ship-grid">
@@ -5444,9 +5441,9 @@ function mpShipTabHtml(mp, editable) {
       <span class="k wide">Other characteristics</span><span class="v wide">${esc(sh.other || '').replace(/\n/g, '<br>')}</span>
     </div>
     <div class="formbtns"><button class="btn" id="mpShipEdit"${editable ? '' : ' disabled'}>Edit</button>
-      <button class="btn" id="mpShipUpdate"${editable ? '' : ' disabled'}>Update from ship data</button></div>`;
+      ${withUpdate ? `<button class="btn" id="mpShipUpdate"${editable ? '' : ' disabled'}>Update from ship data</button>` : ''}</div>`;
 }
-function openMpShipDialog(mp, onSave) {
+function openMpShipDialog(mp, onSave, opt = {}) {
   const sh = { ...(mp.ship || {}) }, ow = { ...(mp.owner || {}) };
   const opts = (list, v, blank) => `${blank ? '<option value=""></option>' : ''}${[...new Set([...(v && !list.includes(v) ? [v] : []), ...list])]
     .map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}`;
@@ -5473,7 +5470,13 @@ function openMpShipDialog(mp, onSave) {
           ${inp('spEffV', effValue, ' type="number" min="0" step="0.01" aria-label="Technical efficiency value"')} gCO₂/t·nm</span>
         <label class="k wide" for="spOther">Other Characteristics</label><textarea id="spOther" class="wide" rows="3" maxlength="1000">${esc(sh.other || '')}</textarea>
       </div>
-      <div class="mp-ship-pane" data-pane="o" hidden>
+      <div class="mp-ship-pane" data-pane="o" hidden>${opt.shipPage ? `
+        ${lab('owNumber', 'Number')}${inp('owNumber', ow.number, ' maxlength="20"')}
+        ${lab('owName', 'Name', true)}${inp('owName', ow.name, ' maxlength="200"')}
+        ${lab('owAddress', 'Address', true)}${inp('owAddress', ow.address, ' maxlength="200"')}
+        ${lab('owCity', 'City')}${inp('owCity', ow.city, ' maxlength="100"')}
+        ${lab('owCountry', 'Country')}<select id="owCountry">${opts(CFG_COUNTRIES, ow.country, true)}</select>
+        ${lab('owPpb', 'Principal place Of business')}${inp('owPpb', ow.ppb, ' maxlength="100"')}` : `
         ${lab('owNumber', 'Number')}${inp('owNumber', ow.number, ' maxlength="20"')}
         ${lab('owName', 'Name')}${inp('owName', ow.name, ' maxlength="200"')}
         ${lab('owTax', 'Tax number')}${inp('owTax', ow.tax, ' maxlength="40"')}
@@ -5483,7 +5486,7 @@ function openMpShipDialog(mp, onSave) {
         ${lab('owAddress', 'Address')}${inp('owAddress', ow.address, ' maxlength="200"')}
         ${lab('owCity', 'City')}${inp('owCity', ow.city, ' maxlength="100"')}
         ${lab('owCountry', 'Country')}<select id="owCountry">${opts(CFG_COUNTRIES, ow.country, true)}</select>
-        ${lab('owPpb', 'Principal place of business')}${inp('owPpb', ow.ppb, ' maxlength="100"')}
+        ${lab('owPpb', 'Principal place of business')}${inp('owPpb', ow.ppb, ' maxlength="100"')}`}
       </div>
       <p class="er-create-error" id="spErr" role="alert" hidden></p>
     </form>`,
@@ -5496,21 +5499,29 @@ function openMpShipDialog(mp, onSave) {
     w.el.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== b.dataset.st; });
   });
   $w('#spType').onchange = e => { $w('#spPsc').textContent = MP_PSC_TYPE[e.target.value] || ''; };
+  // THETIS: "No Ice Class warning"
+  $w('#spIce').onchange = e => {
+    if (e.target.value !== 'No Ice Class') return;
+    const iw = modal('No Ice Class warning', '<p class="as-nf-msg">Ships with no Ice Class assigned will not be able to discriminate distance traveled and time spent at sea through ice.</p>',
+      '<button type="button" class="btn" id="iceWarnClose">Close</button>', { stacked: true, className: 'mp-xml-dialog as-report-dialog as-nf-dialog' });
+    $('#iceWarnClose', iw.el).onclick = iw.close;
+  };
   $w('#mpShipForm').onsubmit = async e => {
     e.preventDefault();
-    const missing = [['#spName', 'Name'], ['#spType', 'Ship type'], ['#spFlag', 'Flag'], ['#spIce', 'Ice Class']].filter(([id]) => !$w(id).value.trim());
+    const missing = [['#spName', 'Name'], ['#spType', 'Ship type'], ['#spFlag', 'Flag'], ['#spIce', 'Ice Class'],
+      ...(opt.shipPage ? [['#owName', 'Owner name'], ['#owAddress', 'Owner address']] : [])].filter(([id]) => !$w(id).value.trim());
     const err = $w('#spErr');
     if (missing.length) {
       err.textContent = `Please fill in the mandatory fields: ${missing.map(([, l]) => l).join(', ')}.`; err.hidden = false;
-      w.el.querySelector('[data-st="p"]').click(); $w(missing[0][0]).focus(); return;
+      w.el.querySelector(`[data-st="${missing[0][0].startsWith('#ow') ? 'o' : 'p'}"]`).click(); $w(missing[0][0]).focus(); return;
     }
     const v = id => $w(id).value.trim();
     const next = {
       ship: { ...sh, name: v('#spName'), type: v('#spType'), psc: MP_PSC_TYPE[v('#spType')] || '', flag: v('#spFlag'), registry: v('#spReg'),
         home: v('#spHome'), classSoc: v('#spClass'), gt: v('#spGt'), dwt: v('#spDwt'), ice: v('#spIce'),
         effType: v('#spEffT'), effValue: v('#spEffV'), other: v('#spOther') },
-      owner: { ...ow, number: v('#owNumber'), name: v('#owName'), tax: v('#owTax'), contact: v('#owContact'), email: v('#owEmail'),
-        phone: v('#owPhone'), address: v('#owAddress'), city: v('#owCity'), country: v('#owCountry'), ppb: v('#owPpb') },
+      owner: { ...ow, number: v('#owNumber'), name: v('#owName'), address: v('#owAddress'), city: v('#owCity'), country: v('#owCountry'), ppb: v('#owPpb'),
+        ...(opt.shipPage ? {} : { tax: v('#owTax'), contact: v('#owContact'), email: v('#owEmail'), phone: v('#owPhone') }) },
     };
     next.ship.eff = mpEffText(next.ship);
     const b = $w('#spSave'); b.disabled = true; err.hidden = true;
@@ -8900,6 +8911,7 @@ function mapRealShip(s, i, me, assignments, companyName) {
     verifier: (assignments || []).map(a => a.verifierName).join(', '),
     _assignments: assignments || [], _imo: s.imo,
     _scopes: s.scopes || ['MrvEts', 'FuelEu'], _scopeCompanies: s.scopeCompanies || [],
+    _particulars: (() => { try { return s.particulars ? JSON.parse(s.particulars) : null; } catch (e) { return null; } })(),
     inFleet: true, gt: null, mp: '', er: '', report: '', vr: '',
     feuRp: '', feuVr: '', feuMp: '', doc: '', scope: '', mpStatus: '', erStatus: '', docDate: '',
     alert: shipMissingParticulars({ name: s.name, type: s.shipType, flag: s.flag }).length

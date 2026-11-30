@@ -15,4 +15,11 @@ public class Ship
     public string? ShipType { get; set; }
 
     public string? Flag { get; set; }
+
+    /// <summary>
+    /// THETIS "Ship" penceresi (Ship Particulars + Owner): port of registry, home port, classification society, gross tonnage,
+    /// deadweight, ice class, technical efficiency, other characteristics ve gemi sahibi — JSON olarak.
+    /// Name / ShipType / Flag ayrı sütunlarda tutulur.
+    /// </summary>
+    public string? ParticularsJson { get; set; }
 }

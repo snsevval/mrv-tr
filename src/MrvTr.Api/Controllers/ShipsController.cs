@@ -74,7 +74,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
 
         var ships = await query
             .OrderBy(s => s.Imo)
-            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag })
+            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson })
             .ToListAsync();
 
         if (org.Type == OrganizationType.Dogrulayici)
@@ -92,7 +92,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                 var scopes = asg.Where(a => a.ShipId == s.Id).Select(a => LegalScopes.Of(a.Regime)).Distinct().OrderBy(x => x).ToList();
                 return new
                 {
-                    s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
+                    s.Id, s.Imo, s.Name, s.ShipType, s.Flag, s.particulars,
                     scopes = scopes.Select(x => x.ToString()),
                     // hesabın hangi doğrulayıcı kurumu atanmış (Verifier sütunu)
                     assignments = asg.Where(a => a.ShipId == s.Id).Select(a => new { regime = a.Regime.ToString(), a.verifierName }),

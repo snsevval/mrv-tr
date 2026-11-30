@@ -649,6 +649,10 @@ export const api = {
   async reportWrongCompany(imo: string, scopes: string[], notify: boolean): Promise<void> {
     await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/wrong-company`, jsonPost({ scopes, notify })))
   },
+  // THETIS C09: gemi sayfası › Ship › Edit (Ship Particulars + Owner) — sunucuda saklanır
+  async updateShipParticulars(imo: string, body: { name: string; shipType: string; flag: string; particulars: unknown }): Promise<void> {
+    await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/particulars`, { ...jsonPost(body), method: 'PUT' }))
+  },
   async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[]; nature?: string; companyName?: string }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },
