@@ -39,5 +39,7 @@ public class RegistrationTests(PostgresApiFactory factory) : IClassFixture<Postg
         login.EnsureSuccessStatusCode();
         var me = JsonDocument.Parse(await login.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("Dogrulayici", me.GetProperty("workspace").GetString());
+        // yeni doğrulayıcının kurum künyesi henüz girilmedi → My Fleet uyarısı
+        Assert.True(me.GetProperty("detailsPending").GetBoolean());
     }
 }

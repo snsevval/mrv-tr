@@ -11,6 +11,7 @@ export interface Me {
   organizationName?: string
   workspace: Workspace
   orgRole: string
+  detailsPending?: boolean
 }
 
 export interface Ship {

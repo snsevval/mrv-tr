@@ -626,12 +626,14 @@ const LIST_PAGES = {
       { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)).split('\n').join('<br>'), value: fleetCompanyText },
     ],
     actions: openShipActions,
-    footer: () => `
+    // doğrulayıcı filosu şirketlerce kurulur → Add Ship / toplu veri yok
+    footer: () => CURRENT_ME?.workspace === 'Dogrulayici' ? '' : `
       <div class="pagebtns">
         <button class="btn" id="addShip">Add Ship</button>
         <span><button class="btn" id="bulkDl">Download data in bulk</button><button class="btn" id="bulkUl">Upload data in bulk</button></span>
       </div>`,
     bindFooter: (P, rows) => {
+      if (!$('#addShip')) return;
       $('#addShip').onclick = openAddShip;
       $('#bulkDl').onclick = () => exportCsv(P.cols, rows, 'myfleet.csv');
       $('#bulkUl').onclick = openBulkUpload;
@@ -843,6 +845,21 @@ function openCompanyActions(btn, row) {
 
 // Menu groups as in the reference photos. Only the MRV Monitoring Plan submenu (Edit, Clone, Delete) is visible
 // there; the other submenu items are placeholders.
+// Doğrulayıcı My Fleet: atandığı kapsamın izleme planı / raporu görüntülenir (değerlendirme ve doğrulama o sayfalarda)
+function openVerifierShipActions(btn, s, sub, off) {
+  const hasMrv = fleetHasScope(s, 'MrvEts'), hasFeu = fleetHasScope(s, 'FuelEu');
+  const plans = s._mpPlans || {};
+  const item = (ok, label, go) => ok ? `<div class="item">${label} <span>›</span>${sub([[go, 'View']])}</div>` : off(label);
+  popup(btn, `${item(hasMrv && plans.Mrv, 'MRV Monitoring Plan', 'mp-view')}
+    ${item(hasMrv && s._er, 'MRV Emission Report', 'er-view')}
+    ${item(hasFeu && plans.FuelEu, 'FEU Monitoring Plan', 'feu-view')}
+    ${item(hasFeu && s._feu, 'FEU Report', 'feu-rp-view')}`, go => {
+    if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
+    else if (go === 'feu-view') location.hash = mpPath(s._imo, plans.FuelEu);
+    else if (go === 'er-view') showShipEmissionReport(s._er.id);
+    else if (go === 'feu-rp-view') showShipEmissionReport(s._feu.id);
+  });
+}
 function openShipActions(btn, s) {
   const sub = items => `<div class="menu sub">${items.map(([go, label, dis]) => dis
     ? `<div class="item disabled" aria-disabled="true">${label}</div>` : `<div class="item" data-go="${go}">${label}</div>`).join('')}</div>`;
@@ -854,6 +871,7 @@ function openShipActions(btn, s) {
   const blocked = Boolean(s.alert);   // zorunlu gemi bilgisi eksik → MP / ER / Download kullanılamaz (THETIS)
   const off = label => `<div class="item disabled" aria-disabled="true">${label}</div>`;
   // gerçek gemide plan varsa Edit / Delete, yoksa Create (THETIS); prototip satırda eski menü
+  if (s._imo && CURRENT_ME?.workspace === 'Dogrulayici') return openVerifierShipActions(btn, s, sub, off);
   if (s._imo && s.inFleet === false) {
     popup(btn, `<div class="item disabled" aria-disabled="true">Ship</div>
       ${s._er ? `<div class="item">MRV Emission Report <span>›</span>${sub([['er-view', 'View']])}</div>` : off('MRV Emission Report')}`,
@@ -1315,6 +1333,8 @@ function partnerBandHtml() {
   return list.some(p => p.status === 'Established') ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
 }
 function cfgPartnerBand() {
+  if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.detailsPending)
+    return '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Verifier company are still pending. Please configure verifier company details in the Config menu</div>';
   if (CURRENT_ME?.workspace !== 'Sirket') return '';
   return `<div id="cfgPartnerBand">${PARTNERSHIPS ? partnerBandHtml() : ''}</div>`;
 }
@@ -5523,7 +5543,7 @@ function renderPublic(page, sub) {
   if (page === 'eumrv') {
     $('#view').innerHTML = publicLanding();
     // Ana sayfadaki Login de sağ üstteki gerçek girişi (kullanıcı adı + parola) açar
-    $('#loginBtn').onclick = e => { e.stopPropagation(); openLogin(); };
+    $('#loginBtn').onclick = e => { e.stopPropagation(); openLogin(); };   // → #public/login
     $('#registerBtn').onclick = () => { location.hash = '#public/register'; };
     bindPublicLinks();
   } else if (page === 'emission-report') {
@@ -5536,6 +5556,8 @@ function renderPublic(page, sub) {
     bindPublicLinks();
   } else if (page === 'activate') {
     renderActivateAccount(sub || '');
+  } else if (page === 'login') {
+    renderLoginForm();
   } else if (page === 'faq') {
     $('#view').innerHTML = faqPage();
     document.querySelectorAll('.faq-q').forEach(q => q.onclick = () => {
@@ -5703,7 +5725,7 @@ const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
-               nav: ['verification', 'mplans', 'config', 'support'], home: '#private/verification' },
+               nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
@@ -7884,7 +7906,7 @@ function route() {
   else if (LIST_PAGES[section]) {
     renderListPage(section);
     // My Fleet'e her dönüşte gerçek ER durumlarını tazele (Submit sonrası güncel görünsün)
-    if (section === 'myfleet' && CURRENT_ME?.workspace === 'Sirket')
+    if (section === 'myfleet' && ['Sirket', 'Dogrulayici'].includes(CURRENT_ME?.workspace))
       applyReportStatuses().then(changed => { if (changed && location.hash === '#private/myfleet') renderListPage('myfleet'); });
   }
   else {
@@ -7937,13 +7959,18 @@ async function loadRealShips(me) {
       const r = await api.fleet();
       list = r.ships.map((s, i) => mapRealShip(s, i, me, s.assignments, me.organizationName));
       FORMER_SHIPS = (r.formerShips || []).map((s, i) => ({ ...mapRealShip(s, 1000 + i, me, [], me.organizationName), inFleet: false }));
+    } else if (me.workspace === 'Dogrulayici') {
+      // THETIS: doğrulayıcı filosunu şirketler kurar — yalnız atandığı gemiler (kapsam + şirket)
+      const r = await api.ships();
+      list = r.ships.map((s, i) => mapRealShip(s, i, me, (s.scopes || []).map(sc => ({ regime: sc === 'FuelEu' ? 'FuelEu' : 'Mrv', verifierName: me.organizationName })), ''));
+      FORMER_SHIPS = [];
     } else {
       const r = await api.ships();
       list = r.ships.map((s, i) => mapRealShip(s, i, me, [], ''));
     }
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));
-    if (me.workspace === 'Sirket') await applyReportStatuses();
+    if (me.workspace === 'Sirket' || me.workspace === 'Dogrulayici') await applyReportStatuses();
   } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
 }
 
@@ -8027,37 +8054,43 @@ async function doLogout() {
   route();
 }
 function openLogin() {
-  let demoButtons = '';
-  if (import.meta.env.DEV) {
-    const demos = [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
-      ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']];
-    demoButtons = `<div style="margin-top:8px">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Demo kullanıcıları (parola: Deneme!123)</div>
-      ${demos.map(([u, l]) => `<button type="button" class="btn dark" data-u="${u}" style="display:block;width:100%;text-align:left;margin-bottom:4px">${l}</button>`).join('')}
-    </div>`;
-  }
-  const body = `
-    <div class="form-row"><label for="loginUser">Kullanıcı adı</label>
-      <div class="fr-field"><input type="text" id="loginUser"></div></div>
-    <div class="form-row"><label for="loginPass">Parola</label>
-      <div class="fr-field"><input type="password" id="loginPass"></div></div>
-    <p id="loginErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>
-    ${demoButtons}`;
-  const foot = `<button class="btn dark" id="loginGo">Giriş yap</button><button class="btn" id="loginCancel">Kapat</button>`;
-  const m = modal('MRV-TR — Giriş', body, foot);
-  const go = async (u, p) => {
-    try { const me = await api.login(u, p); m.close(); await enterPrivate(me); }
-    catch (err) { $('#loginErr').textContent = (err && err.message) || 'Giriş başarısız'; }
-  };
-  $('#loginGo').onclick = () => go($('#loginUser').value.trim(), $('#loginPass').value);
-  $('#loginCancel').onclick = m.close;
-  $('#loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') go($('#loginUser').value.trim(), $('#loginPass').value); });
-  if (import.meta.env.DEV) {
-    m.el.querySelectorAll('[data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
-  }
-  $('#loginUser').focus();
+  if (location.hash === '#public/login') renderLoginForm();
+  else location.hash = '#public/login';
 }
-
+// THETIS "Login form": Username, Password, I'm not a robot, unutulan parola/kullanıcı adı bağlantıları, Enter
+function renderLoginForm() {
+  document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.remove('active'));
+  const demos = import.meta.env.DEV ? [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
+    ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']] : [];
+  $('#view').innerHTML = `<section class="public-page login-page">
+      <h2 class="pub-title">Login form</h2>
+      <form class="login-form" id="lgForm" novalidate><div class="login-grid">
+        <label for="lgUser">Username</label><input id="lgUser" autocomplete="username" maxlength="256">
+        <label for="lgPass">Password</label><input id="lgPass" type="password" autocomplete="current-password">
+        <span></span><label class="reg-robot"><input type="checkbox" id="lgRobot"><span>I'm not a robot</span></label>
+        <span></span><div class="login-links">
+          <a class="plink" data-info="Please contact the System Support team to reset your password.">I have forgotten my password</a>
+          <a class="plink" data-info="Please contact the System Support team to recover your username.">I have forgotten my username</a></div>
+        <span></span><div><button type="submit" class="btn" id="lgEnter" disabled>Enter</button>
+          <p class="er-create-error" id="lgErr" role="alert" hidden></p></div>
+      </div></form>
+      ${demos.length ? `<div class="login-demo"><span>Demo kullanıcıları (parola: Deneme!123)</span>${demos.map(([u, l]) =>
+        `<button type="button" class="btn" data-u="${u}">${l}</button>`).join('')}</div>` : ''}
+    </section>`;
+  document.querySelectorAll('.login-page [data-info]').forEach(a => a.onclick = e => { e.preventDefault(); toast(a.dataset.info); });
+  const enter = $('#lgEnter'), err = $('#lgErr');
+  const sync = () => { enter.disabled = !($('#lgRobot').checked && $('#lgUser').value.trim() && $('#lgPass').value); };
+  ['#lgUser', '#lgPass'].forEach(s => $(s).oninput = sync);
+  $('#lgRobot').onchange = sync;
+  const go = async (u, p) => {
+    err.hidden = true; enter.disabled = true;
+    try { const me = await api.login(u, p); await enterPrivate(me); }
+    catch (ex) { err.textContent = (ex && ex.message) || 'Invalid username or password.'; err.hidden = false; sync(); }
+  };
+  $('#lgForm').onsubmit = e => { e.preventDefault(); if (!enter.disabled) go($('#lgUser').value.trim(), $('#lgPass').value); };
+  document.querySelectorAll('.login-demo [data-u]').forEach(b => b.onclick = () => go(b.dataset.u, 'Deneme!123'));
+  $('#lgUser').focus();
+}
 // Filoyu gerçek /api/fleet'ten yeniden yükle + grid'i tazele (atama/dönem değişince)
 async function reloadFleet() {
   if (CURRENT_ME) await loadRealShips(CURRENT_ME);

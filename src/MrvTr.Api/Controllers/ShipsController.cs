@@ -64,6 +64,30 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag })
             .ToListAsync();
 
+        if (org.Type == OrganizationType.Dogrulayici)
+        {
+            // THETIS doğrulayıcı My Fleet: filoyu şirketler kurar (atama); satırda atanan kapsamlar + kapsamı üstlenen şirket
+            var ids = ships.Select(s => s.Id).ToList();
+            var asg = await db.VerifierAssignments
+                .Where(a => a.VerifierId == org.Id && ids.Contains(a.ShipId) && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
+                .Select(a => new { a.ShipId, a.Regime }).ToListAsync();
+            var holders = await db.ResponsibilityPeriods
+                .Where(rp => ids.Contains(rp.ShipId) && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
+                .Select(rp => new { rp.ShipId, rp.Scope, company = rp.Company.Name }).ToListAsync();
+            var rows = ships.Select(s =>
+            {
+                var scopes = asg.Where(a => a.ShipId == s.Id).Select(a => LegalScopes.Of(a.Regime)).Distinct().OrderBy(x => x).ToList();
+                return new
+                {
+                    s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
+                    scopes = scopes.Select(x => x.ToString()),
+                    scopeCompanies = holders.Where(h => h.ShipId == s.Id && scopes.Contains(h.Scope))
+                        .Select(h => new { scope = h.Scope.ToString(), h.company, mine = false }),
+                };
+            }).ToList();
+            return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });
+        }
+
         return Ok(new { workspace = org.Type.ToString(), count = ships.Count, ships });
     }
 }

@@ -77,7 +77,11 @@ public class AuthController(
             organizationId = user.OrganizationId,
             organizationName = org?.Name,
             workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
-            orgRole = user.Role.ToString()
+            orgRole = user.Role.ToString(),
+            // THETIS mesaj panosu: doğrulayıcı kurum künyesi (principal place of business / NAB / akreditasyon) girilmemiş
+            detailsPending = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici
+                && (string.IsNullOrWhiteSpace(org.PrincipalPlaceOfBusiness) || string.IsNullOrWhiteSpace(org.Nab)
+                    || string.IsNullOrWhiteSpace(org.AccreditationNumber)),
         };
     }
 }
