@@ -2084,9 +2084,24 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 #cvLogoBox { align-items: center; gap: 12px; }
 .cv-logo-name { flex: 1; font-size: 12.5px; }
 .cv-logo-img { max-width: 140px; max-height: 48px; object-fit: contain; }
-.cfg-vgrid td:nth-child(3) { max-width: none; overflow: visible; white-space: normal; text-overflow: clip; min-width: 220px; }
+.cfg-vergrid td:nth-child(3) { max-width: none; overflow: visible; white-space: normal; text-overflow: clip; min-width: 220px; }
 .cfg-dialog [data-cv-pane] .cfg-grid { table-layout: fixed; min-width: 0; }
 .cfg-dialog [data-cv-pane] .cfg-grid th:first-child, .cfg-dialog [data-cv-pane] .cfg-grid td:first-child { width: 120px; }
 .cfg-dialog [data-cv-pane] .cfg-grid th { white-space: normal; }
 .cp-grid { grid-template-columns: 130px 276px; }
 #cpOut { margin-left: 6px; }
+
+/* Akreditasyon (THETIS Config › Verifiers › Accreditations) */
+.acc-ok { color: #3aa53a; font-size: 18px; font-weight: 700; }
+.cfg-vergrid td:last-child, .acc-grid td:last-child { text-align: center; }
+.acc-grid { table-layout: fixed; }
+.acc-status .k { color: var(--muted); }
+.acc-status > div { display: flex; align-items: center; gap: 10px; }
+.acc-tip { width: 18px; height: 18px; border-radius: 50%; border: 0; background: #1d9bb0; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; padding: 0; cursor: help; }
+.acc-hist-title { margin: 18px 0 6px; font-weight: 500; font-size: 15px; }
+.acc-dialog .acc-hist { table-layout: fixed; min-width: 0; }
+.acc-notify-dialog p { margin: 0 0 12px; }
+.acc-notify-btns { display: flex; gap: 8px; justify-content: center; width: 100%; }
+.adm-acc { table-layout: auto; }
+.adm-acc .adm-obs { max-width: 320px; white-space: normal; }
+.acc-form input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }

@@ -42,6 +42,14 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
 
+    // THETIS: Pending akreditasyonla MP/ER görüntülenir; değerlendirme / doğrulama yalnız Accredited (Yetkili)
+    private Task<bool> AssignedVerifierAccredited(Guid shipId, Regime regime, Guid accountId) =>
+        db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
+            && (a.VerifierId == accountId || a.Verifier.ParentOrganizationId == accountId)
+            && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)
+            && db.VerifierAuthorizations.Any(va => va.VerifierId == a.VerifierId && va.Regime == regime
+                && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today)));
+
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
         db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
             && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
@@ -446,6 +454,11 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
         if (!authorized)
             return await RejectAndCommit(StatusCodes.Status403Forbidden, "Bu geçiş için yetkiniz yok.",
                 req.Note ?? "Yetkisiz aktör.");
+
+        if (trigger is ErTrigger.Dogrula or ErTrigger.OlumsuzSonucla
+            && !await AssignedVerifierAccredited(report.ShipId, report.Regime, org.Id))
+            return await RejectAndCommit(StatusCodes.Status403Forbidden,
+                "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Akreditasyon Accredited değil.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
         if (trigger == ErTrigger.Gonder && !await HasActiveAssignment(report.ShipId, report.Regime, null))

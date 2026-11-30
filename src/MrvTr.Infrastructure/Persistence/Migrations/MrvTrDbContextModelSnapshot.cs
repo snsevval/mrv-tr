@@ -154,6 +154,38 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.AccreditationStatusEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccreditationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int?>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccreditationId");
+
+                    b.ToTable("AccreditationStatusEvents");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Activity.FuelEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1003,6 +1035,51 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("UserRegistrations");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.VerifierAccreditation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("AccreditationDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Nab")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Observations")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("VerifierId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VerifierId", "IsActive");
+
+                    b.ToTable("VerifierAccreditations");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.VerifierAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1328,6 +1405,15 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.AccreditationStatusEvent", b =>
+                {
+                    b.HasOne("MrvTr.Domain.VerifierAccreditation", null)
+                        .WithMany("Events")
+                        .HasForeignKey("AccreditationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Activity.FuelEntry", b =>
                 {
                     b.HasOne("MrvTr.Domain.Activity.Voyage", "Voyage")
@@ -1530,6 +1616,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Ship");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.VerifierAccreditation", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Verifier")
+                        .WithMany()
+                        .HasForeignKey("VerifierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Verifier");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.VerifierAssignment", b =>
                 {
                     b.HasOne("MrvTr.Domain.Ship", "Ship")
@@ -1613,6 +1710,11 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>
+                {
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.VerifierAccreditation", b =>
                 {
                     b.Navigation("Events");
                 });

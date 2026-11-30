@@ -116,6 +116,14 @@ public static class DbSeeder
                 new ResponsibilityPeriod { Ship = s3, Company = company1, StartDate = start, Scope = scope },
                 new ResponsibilityPeriod { Ship = s4, Company = company2, StartDate = start, Scope = scope });
 
+        // --- THETIS akreditasyon kaydı: sistem yöneticisi "Accredited" olarak onaylamış ---
+        db.VerifierAccreditations.Add(new VerifierAccreditation
+        {
+            Verifier = verifier, Number = "AB-0343-DOG", Nab = "TÜRKAK", AccreditationDate = start, Status = AccreditationStatus.Accredited,
+            IsActive = true, NotifiedAt = DateTime.UtcNow,
+            Events = [new AccreditationStatusEvent { UserName = "Sistem Yöneticisi", Entity = "System Admin", Status = AccreditationStatus.Accredited }],
+        });
+
         // --- Doğrulayıcı yetkisi (akreditasyon durumu): verifier MRV ve ETS'te 'Yetkili' (DCS'te değil) ---
         db.VerifierAuthorizations.AddRange(
             new VerifierAuthorization { Verifier = verifier, Regime = Regime.Mrv, Status = VerifierAuthorizationStatus.Yetkili, StartDate = start },

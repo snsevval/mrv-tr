@@ -27,6 +27,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<UserRegistration> UserRegistrations => Set<UserRegistration>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
+    public DbSet<VerifierAccreditation> VerifierAccreditations => Set<VerifierAccreditation>();
+    public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
@@ -96,6 +98,21 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ShipId, x.VerifierId, x.Regime });
+        });
+
+        builder.Entity<VerifierAccreditation>(e =>
+        {
+            e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Number).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Nab).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Observations).HasMaxLength(2000);
+            e.HasMany(x => x.Events).WithOne().HasForeignKey(x => x.AccreditationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.VerifierId, x.IsActive });
+        });
+        builder.Entity<AccreditationStatusEvent>(e =>
+        {
+            e.Property(x => x.UserName).HasMaxLength(256);
+            e.Property(x => x.Entity).HasMaxLength(40);
         });
 
         builder.Entity<VerifierAuthorization>(e =>

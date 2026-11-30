@@ -57,12 +57,14 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         var (me, org, error) = await VerifierAccountAsync(false);
         if (error is not null) return error;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // THETIS "Registered by": Ad (e-posta)
         var registeredBy = await db.Users.Where(u => u.OrganizationId == org!.Id && u.Role == OrgRole.KurumYoneticisi)
-            .OrderBy(u => u.UserName).Select(u => u.FullName).FirstOrDefaultAsync();
+            .OrderBy(u => u.UserName).Select(u => u.FullName + (u.Email != null && u.Email != "" ? " (" + u.Email + ")" : "")).FirstOrDefaultAsync();
         var list = await VerifierCompanies(db, org!.Id).OrderBy(o => o.Name).Select(o => new
         {
             id = o.Id, number = o.ImoCompanyNumber, name = o.Name, address = o.Address, city = o.City, country = o.Country,
             principalPlaceOfBusiness = o.PrincipalPlaceOfBusiness, logo = o.Logo, nab = o.Nab, accNo = o.AccreditationNumber,
+            accStatus = db.VerifierAccreditations.Where(a => a.VerifierId == o.Id && a.IsActive).Select(a => a.Status).FirstOrDefault(),
             companiesPartnerships = db.VerifierPartnerships.Count(p => p.VerifierId == o.Id && p.Status == PartnershipStatus.Established),
             shipsUnderAssessment = db.VerifierAssignments.Where(a => a.VerifierId == o.Id && a.StartDate <= today
                 && (a.EndDate == null || a.EndDate > today)).Select(a => a.ShipId).Distinct().Count(),
@@ -72,11 +74,12 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
             canEdit = me!.Role == OrgRole.KurumYoneticisi,
             verifiers = list.Select(v =>
             {
-                var accredited = !string.IsNullOrWhiteSpace(v.nab) && !string.IsNullOrWhiteSpace(v.accNo);
+                // Accredited by EU NAB: etkin akreditasyon Accredited; başlıktaki "Accreditation body" Accredited / Pending iken
+                var accredited = v.accStatus == AccreditationStatus.Accredited;
                 return new
                 {
                     v.id, v.number, v.name, v.address, v.city, v.country, v.principalPlaceOfBusiness, v.logo, registeredBy,
-                    accreditationBody = accredited ? v.nab : null, accreditationNumber = accredited ? v.accNo : null,
+                    accreditationBody = v.nab, accreditationNumber = v.accNo, accreditationStatus = v.accStatus?.ToString(),
                     v.companiesPartnerships, v.shipsUnderAssessment, accredited,
                 };
             }),

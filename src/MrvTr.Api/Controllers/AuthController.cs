@@ -102,7 +102,7 @@ public class AuthController(
         var isVerifier = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici;
         var verifierCompanies = isVerifier
             ? await ConfigController.VerifierCompanies(db, org!.Id)
-                .Select(o => o.Nab != null && o.Nab != "" && o.AccreditationNumber != null && o.AccreditationNumber != "")
+                .Select(o => db.VerifierAccreditations.Any(a => a.VerifierId == o.Id))
                 .ToListAsync()
             : new List<bool>();
         var flags = await db.UserClaims.Where(c => c.UserId == user.Id

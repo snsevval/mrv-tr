@@ -114,9 +114,9 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
 
         var auths = await db.VerifierAuthorizations
-            .Where(va => va.Status == VerifierAuthorizationStatus.Yetkili
+            .Where(va => (va.Status == VerifierAuthorizationStatus.Yetkili || va.Status == VerifierAuthorizationStatus.Basvuruldu)
                 && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today))
-            .Select(va => new { va.VerifierId, va.Verifier, va.Regime })
+            .Select(va => new { va.VerifierId, va.Verifier, va.Regime, va.Status })
             .ToListAsync();
 
         // THETIS "Registered By": doğrulayıcı kurumunu kaydeden (ilk) kullanıcı — ad (e-posta)
@@ -134,6 +134,7 @@ public partial class FleetController : ControllerBase
                     id = v.Id, name = v.Name, regimes = g.Select(x => x.Regime).ToList(),
                     number = v.ImoCompanyNumber, address = v.Address, city = v.City, country = v.Country,
                     principalPlace = v.PrincipalPlaceOfBusiness, nab = v.Nab, accreditationNumber = v.AccreditationNumber,
+                    accreditation = g.Any(x => x.Status == VerifierAuthorizationStatus.Yetkili) ? "Accredited" : "Pending",
                     registeredBy = r is null ? null : $"{r.FullName ?? r.UserName}{(string.IsNullOrEmpty(r.Email) ? "" : $" ({r.Email})")}",
                 };
             });
@@ -262,7 +263,7 @@ public partial class FleetController : ControllerBase
         // Rapor: yalnız o rejimde AKTİF 'Yetkili' durumu olan kuruluş atanabilir
         bool authorized = await db.VerifierAuthorizations.AnyAsync(va =>
             va.VerifierId == verifier.Id && va.Regime == req.Regime
-            && va.Status == VerifierAuthorizationStatus.Yetkili
+            && (va.Status == VerifierAuthorizationStatus.Yetkili || va.Status == VerifierAuthorizationStatus.Basvuruldu)
             && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today));
         if (!authorized)
             return UnprocessableEntity(new { message = "Bu kuruluş seçilen rejimde yetkili değil." });

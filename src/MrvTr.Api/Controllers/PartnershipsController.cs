@@ -101,7 +101,12 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (string.IsNullOrWhiteSpace(req.CompanyRef) || string.IsNullOrWhiteSpace(req.VerifierNumber))
             return BadRequest(new { message = "Company and verifier are required." });
         // THETIS: ortaklık için doğrulayıcının akreditasyon durumu Accredited veya Pending olmalı
-        if (req.Accreditation is not ("Accredited" or "Pending"))
+        // (sistemde kayıtlı doğrulayıcıda durum veritabanından okunur)
+        var accreditation = req.VerifierId is Guid known
+            ? (await AccreditationSync.EffectiveStatusAsync(db, known))?.ToString() ?? (await db.VerifierAuthorizations.AnyAsync(va =>
+                va.VerifierId == known && va.Status == VerifierAuthorizationStatus.Yetkili && va.EndDate == null) ? "Accredited" : null)
+            : req.Accreditation;
+        if (accreditation is not ("Accredited" or "Pending"))
             return UnprocessableEntity(new { message = "To establish a partnership, verifier accreditation status has to be Accredited or Pending." });
         var exists = await db.VerifierPartnerships.AnyAsync(p => p.CompanyId == org.Id && p.CompanyRef == req.CompanyRef
             && p.VerifierNumber == req.VerifierNumber && (p.Status == PartnershipStatus.Pending || p.Status == PartnershipStatus.Established));

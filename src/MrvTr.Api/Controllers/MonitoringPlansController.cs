@@ -44,6 +44,14 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
 
+    // THETIS: Pending akreditasyonla MP/ER görüntülenir; değerlendirme / doğrulama yalnız Accredited (Yetkili)
+    private Task<bool> AssignedVerifierAccredited(Guid shipId, Regime regime, Guid accountId) =>
+        db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
+            && (a.VerifierId == accountId || a.Verifier.ParentOrganizationId == accountId)
+            && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)
+            && db.VerifierAuthorizations.Any(va => va.VerifierId == a.VerifierId && va.Regime == regime
+                && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today)));
+
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
         db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
             && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
@@ -598,6 +606,9 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                 "Bu geçiş için yetkiniz yok.", note ?? "Yetkisiz aktör.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart (yoksa plan doğrulayıcıya ulaşamaz)
+        if (trigger == MpTrigger.Degerlendir && !await AssignedVerifierAccredited(plan.ShipId, plan.Regime, org.Id))
+            return await Reject(plan, trigger, org, user, StatusCodes.Status403Forbidden,
+                "The monitoring plan can only be assessed when the accreditation status is Accredited.", note ?? "Akreditasyon Accredited değil.");
         if (trigger == MpTrigger.DogrulayiciyaGonder && !await HasActiveAssignment(plan.ShipId, plan.Regime, null))
             return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
                 "Önce bu rejim için yetkili doğrulayıcı atayın.", note ?? "Atanmış doğrulayıcı yok.");

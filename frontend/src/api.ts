@@ -27,6 +27,25 @@ export interface Ship {
   flag?: string
 }
 
+export interface AccreditationEvent { at: string; user: string; entity: string; status: string | null }
+export interface Accreditation {
+  id: string
+  verifierId: string
+  number: string
+  nab: string
+  accreditationDate: string
+  observations: string | null
+  status: string | null
+  active: boolean
+  notifiedAt: string | null
+  history: AccreditationEvent[]
+}
+export interface AdminAccreditation extends Omit<Accreditation, 'verifierId'> {
+  verifier: string
+  verifierNumber: string | null
+  verifierCountry: string | null
+}
+
 export interface ConfigVerifier {
   id: string
   number: string | null
@@ -42,6 +61,7 @@ export interface ConfigVerifier {
   companiesPartnerships: number
   shipsUnderAssessment: number
   accredited: boolean
+  accreditationStatus?: string | null
 }
 
 export interface ShipsResponse {
@@ -455,6 +475,20 @@ async function ok<T>(r: Response): Promise<T> {
 }
 
 export const api = {
+  // Akreditasyon: doğrulayıcı kaydı girer; sistem yöneticisi durumu belirler
+  async accreditations(verifierId: string): Promise<{ accreditations: Accreditation[] }> {
+    return ok<{ accreditations: Accreditation[] }>(await fetch(`/api/config/verifiers/${encodeURIComponent(verifierId)}/accreditations`, opts))
+  },
+  async saveAccreditation(verifierId: string, body: Record<string, unknown>, id?: string): Promise<Accreditation> {
+    const base = `/api/config/verifiers/${encodeURIComponent(verifierId)}/accreditations`
+    return ok<Accreditation>(await fetch(id ? `${base}/${encodeURIComponent(id)}` : base, id ? { ...jsonPost(body), method: 'PUT' } : jsonPost(body)))
+  },
+  async adminAccreditations(): Promise<{ accreditations: AdminAccreditation[] }> {
+    return ok<{ accreditations: AdminAccreditation[] }>(await fetch('/api/admin/accreditations', opts))
+  },
+  async setAccreditationStatus(id: string, status: string): Promise<void> {
+    await ok(await fetch(`/api/admin/accreditations/${encodeURIComponent(id)}/status`, { ...jsonPost({ status }), method: 'PUT' }))
+  },
   // Config > Verifiers (doğrulayıcı kurum künyesi)
   async configVerifiers(): Promise<{ canEdit: boolean; verifiers: ConfigVerifier[] }> {
     return ok<{ canEdit: boolean; verifiers: ConfigVerifier[] }>(await fetch('/api/config/verifiers', opts))

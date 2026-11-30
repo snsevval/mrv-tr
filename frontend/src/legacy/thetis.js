@@ -1561,11 +1561,11 @@ async function cfgVerifiersTab(body) {
   catch (e) { body.innerHTML = `<p role="alert">${esc((e && e.message) || 'The verifiers could not be loaded.')}</p>`; return; }
   if (!body.isConnected) return;
   const list = r.verifiers || [];
-  body.innerHTML = `<table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Country</th>
+  body.innerHTML = `<table class="grid cfg-grid cfg-vergrid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Country</th>
       <th>Companies partnerships</th><th>Ships under assessment</th><th>Accredited by EU NAB</th></tr></thead>
     <tbody>${list.length ? list.map((v, i) => `<tr><td><button class="btn split" data-cfg-ver="${i}">Actions<i></i></button></td>
       <td>${esc(v.number || '')}</td><td>${esc(v.name)}</td><td>${esc(v.country || '')}</td><td>${v.companiesPartnerships}</td>
-      <td>${v.shipsUnderAssessment}</td><td>${v.accredited ? 'Yes' : ''}</td></tr>`).join('') : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
+      <td>${v.shipsUnderAssessment}</td><td>${v.accredited ? '<span class="acc-ok" aria-label="Yes">✔</span>' : ''}</td></tr>`).join('') : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(list.length ? 1 : 0, list.length ? 1 : 0, !list.length)}<span class="cfg-count">${list.length
       ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div>
     ${r.canEdit ? '<div class="pagebtns"><button class="btn" id="cfgAddVer">Add Verifier</button></div>' : ''}`;
@@ -1618,15 +1618,16 @@ function openCfgVerifier(existing, onSaved) {
     };
   };
   drawLogo();
-  $('#cvClose', el).onclick = m.close;
+  // akreditasyon değiştiyse kapatınca liste + mesaj panosu tazelenir
+  let accrChanged = false;
+  $('#cvClose', el).onclick = () => { m.close(); if (accrChanged) onSaved(); };
   const showTab = async t => {
     el.querySelectorAll('[data-cv-tab]').forEach(b => b.classList.toggle('active', b.dataset.cvTab === t));
     el.querySelectorAll('[data-cv-pane]').forEach(x => { x.hidden = x.dataset.cvPane !== t; });
     $('#cvSave', el).hidden = t !== 'details';
     const pane = $(`[data-cv-pane="${t}"]`, el);
-    if (t === 'accr') pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Accreditation body</th><th>Accreditation number</th></tr></thead>
-      <tbody>${v.accredited ? `<tr><td>${esc(v.accreditationBody)}</td><td>${esc(v.accreditationNumber)}</td></tr>` : '<tr><td colspan="2">No records found!</td></tr>'}</tbody></table>`;
-    if (t === 'docs') pane.innerHTML = '<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead><tbody><tr><td colspan="3">No records found!</td></tr></tbody></table>';
+    if (t === 'accr') cfgDrawAccreditations(pane, v, () => { accrChanged = true; });
+    if (t === 'docs') cfgDrawVerifierDocs(pane, v);
     if (t === 'partners') renderVerifierPartnerships(pane, v.id);
   };
   el.querySelectorAll('[data-cv-tab]').forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.cvTab); });
@@ -1648,6 +1649,122 @@ function verifierPendingBand(all) {
   band.innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
 }
 // Doğrulayıcı kurumu penceresi › Companies partnerships: o kurumun ortaklıkları (View / Accept / Reject)
+// ---- Accreditations (THETIS): Date ↑ · NAB · Number · Accreditation status · Active; Add accreditation ----
+const ACC_STATUS_TIP = 'Accreditation status is set by the System Administrator after consulting the National Accreditation Body. '
+  + 'Accredited: companies can select the verifier, MP and ER can be consulted, assessed and verified. '
+  + 'Pending: companies can select the verifier and MP and ER can be consulted, but not assessed or verified. '
+  + 'Not confirmed, Suspended, Withdrawn: none of these actions are possible.';
+const ACC_STATUS_LABEL = { Accredited: 'Accredited', Pending: 'Pending', NotConfirmed: 'Not confirmed', Suspended: 'Suspended', Withdrawn: 'Withdrawn' };
+const accDate = d => d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '';
+const accStamp = v => { if (!v) return ''; const d = new Date(v); return `${fmtDMY(v)}<br>${d.toTimeString().slice(0, 5)}`; };
+async function cfgDrawAccreditations(pane, v, changed) {
+  pane.innerHTML = '<p role="status">Loading…</p>';
+  let list;
+  try { list = (await api.accreditations(v.id)).accreditations || []; }
+  catch (e) { pane.innerHTML = `<p role="alert">${esc((e && e.message) || 'The accreditations could not be loaded.')}</p>`; return; }
+  const canEdit = CURRENT_ME?.orgRole === 'KurumYoneticisi';
+  pane.innerHTML = `<table class="grid cfg-grid acc-grid"><thead><tr><th></th><th>Date ↑</th><th>NAB</th><th>Number</th><th>Accreditation status</th><th>Active</th></tr></thead>
+    <tbody>${list.length ? list.map((a, i) => `<tr><td><button type="button" class="btn split" data-acc="${i}">Actions<i></i></button></td>
+      <td>${esc(accDate(a.accreditationDate))}</td><td class="cfg-ellipsis" title="${esc(a.nab)}">${esc(a.nab)}</td><td>${esc(a.number)}</td>
+      <td>${esc(ACC_STATUS_LABEL[a.status] || '')}</td><td>${a.active ? '<span class="acc-ok" aria-label="Active">✔</span>' : ''}</td></tr>`).join('')
+      : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+    ${canEdit ? '<div class="pagebtns"><button type="button" class="btn" id="accAdd">Add accreditation</button></div>' : ''}`;
+  const reload = () => { changed(); cfgDrawAccreditations(pane, v, changed); };
+  if ($('#accAdd', pane)) $('#accAdd', pane).onclick = () => openAccreditation(v, null, list.length === 0, reload);
+  pane.onclick = e => {
+    const b = e.target.closest('[data-acc]'); if (!b) return; e.stopPropagation();
+    const a = list[Number(b.dataset.acc)];
+    popup(b, `<div class="item${canEdit ? '' : ' disabled'}" data-go="edit">Edit</div>`, () => { if (canEdit) openAccreditation(v, a, false, reload); });
+  };
+}
+function openAccreditation(v, a, first, onSaved) {
+  const x = a || { number: '', nab: '', accreditationDate: '', observations: '', status: null, active: true, history: [] };
+  const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
+  const today = new Date().toISOString().slice(0, 10);
+  const m = modal('Accreditation', `<form class="cfg-form acc-form" onsubmit="return false" autocomplete="off">
+      ${row('acNum', 'Accreditation Number', true, `<input id="acNum" maxlength="100" value="${esc(x.number)}">`)}
+      ${row('acNab', 'NAB', true, `<input id="acNab" maxlength="200" value="${esc(x.nab)}">`)}
+      ${row('acDate', 'Date of Accreditation', true, `<input id="acDate" type="date" max="${today}" value="${esc(x.accreditationDate || '')}">`)}
+      ${row('acObs', 'Observations', false, `<textarea id="acObs" rows="3" maxlength="2000">${esc(x.observations || '')}</textarea>`)}
+      <div class="cfg-row acc-status"><span class="k">Accreditation status</span><div><button type="button" class="acc-tip" aria-label="About accreditation status" data-tip="${esc(ACC_STATUS_TIP)}">?</button>
+        <b>${esc(ACC_STATUS_LABEL[x.status] || '')}</b></div></div>
+      <div class="cfg-row"><label for="acActive">Active Accreditation</label><div><input type="checkbox" id="acActive"${x.active || first ? ' checked' : ''}${first ? ' disabled' : ''}></div></div>
+      <p class="er-create-error" id="acErr" role="alert" hidden></p>
+    </form>
+    <h4 class="acc-hist-title">Accreditation Status history</h4>
+    <table class="grid cfg-grid acc-hist"><thead><tr><th>Date ↓</th><th>User</th><th>Entity</th><th>Accreditation status</th></tr></thead>
+      <tbody>${x.history.length ? x.history.map(h => `<tr><td>${accStamp(h.at)}</td><td>${esc(h.user)}</td><td>${esc(h.entity)}</td><td>${esc(ACC_STATUS_LABEL[h.status] || '')}</td></tr>`).join('')
+        : '<tr><td colspan="4"></td></tr>'}</tbody></table>
+    <div class="pager">${pagerHtml(x.history.length ? 1 : 0, x.history.length ? 1 : 0, !x.history.length)}<span class="cfg-count">${x.history.length
+      ? `Displaying 1 - ${x.history.length} of ${x.history.length}` : 'No data to display'}</span></div>`,
+    '<button type="button" class="btn" id="acSave">Save</button><button type="button" class="btn" id="acClose">Close</button>',
+    { stacked: true, className: 'cfg-dialog acc-dialog' });
+  const el = m.el, err = $('#acErr', el);
+  $('.acc-tip', el).onclick = e => { e.preventDefault(); toast(ACC_STATUS_TIP); };
+  $('#acClose', el).onclick = m.close;
+  const body = notify => ({ number: $('#acNum', el).value.trim(), nab: $('#acNab', el).value.trim(), accreditationDate: $('#acDate', el).value || null,
+    observations: $('#acObs', el).value.trim(), active: $('#acActive', el).checked, notify });
+  const save = async notify => {
+    try { await api.saveAccreditation(v.id, body(notify), a?.id); m.close(); toast(notify ? 'Accreditation saved. The System Administrator has been notified.' : 'Accreditation saved'); onSaved(); }
+    catch (e) { err.textContent = (e && e.message) || 'The accreditation could not be saved.'; err.hidden = false; }
+  };
+  $('#acSave', el).onclick = () => {
+    err.hidden = true;
+    const b = body(false), miss = [[b.number, 'Accreditation Number'], [b.nab, 'NAB'], [b.accreditationDate, 'Date of Accreditation']].filter(([val]) => !val).map(([, l]) => l);
+    if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
+    // THETIS "System Administrator notification": Save and notify · Save without notifying · Cancel
+    const w = modal('System Administrator notification', `<p>Accreditation Status needs to be confirmed by System Administrator by consulting the NAB website.</p>
+      <p>Verifier will only be able to submit information under this Accreditation record if Accreditation Status is set to Pending or Accredited.</p>
+      <p>Please indicate if you wish to save the Accreditation details and notify the System Administrator to proceed with the confirmation.</p>`,
+      '<span class="acc-notify-btns"><button type="button" class="btn" id="anYes">Save and notify</button><button type="button" class="btn" id="anNo">Save without notifying</button><button type="button" class="btn" id="anCancel">Cancel</button></span>',
+      { stacked: true, className: 'acc-notify-dialog' });
+    $('#anCancel', w.el).onclick = w.close;
+    $('#anYes', w.el).onclick = () => { w.close(); save(true); };
+    $('#anNo', w.el).onclick = () => { w.close(); save(false); };
+  };
+  $('#acNum', el).focus();
+}
+// Documents (THETIS): akreditasyonu destekleyen belgeler — Upload document / Delete (tarayıcıda saklanır)
+function cfgDrawVerifierDocs(pane, v) {
+  const key = 'verifierDocs:' + v.id;
+  let docs = []; try { docs = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { docs = []; }
+  const persist = () => { try { localStorage.setItem(key, JSON.stringify(docs)); } catch (e) { toast('The document could not be stored in this browser.'); } };
+  pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
+    <tbody>${docs.length ? docs.map((d, i) => `<tr><td><button type="button" class="btn" data-vdoc-del="${i}">Delete</button></td>
+      <td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
+    <div class="pagebtns"><button type="button" class="btn" id="vdocUp">Upload document</button><input type="file" id="vdocFile" hidden></div>`;
+  $('#vdocUp', pane).onclick = () => $('#vdocFile', pane).click();
+  $('#vdocFile', pane).onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    docs = [...docs, { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
+    persist(); cfgDrawVerifierDocs(pane, v);
+  };
+  pane.querySelectorAll('[data-vdoc-del]').forEach(b => b.onclick = () => {
+    docs = docs.filter((_, i) => i !== Number(b.dataset.vdocDel)); persist(); cfgDrawVerifierDocs(pane, v);
+  });
+}
+
+// ---- Sistem yöneticisi: akreditasyon onayı (NAB'a danışarak durum belirler) ----
+async function renderAdminAccreditations() {
+  $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Verifier accreditations</h2><div id="admAcc"><p role="status">Loading…</p></div></section>';
+  let list;
+  try { list = (await api.adminAccreditations()).accreditations || []; }
+  catch (e) { $('#admAcc').innerHTML = `<p role="alert">${esc((e && e.message) || 'The accreditations could not be loaded.')}</p>`; return; }
+  const box = $('#admAcc'); if (!box) return;
+  const opts = cur => ['', ...Object.keys(ACC_STATUS_LABEL)].map(k => `<option value="${k}"${k === (cur || '') ? ' selected' : ''}>${k ? ACC_STATUS_LABEL[k] : ''}</option>`).join('');
+  box.innerHTML = `<table class="grid cfg-grid adm-acc"><thead><tr><th>Verifier</th><th>Number</th><th>NAB</th><th>Date</th><th>Observations</th><th>Notified</th><th>Active</th><th>Accreditation status</th></tr></thead>
+    <tbody>${list.length ? list.map((a, i) => `<tr><td>${esc(a.verifier)}</td><td>${esc(a.number)}</td><td>${esc(a.nab)}</td><td>${esc(accDate(a.accreditationDate))}</td>
+      <td class="adm-obs">${esc(a.observations || '')}</td><td>${accStamp(a.notifiedAt)}</td><td>${a.active ? '<span class="acc-ok">✔</span>' : ''}</td>
+      <td><select data-adm-acc="${i}" aria-label="Accreditation status of ${esc(a.verifier)}">${opts(a.status)}</select></td></tr>`).join('')
+      : '<tr><td colspan="8">No records found!</td></tr>'}</tbody></table>`;
+  box.querySelectorAll('[data-adm-acc]').forEach(s => s.onchange = async () => {
+    const a = list[Number(s.dataset.admAcc)];
+    if (!s.value) { s.value = a.status || ''; return; }
+    try { await api.setAccreditationStatus(a.id, s.value); toast(`${a.verifier}: ${ACC_STATUS_LABEL[s.value]}`); renderAdminAccreditations(); }
+    catch (e) { toast((e && e.message) || 'The status could not be changed.'); s.value = a.status || ''; }
+  });
+}
+
 function renderVerifierPartnerships(body, verifierId) {
   const draw = async () => {
     const all = await loadPartnerships();
@@ -5817,6 +5934,7 @@ function renderVerifier(sub) {
 /* ===================== Roles & role-specific views ===================== */
 // Four user roles from the project document (Tablo 2.3 / 2.4): Company, Verifier, Flag State, Authority.
 const NAV_SVG = {
+  accreditations: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21l4.5-2.5 4.5 2.5-1.5-7.5"/></svg>',
   myfleet: '<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>',
   mycompanies: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 14.5h18M8 10v9"/></svg>',
   compliance: '<svg viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6.5h6zM19 7l-3 6.5h6zM2 13.5a3 3 0 0 0 6 0M16 13.5a3 3 0 0 0 6 0"/></svg>',
@@ -5832,7 +5950,7 @@ const NAV_SVG = {
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
-  myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
+  accreditations: 'Accreditations', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
   calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları', ereports: 'Emisyon Raporları',
 };
@@ -5843,10 +5961,11 @@ const ROLES = {
                nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
+  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
                nav: ['oversight', 'mplans', 'ereports', 'config', 'support'], home: '#private/oversight' },
 };
-const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrulayıcı)', flagstate: 'Flag State (Bayrak Devleti)', authority: 'Authority (Kurum)' };
+const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrulayıcı)', flagstate: 'Flag State (Bayrak Devleti)', authority: 'Authority (Kurum)', sysadmin: 'System admin (Sistem Yönetimi)' };
 
 function renderNav() {
   const R = ROLES[state.role];
@@ -7999,7 +8118,7 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { accreditations: renderAdminAccreditations, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
@@ -8037,7 +8156,7 @@ document.querySelectorAll('.navtoggle').forEach(b => b.onclick = e => {
 });
 // ===================== GERÇEK kimlik + veri (MRV-TR backend) =====================
 // Sahte rol anahtarı yerine gerçek giriş: kim olduğun (çalışma alanın) rolü belirler.
-const WS_ROLE = { Sirket: 'company', Dogrulayici: 'verifier', YetkiliIdare: 'authority', SistemYonetimi: 'authority' };
+const WS_ROLE = { Sirket: 'company', Dogrulayici: 'verifier', YetkiliIdare: 'authority', SistemYonetimi: 'sysadmin' };
 const WS_LABEL = { Sirket: 'Şirket', Dogrulayici: 'Doğrulayıcı', YetkiliIdare: 'Yetkili İdare', SistemYonetimi: 'Sistem Yönetimi' };
 let CURRENT_ME = null;
 
