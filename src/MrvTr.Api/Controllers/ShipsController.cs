@@ -86,7 +86,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                 .Select(a => new { a.ShipId, a.Regime, verifierName = a.Verifier.Name }).ToListAsync();
             var holders = await db.ResponsibilityPeriods
                 .Where(rp => ids.Contains(rp.ShipId) && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
-                .Select(rp => new { rp.ShipId, rp.Scope, company = rp.Company.Name }).ToListAsync();
+                .Select(rp => new { rp.ShipId, rp.Scope, company = rp.CompanyName ?? rp.Company.Name }).ToListAsync();
             var rows = ships.Select(s =>
             {
                 var scopes = asg.Where(a => a.ShipId == s.Id).Select(a => LegalScopes.Of(a.Regime)).Distinct().OrderBy(x => x).ToList();
@@ -109,7 +109,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             var ids = ships.Select(s => s.Id).ToList();
             var companies = await db.ResponsibilityPeriods
                 .Where(rp => ids.Contains(rp.ShipId) && rp.Scope == LegalScope.MrvEts && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
-                .Select(rp => new { rp.ShipId, company = rp.Company.Name }).ToListAsync();
+                .Select(rp => new { rp.ShipId, company = rp.CompanyName ?? rp.Company.Name }).ToListAsync();
             var verifiers = await db.VerifierAssignments
                 .Where(a => ids.Contains(a.ShipId) && a.Regime != Regime.FuelEu && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
                 .Select(a => new { a.ShipId, verifier = a.Verifier.Name }).ToListAsync();

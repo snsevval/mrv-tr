@@ -1161,8 +1161,14 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CompanyName")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
+
+                    b.Property<string>("Nature")
+                        .HasColumnType("text");
 
                     b.Property<int>("Scope")
                         .HasColumnType("integer");
@@ -1214,6 +1220,44 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Ships");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.ShipReleaseRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HolderCompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("NotifyOnRelease")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestedByUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RequestingCompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ShipId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShipId");
+
+                    b.ToTable("ShipReleaseRequests");
                 });
 
             modelBuilder.Entity("MrvTr.Domain.UserRegistration", b =>
@@ -1898,6 +1942,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Company");
+
+                    b.Navigation("Ship");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.ShipReleaseRequest", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Ship", "Ship")
+                        .WithMany()
+                        .HasForeignKey("ShipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Ship");
                 });

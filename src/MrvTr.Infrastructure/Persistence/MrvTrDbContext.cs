@@ -24,6 +24,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Ship> Ships => Set<Ship>();
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
+    public DbSet<ShipReleaseRequest> ShipReleaseRequests => Set<ShipReleaseRequest>();
     public DbSet<UserRegistration> UserRegistrations => Set<UserRegistration>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();

@@ -215,6 +215,9 @@ export interface ShipLookup {
   inActiveFleet?: boolean
   inMyFleet?: boolean
   freeScopes?: string[]
+  // THETIS: başka şirketin aktif sahip olduğu kapsamlar (ISM Company / Shipowner, Comments) · benim kapsamlarım
+  claims?: { scope: string; company: string; nature?: string | null }[]
+  myScopes?: string[]
   lastCompany?: string | null
   lastEndDate?: string | null
   partialReports?: { period: number; company: string; status: string; fromDate?: string | null; toDate?: string | null }[]
@@ -638,7 +641,11 @@ export const api = {
   async authorizedVerifiers(): Promise<{ verifiers: AuthorizedVerifier[] }> {
     return ok<{ verifiers: AuthorizedVerifier[] }>(await fetch('/api/fleet/verifiers', opts))
   },
-  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[] }): Promise<void> {
+  // THETIS Add ship › "Report ship in wrong company for …" (önceki şirkete e-posta; isteğe bağlı bırakılınca bildirim)
+  async reportWrongCompany(imo: string, scopes: string[], notify: boolean): Promise<void> {
+    await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/wrong-company`, jsonPost({ scopes, notify })))
+  },
+  async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[]; nature?: string; companyName?: string }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },
   // Add ship: IMO ile ara → gemi bilgisi + önceki şirketin doğrulanmış kısmi raporları

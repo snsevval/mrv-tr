@@ -29,17 +29,26 @@ public partial class FleetController : ControllerBase
 {
     private readonly MrvTrDbContext db;
     private readonly UserManager<ApplicationUser> userManager;
+    private readonly MrvTr.Api.Services.EmailSender mail;
 
-    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager)
+    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager, MrvTr.Api.Services.EmailSender mail)
     {
         this.db = db;
         this.userManager = userManager;
+        this.mail = mail;
     }
+
+    private static string ScopeText(LegalScope s) => s == LegalScope.FuelEu ? "Fuel EU" : "MRV/ETS";
+    private static string ScopesText(IEnumerable<LegalScope> s) => string.Join(" and ", s.Distinct().OrderBy(x => x).Select(ScopeText));
+    private const string MailFooter = "<p>This is an automatically generated email, please do not reply. For addition support please contact THETIS-MRV support team through the email "
+        + "<a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
 
     private const string InPortCategory = "Within port";
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null);
+    public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null,
+        string? Nature = null, string? CompanyName = null);
+    public record WrongCompanyRequest(List<LegalScope>? Scopes, bool Notify = true);
     public record ReleaseShipRequest(LegalScope? Scope = null);
     public record AssignVerifierRequest(Guid VerifierId, Regime Regime);
     public record RegimeRequest(Regime Regime);
@@ -71,7 +80,7 @@ public partial class FleetController : ControllerBase
         // THETIS: Company sütunu her kapsamı üstlenen şirketi gösterir (kapsamlar farklı şirketlerde olabilir)
         var holders = await db.ResponsibilityPeriods
             .Where(rp => shipIds.Contains(rp.ShipId) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
-            .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.Company.Name, rp.StartDate }).ToListAsync();
+            .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate }).ToListAsync();
 
         var assignments = await db.VerifierAssignments
             .Where(a => shipIds.Contains(a.ShipId) && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
@@ -174,8 +183,12 @@ public partial class FleetController : ControllerBase
         // Ship and Company effect date (THETIS): geçmiş bir tarih olabilir; gelecekte olamaz (dönem aktif olmalı)
         var start = req.EffectiveDate ?? Today;
         if (start > Today) return BadRequest(new { message = "Effect date cannot be in the future." });
+        var nature = string.IsNullOrWhiteSpace(req.Nature) ? null : req.Nature.Trim();
+        if (nature is { Length: > 100 }) return BadRequest(new { message = "Nature of the Company is too long." });
+        var companyName = string.IsNullOrWhiteSpace(req.CompanyName) ? null : req.CompanyName.Trim();
+        if (companyName is { Length: > 200 }) return BadRequest(new { message = "Company name is too long." });
         foreach (var scope in scopes)
-            db.ResponsibilityPeriods.Add(new ResponsibilityPeriod { Ship = ship, CompanyId = org!.Id, StartDate = start, Scope = scope });
+            db.ResponsibilityPeriods.Add(new ResponsibilityPeriod { Ship = ship, CompanyId = org!.Id, StartDate = start, Scope = scope, Nature = nature, CompanyName = companyName });
         await db.SaveChangesAsync();
         return Created($"/api/fleet/ships/{ship.Imo}", new { ship.Id, ship.Imo, ship.Name });
     }
@@ -191,8 +204,12 @@ public partial class FleetController : ControllerBase
         // kapsam bazında aktif sahipler: boş kapsam varsa gemi o kapsamda eklenebilir
         var holders = await db.ResponsibilityPeriods.Where(rp =>
             rp.ShipId == ship.Id && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
-            .Select(rp => new { rp.Scope, rp.CompanyId }).ToListAsync();
+            .Select(rp => new { rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.Nature }).ToListAsync();
         var freeScopes = LegalScopes.All.Where(sc => holders.All(h => h.Scope != sc)).Select(sc => sc.ToString()).ToList();
+        // THETIS Add ship preview: başka şirketin aktif sahip olduğu kapsamlar (ISM Company / Shipowner sütunları, Comments, Report ship in wrong company)
+        var claims = holders.Where(h => h.CompanyId != org!.Id)
+            .Select(h => new { scope = h.Scope.ToString(), h.company, nature = h.Nature }).ToList();
+        var myScopes = holders.Where(h => h.CompanyId == org!.Id).Select(h => h.Scope.ToString()).ToList();
         bool active = freeScopes.Count == 0;
         bool inMyFleet = LegalScopes.All.All(sc => holders.Any(h => h.Scope == sc && h.CompanyId == org!.Id));
         var partialReports = await db.EmissionReports.AsNoTracking()
@@ -214,7 +231,40 @@ public partial class FleetController : ControllerBase
         var last = await db.ResponsibilityPeriods.AsNoTracking().Where(rp => rp.ShipId == ship.Id)
             .OrderByDescending(rp => rp.StartDate).Select(rp => new { rp.Company.Name, rp.CompanyId, rp.EndDate }).FirstOrDefaultAsync();
         return Ok(new { found = true, ship.Imo, ship.Name, ship.ShipType, ship.Flag, inActiveFleet = active,
-            inMyFleet, freeScopes, lastCompany = last?.Name, lastEndDate = last?.EndDate, partialReports = partials });
+            inMyFleet, freeScopes, claims, myScopes, lastCompany = last?.Name, lastEndDate = last?.EndDate, partialReports = partials });
+    }
+
+    // --- THETIS Add ship › Actions › "Report ship in wrong company for MRV/ETS | Fuel EU | MRV/ETS and Fuel EU" ---
+    // Kapsamın şu anki sahibinin kullanıcılarına e-posta gider; "Notify me" seçilirse gemi bırakıldığında talep edene e-posta gider.
+    [HttpPost("ships/{imo}/wrong-company")]
+    public async Task<IActionResult> ReportWrongCompany(string imo, WrongCompanyRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+        var me = await userManager.GetUserAsync(User);
+        var ship = await db.Ships.FirstOrDefaultAsync(s => s.Imo == imo);
+        if (ship is null) return NotFound(new { message = "Ship not found." });
+        var scopes = (req.Scopes is { Count: > 0 } ? req.Scopes : LegalScopes.All.ToList()).Distinct().ToList();
+        var holders = await db.ResponsibilityPeriods.Where(rp => rp.ShipId == ship.Id && scopes.Contains(rp.Scope) && rp.CompanyId != org!.Id
+                && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
+            .Select(rp => new { rp.Scope, rp.CompanyId }).ToListAsync();
+        if (holders.Count == 0) return Conflict(new { message = "The ship is not claimed by another company for the selected scope." });
+        foreach (var h in holders)
+            db.ShipReleaseRequests.Add(new ShipReleaseRequest
+            {
+                ShipId = ship.Id, Scope = h.Scope, RequestingCompanyId = org!.Id, RequestedByUserId = me!.Id, HolderCompanyId = h.CompanyId,
+                NotifyOnRelease = req.Notify,
+            });
+        await db.SaveChangesAsync();
+        foreach (var g in holders.GroupBy(h => h.CompanyId))
+        {
+            var text = $"Ship {ship.Name} (IMO {ship.Imo}) has been reported in wrong company for {ScopesText(g.Select(x => x.Scope))}";
+            var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)} by company {System.Net.WebUtility.HtmlEncode(org!.Name)}. "
+                + "If your company is no longer responsible for this ship, please remove it from your fleet in THETIS-MRV.</p>" + MailFooter;
+            foreach (var email in await db.Users.Where(u => u.OrganizationId == g.Key && u.Email != null).Select(u => u.Email!).ToListAsync())
+                await mail.SendAsync(email, "[THETIS-MRV] " + text, body);
+        }
+        return Ok(new { reported = holders.Select(h => h.Scope.ToString()) });
     }
 
     // --- Sorumluluğu bırak (dönemi kapat + o gemideki aktif atamaları da kapat) ---
@@ -240,7 +290,20 @@ public partial class FleetController : ControllerBase
             .ToListAsync()).Where(a => released.Contains(LegalScopes.Of(a.Regime)));
         foreach (var a in active) a.EndDate = Today;
 
+        // THETIS: "Report ship in wrong company" talebinde "Notify me" seçenler gemi bırakılınca bilgilendirilir
+        var requests = await db.ShipReleaseRequests.Where(r => r.ShipId == shipId && r.HolderCompanyId == org!.Id && r.ReleasedAt == null
+            && released.Contains(r.Scope)).ToListAsync();
+        foreach (var r in requests) r.ReleasedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        var ship = periods[0].Ship;
+        foreach (var g in requests.Where(r => r.NotifyOnRelease).GroupBy(r => r.RequestedByUserId))
+        {
+            var email = await db.Users.Where(u => u.Id == g.Key).Select(u => u.Email).FirstOrDefaultAsync();
+            if (string.IsNullOrEmpty(email)) continue;
+            var text = $"Ship {ship.Name} (IMO {ship.Imo}) has been released from the current company for {ScopesText(g.Select(x => x.Scope))}";
+            await mail.SendAsync(email, "[THETIS-MRV] " + text,
+                $"<p>{System.Net.WebUtility.HtmlEncode(text)}. You can now add the ship to your fleet.</p>" + MailFooter);
+        }
         return Ok(new { message = "Sorumluluk bırakıldı.", imo });
     }
 
