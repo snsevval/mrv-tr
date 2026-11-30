@@ -1,6 +1,5 @@
 // index.html gövde markup'ı (585-617) — birebir. Script bu elementleri bekler.
 export const SHELL_HTML = `
-<div class="proto-ribbon">Unofficial prototype — not an official government system and not affiliated with any authority.</div>
 
 <header class="top" id="privHeader">
   <button class="navtoggle" aria-label="Main menu"><span></span></button>

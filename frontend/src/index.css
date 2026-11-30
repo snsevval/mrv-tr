@@ -628,7 +628,6 @@
   .tip.show { display: block; }
   .tip::before { content: ""; position: absolute; top: -6px; left: 40%; border: 6px solid transparent; border-top: 0; border-bottom-color: #8eaac0; }
 
-  .proto-ribbon { padding: 4px 12px; background: #ffe6a0; color: #6b4e00; font: 11px/1.4 Verdana, sans-serif; text-align: center; letter-spacing: .02em; }
   .hidden { display: none !important; }
   .toast { position: fixed; right: 20px; bottom: 20px; padding: 10px 16px; background: var(--hdr); color: #fff; border-radius: 3px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -2048,7 +2047,7 @@ textarea { resize: none !important; }
 .feu-totedit input { width: 100%; min-width: 0; max-width: none; height: 22px; font-size: 11px; }
 .feu-totedit input::-webkit-inner-spin-button { display: none; }
 /* Ship › Company (kapsam başına şirket) */
-.ship-company .sv-grid { grid-template-columns: 175px minmax(0, 1fr) 175px minmax(0, 1fr) 195px minmax(0, 1fr); }
+.ship-company .sv-grid { grid-template-columns: 210px minmax(0, 1fr) 175px minmax(0, 1fr) 195px minmax(0, 1fr); }
 .ship-company .sv-grid .k { white-space: nowrap; }
 .ship-company .feu-help { vertical-align: middle; }
 /* THETIS V01 Registration: User registration form / Activate user account */
