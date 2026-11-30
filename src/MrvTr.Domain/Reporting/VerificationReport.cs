@@ -37,6 +37,9 @@ public class VerificationReport
     public DateOnly? DocIssueDate { get; set; }
     public DateOnly? DocExpiryDate { get; set; }
     public string? DocSignatory { get; set; }
+    /// <summary>FuelEU VR: "FuelEU lead auditor" / "FuelEU auditors" (name, title, first name, surname, job title).</summary>
+    public string? LeadAuditor { get; set; }
+    public string? Auditors { get; set; }
     public string? Observations { get; set; }
 
     // Descriptive Elements

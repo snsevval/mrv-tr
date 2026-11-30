@@ -47,6 +47,8 @@ export interface VrVersion {
   docExpiryDate: string | null
   docSignatory: string | null
   observations: string | null
+  leadAuditor?: string | null
+  auditors?: string | null
   allIssues: string | null
   procedures: string | null
   changes: string | null
@@ -57,7 +59,15 @@ export interface VrVersion {
   nonConformities: number
   docStatus: 'Valid' | 'Expired' | null
 }
+export interface IcbInputs { icb: number | null; bankedSurplus: number; advanceSurplus: number; penaltyYears: number; nonCompliantPortCalls: number }
+export interface IcbVersion extends IcbInputs {
+  id: string; reportId: string; version: number; partial: boolean; period: number; status: 'Valid' | 'Invalid'
+  createdAt: string; createdBy: string; entityName: string; observations: string | null
+  ghgIntensity: number; energyExclOps: number; energyRfnbo: number; energyOps: number; energySse: number; icb: number
+}
+export interface IcbInfo { canEdit: boolean; canGenerate: boolean; partial: boolean; inputs: IcbInputs | null; versions: IcbVersion[] }
 export interface VrInfo {
+  regime?: string
   canEdit: boolean
   erStatus: string
   vrStatus: VrVersion['status']
@@ -568,6 +578,20 @@ export const api = {
   async deleteVerificationReport(id: string, vrId: string): Promise<void> {
     const r = await fetch(`/api/emission-reports/${encodeURIComponent(id)}/verification-reports/${encodeURIComponent(vrId)}`, { ...opts, method: 'DELETE' })
     if (!r.ok) await ok(r)
+  },
+  // FuelEU Initial Compliance Balance (Energy GHG Intensity)
+  async icb(id: string): Promise<IcbInfo> {
+    return ok<IcbInfo>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/icb`, opts))
+  },
+  async saveIcbInputs(id: string, inputs: IcbInputs): Promise<void> {
+    await ok(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/icb-inputs`, { ...jsonPost(inputs), method: 'PUT' }))
+  },
+  async resetIcbInputs(id: string): Promise<void> {
+    const r = await fetch(`/api/emission-reports/${encodeURIComponent(id)}/icb-inputs`, { ...opts, method: 'DELETE' })
+    if (!r.ok) await ok(r)
+  },
+  async generateIcb(id: string, body: Record<string, unknown>): Promise<IcbVersion> {
+    return ok<IcbVersion>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/icb`, jsonPost(body)))
   },
   // ER "Misstatements or Non-conformities"
   async reportFindings(id: string): Promise<{ findings: ReportFinding[] }> {

@@ -30,6 +30,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<VerifierAccreditation> VerifierAccreditations => Set<VerifierAccreditation>();
     public DbSet<MrvTr.Domain.Reporting.ReportFinding> ReportFindings => Set<MrvTr.Domain.Reporting.ReportFinding>();
     public DbSet<MrvTr.Domain.Reporting.VerificationReport> VerificationReports => Set<MrvTr.Domain.Reporting.VerificationReport>();
+    public DbSet<MrvTr.Domain.Reporting.InitialComplianceBalance> InitialComplianceBalances => Set<MrvTr.Domain.Reporting.InitialComplianceBalance>();
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -128,6 +129,16 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.MpReference).HasMaxLength(100);
             e.Property(x => x.ErReference).HasMaxLength(100);
             e.Property(x => x.StandardsUsed).HasMaxLength(500);
+            e.Property(x => x.LeadAuditor).HasMaxLength(500);
+            e.Property(x => x.Auditors).HasMaxLength(1000);
+        });
+        builder.Entity<MrvTr.Domain.Reporting.InitialComplianceBalance>(e =>
+        {
+            e.HasOne<MrvTr.Domain.Reporting.EmissionReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ReportId, x.Version }).IsUnique();
+            e.Property(x => x.CreatedBy).HasMaxLength(256);
+            e.Property(x => x.EntityName).HasMaxLength(256);
+            e.Property(x => x.Observations).HasMaxLength(2000);
         });
         builder.Entity<AccreditationStatusEvent>(e =>
         {

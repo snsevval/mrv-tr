@@ -815,6 +815,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("IcbInputsJson")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("PartialFrom")
                         .HasColumnType("date");
 
@@ -908,6 +911,82 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("EmissionReportEvents");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Reporting.InitialComplianceBalance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AdvanceSurplus")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("BankedSurplus")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<double>("EnergyExclOps")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("EnergyOps")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("EnergyRfnbo")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("EnergySse")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("EntityName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<double>("GhgIntensity")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Icb")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("NonCompliantPortCalls")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Observations")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<bool>("Partial")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("PenaltyYears")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReportId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("InitialComplianceBalances");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Reporting.ReportFinding", b =>
                 {
                     b.Property<Guid>("Id")
@@ -967,6 +1046,10 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<string>("AllIssues")
                         .HasColumnType("text");
 
+                    b.Property<string>("Auditors")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<string>("Changes")
                         .HasColumnType("text");
 
@@ -1008,6 +1091,10 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("ErStatus")
                         .HasColumnType("integer");
+
+                    b.Property<string>("LeadAuditor")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<int>("Misstatements")
                         .HasColumnType("integer");
@@ -1767,6 +1854,15 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("EmissionReport");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Reporting.InitialComplianceBalance", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Reporting.EmissionReport", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Reporting.ReportFinding", b =>

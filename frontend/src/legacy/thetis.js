@@ -7312,16 +7312,6 @@ function feuResultsHtml(ctx) {
   }
   return bar + body;
 }
-function feuGhgHtml(res, period) {
-  return `<div class="er-res"><table class="grid compact feu-kv">
-      <thead><tr><th class="nosort">Energy GHG intensity</th><th class="nosort">Value</th></tr></thead>
-      <tbody><tr><td>Reporting period</td><td>${esc(period)}</td></tr>
-        <tr><td>Energy amount considered</td><td>${feuNum(res.eff.total.energyC)} GJ</td></tr>
-        <tr><td>GHG intensity of energy used on board</td><td>${feuNum(res.ghgie)} gCO<sub>2eq</sub>/MJ</td></tr>
-        <tr><td>GHG intensity target</td><td>${feuNum(res.target)} gCO<sub>2eq</sub>/MJ</td></tr>
-        <tr><td>Compliance balance</td><td>${feuNum(res.cb, 5)} t CO<sub>2eq</sub></td></tr>
-        <tr><td>FuelEU penalty</td><td>${feuNum(res.penalty)} EUR</td></tr></tbody></table></div>`;
-}
 // THETIS Figures: faaliyete göre yığılmış sütun grafiği (SVG) + sağda açıklama
 const FEU_CHART_SERIES = [['Voyage - Regular', '#97bf0d'], ['Voyage - Through ice', '#1f5fa8'], ['Voyage - At anchorage', '#a0153e'],
   ['Voyage - Unspecified', '#f0892b'], ['In Port - At berth', '#f7d23e'], ['In Port - Movement', '#a01a8c']];
@@ -7564,7 +7554,7 @@ async function renderEmissionReportDetail(id, tab) {
       if (tab === 'ship') return feuShipTabHtml(feuSnap(), feuVerifiers.find(v => v.name === verifier) || (verifier ? { name: verifier } : null), feuCanEdit());
       if (tab === 'consumers') return feuConsumersHtml(report.sources || [], feuCanEdit());
       if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period, company });
-      if (tab === 'ghg') return feuGhgHtml(feuRes(), report.period);
+      if (tab === 'ghg') return '<div class="feu-icb" data-feu-icb><p role="status">Loading…</p></div>';
       if (tab === 'docs') return feuDocsHtml(feuContent().docs || [], feuCanEdit());
       if (tab === 'noncompliant') return `<div class="er-res"><table class="grid compact feu-tbl">
           <thead><tr><th class="nosort">Port</th><th class="nosort">ATA / From Date</th><th class="nosort">ATD / To Date</th><th class="nosort">Time at Berth</th><th class="nosort">Reason</th></tr></thead>
@@ -7750,8 +7740,9 @@ async function renderEmissionReportDetail(id, tab) {
       `<button type="button" data-er-tab="${key}"${key === tab ? ' class="active" aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>
     <div class="er-detail-panel">${panel()}</div>`;
     if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
-    if (tab === 'findings') erDrawFindings($('[data-er-findings]', detail), id, role === 'company' || role === 'verifier');
+    if (tab === 'findings') erDrawFindings($('[data-er-findings]', detail), id, role === 'company' || role === 'verifier', isFeu);
     if (tab === 'verification-revision') erDrawVr($('[data-er-vr]', detail), id, report);
+    if (isFeu && tab === 'ghg') feuDrawIcb($('[data-feu-icb]', detail), id, feuRes(), report);
   }
 
   // Sunucuda MP yoksa (422) gemi sayfasındaki Monitoring Plan tablolarından doldur
@@ -7995,14 +7986,17 @@ async function renderEmissionReportDetail(id, tab) {
         OlumsuzSonucla: ['Verified as not satisfactory', 'Verified as not satisfactory', 'Verifier acknowledges that Emission report has been verified as not satisfactory against the Regulation and Monitoring Plan.'],
         DuzeltmeIste: ['Return to Company for revision', 'Under Revision', 'The company will be able to amend the report and submit it again to the verifier.'],
       }[erTransition];
+      const RN = isFeu ? 'FuelEU Report' : 'Emission Report';
+      const why = isFeu ? V[2].replace('Emission report', 'FuelEU Report').replace('Monitoring Plan', 'FuelEU Monitoring Plan') : V[2];
       const m = modal(V[0], `<div class="er-confirm">
-          <p>Emission Report status will be changed to <b>${V[1]}</b>.</p><p>${V[2]}</p>
+          <p>${RN} status will be changed to <b>${V[1]}</b>.</p><p>${why}</p>
+          ${isFeu ? '<p>Please confirm the status change. A FuelEU Report document version will be generated.</p>' : `
           <p>Please indicate if a new document version should be generated and confirm the status change.</p>
-          <label class="l"><input type="checkbox" id="erGenVer" checked> Generate ER document version</label></div>`,
+          <label class="l"><input type="checkbox" id="erGenVer" checked> Generate ER document version</label>`}</div>`,
         '<button type="button" class="btn dark" id="erVOk">Confirm</button><button type="button" class="btn" id="erVCancel">Cancel</button>');
       $('#erVCancel').onclick = m.close;
       $('#erVOk').onclick = () => {
-        const genVer = $('#erGenVer').checked;
+        const genVer = isFeu ? true : $('#erGenVer').checked;
         m.close();
         const user = (CURRENT_ME && (CURRENT_ME.fullName || CURRENT_ME.userName)) || '';
         perform(button, async () => {
@@ -8044,35 +8038,36 @@ async function renderEmissionReportDetail(id, tab) {
 // ---- ER "Misstatements or Non-conformities" (THETIS): Number · Reported on ↓ · Regulation reference · Status · Description · Reported by ----
 const FINDING_LABEL = { Misstatement: 'Misstatement', NonConformity: 'Non-conformity' };
 const erStamp = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
-async function erDrawFindings(box, reportId, canEdit) {
+async function erDrawFindings(box, reportId, canEdit, feu = false) {
   if (!box) return;
   let list;
   try { list = (await api.reportFindings(reportId)).findings || []; }
   catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The records could not be loaded.')}</p>`; return; }
   if (!box.isConnected) return;
-  box.innerHTML = `<table class="grid cfg-grid er-fgrid"><thead><tr><th></th><th>Number</th><th>Reported on ↓</th><th>Regulation reference</th><th>Status</th><th>Description</th><th>Reported by</th></tr></thead>
+  // FuelEU "Verification Findings": Reported on ↓ · Finding · Regulation reference · Status · Description · Reported by
+  box.innerHTML = `<table class="grid cfg-grid er-fgrid"><thead><tr><th></th>${feu ? '<th>Reported on ↓</th><th>Finding</th>' : '<th>Number</th><th>Reported on ↓</th>'}<th>Regulation reference</th><th>Status</th><th>Description</th><th>Reported by</th></tr></thead>
     <tbody>${list.length ? list.map((f, i) => `<tr><td><button type="button" class="btn split" data-erf="${i}">Actions<i></i></button></td>
-      <td>${f.number}</td><td>${esc(erStamp(f.reportedAt))}</td><td>${esc(f.regulationReference || '')}</td><td>${esc(f.status)}</td>
+      ${feu ? `<td>${esc(erStamp(f.reportedAt))}</td><td>${esc(FINDING_LABEL[f.finding] || f.finding)}</td>` : `<td>${f.number}</td><td>${esc(erStamp(f.reportedAt))}</td>`}<td>${esc(f.regulationReference || '')}</td><td>${esc(f.status)}</td>
       <td class="cfg-ellipsis" title="${esc(f.description)}">${esc(f.description)}</td><td>${esc(f.reportedBy)}</td></tr>`).join('')
       : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(list.length ? 1 : 0, list.length ? 1 : 0, !list.length)}<span class="cfg-count">${list.length
       ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div>
-    <div class="formbtns"><button type="button" class="btn" id="erfAdd"${canEdit ? '' : ' disabled'}>Add Non-conformity</button></div>`;
-  const reload = () => erDrawFindings(box, reportId, canEdit);
-  $('#erfAdd', box).onclick = () => { if (canEdit) openErFinding(reportId, null, reload); };
+    <div class="formbtns"><button type="button" class="btn" id="erfAdd"${canEdit ? '' : ' disabled'}>${feu ? 'Add Finding' : 'Add Non-conformity'}</button></div>`;
+  const reload = () => erDrawFindings(box, reportId, canEdit, feu);
+  $('#erfAdd', box).onclick = () => { if (canEdit) openErFinding(reportId, null, reload, false, feu); };
   box.onclick = e => {
     const b = e.target.closest('[data-erf]'); if (!b) return; e.stopPropagation();
     const f = list[Number(b.dataset.erf)];
-    popup(b, `<div class="item" data-go="view">${canEdit ? 'Edit' : 'View'}</div>`, () => openErFinding(reportId, f, reload, !canEdit));
+    popup(b, `<div class="item" data-go="view">${canEdit ? 'Edit' : 'View'}</div>`, () => openErFinding(reportId, f, reload, !canEdit, feu));
   };
 }
-function openErFinding(reportId, f, onSaved, readOnly = false) {
+function openErFinding(reportId, f, onSaved, readOnly = false, feu = false) {
   const x = f || {};
   const sel = (id, opts, cur) => `<select id="${id}"${readOnly ? ' disabled' : ''}><option value=""></option>${opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  const m = modal(f ? 'Edit non-conformity' : 'Add non-conformity', `<div class="cfg-head erf-head">
+  const m = modal(feu ? (f ? 'Edit Verification Finding' : 'Add Verification Finding') : (f ? 'Edit non-conformity' : 'Add non-conformity'), `<div class="cfg-head erf-head">
       ${field('Reported on', erStamp(x.reportedAt))}${field('Reported by', x.reportedBy || '')}
       ${field('Last edited on', erStamp(x.editedAt))}${field('Last edited by', x.editedBy || '')}
-      ${field('Number', x.number || '')}${field('', '')}</div>
+      ${feu ? '' : `${field('Number', x.number || '')}${field('', '')}`}</div>
     <form class="cfg-form erf-form" onsubmit="return false">
       <div class="cfg-row"><label for="erfType">Finding *</label><div>${sel('erfType', [['Misstatement', 'Misstatement'], ['NonConformity', 'Non-conformity']], x.finding)}</div></div>
       <div class="cfg-row"><label for="erfRef">Regulation reference</label><div><input id="erfRef" maxlength="200" value="${esc(x.regulationReference || '')}"${readOnly ? ' disabled' : ''}></div></div>
@@ -8090,7 +8085,7 @@ function openErFinding(reportId, f, onSaved, readOnly = false) {
     if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
     try {
       await api.saveReportFinding(reportId, { finding: val('#erfType'), regulationReference: val('#erfRef'), status: val('#erfStatus'), description: val('#erfDesc') }, f?.id);
-      m.close(); toast(f ? 'Non-conformity saved' : 'Non-conformity added'); onSaved();
+      m.close(); toast(feu ? (f ? 'Finding saved' : 'Finding added') : (f ? 'Non-conformity saved' : 'Non-conformity added')); onSaved();
     } catch (e) { err.textContent = (e && e.message) || 'The record could not be saved.'; err.hidden = false; }
   };
   $('#erfType', el).focus();
@@ -8111,29 +8106,30 @@ async function erDrawVr(box, reportId, report) {
   try { info = await api.verificationReports(reportId); }
   catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The verification reports could not be loaded.')}</p>`; return; }
   if (!box.isConnected) return;
-  const list = info.versions || [];
+  const list = info.versions || [], feuVr = info.regime === 'FuelEu';
   box.innerHTML = `<div class="er-res"><table class="grid compact er-vrgrid">
       <thead><tr><th class="nosort" rowspan="2"></th><th class="nosort" rowspan="2">Date <span class="arrow">↓</span></th><th class="nosort" rowspan="2">Version</th>
-        <th class="nosort" rowspan="2">Status</th><th class="nosort" rowspan="2">Misstatements</th><th class="nosort" rowspan="2">Non-conformities</th>
+        <th class="nosort" rowspan="2">Status</th>${feuVr ? '<th class="nosort" rowspan="2">Recommendations for improvement</th>' : ''}<th class="nosort" rowspan="2">Misstatements</th><th class="nosort" rowspan="2">Non-conformities</th>
         <th class="nosort er-grp" colspan="3">Generated by</th><th class="nosort" rowspan="2">Observations</th></tr>
         <tr><th class="nosort">User</th><th class="nosort">Entity</th><th class="nosort">Entity name</th></tr></thead>
       <tbody>${list.length ? list.map((v, i) => `<tr><td class="act"><button type="button" class="actbtn split" data-vr="${i}">Actions<i></i></button></td>
-        <td>${esc(vrStamp(v.createdAt))}</td><td>${v.version}</td><td>${esc(VR_STATUS_LABEL[v.status])}</td><td>${v.misstatements}</td><td>${v.nonConformities}</td>
+        <td>${esc(vrStamp(v.createdAt))}</td><td>${v.version}</td><td>${esc(VR_STATUS_LABEL[v.status])}</td>
+        ${feuVr ? `<td class="cfg-ellipsis" title="${esc(v.recommendations || '')}">${v.recommendations ? 1 : 0}</td>` : ''}<td>${v.misstatements}</td><td>${v.nonConformities}</td>
         <td>${esc(v.createdBy)}</td><td>Verifier</td><td class="cfg-ellipsis" title="${esc(v.entityName)}">${esc(v.entityName)}</td>
         <td class="cfg-ellipsis" title="${esc(v.observations || '')}">${esc(v.observations || '')}</td></tr>`).join('')
-        : '<tr><td colspan="10" class="none">No records found!</td></tr>'}</tbody></table>
+        : `<tr><td colspan="${feuVr ? 11 : 10}" class="none">No records found!</td></tr>`}</tbody></table>
       <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
         <span class="right">${list.length ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div></div>
     <div class="er-res"><button type="button" class="btn dark" id="vrGen"${info.canEdit ? '' : ' disabled'}>Generate VR document version</button></div>`;
   const reload = () => erDrawVr(box, reportId, report);
-  $('#vrGen', box).onclick = () => { if (info.canEdit) openVrDialog(reportId, info, null, reload); };
+  $('#vrGen', box).onclick = () => { if (info.canEdit) (feuVr ? openFeuVrDialog : openVrDialog)(reportId, info, null, reload); };
   box.onclick = e => {
     const b = e.target.closest('[data-vr]'); if (!b) return; e.stopPropagation();
     const v = list[Number(b.dataset.vr)], hasDoc = Boolean(v.docStatus);
     popup(b, `<div class="item${info.canEdit ? '' : ' disabled'}" data-go="edit">Edit</div><div class="item${info.canEdit ? '' : ' disabled'}" data-go="delete">Delete</div>
       <div class="item">Download <span>›</span><div class="menu sub"><div class="item" data-go="dl-vr">VR</div>
-        ${hasDoc ? '<div class="item" data-go="dl-doc">DoC</div>' : '<div class="item disabled" aria-disabled="true">DoC</div>'}</div></div>`, go => {
-      if (go === 'edit' && info.canEdit) openVrDialog(reportId, info, v, reload);
+        ${feuVr ? '' : hasDoc ? '<div class="item" data-go="dl-doc">DoC</div>' : '<div class="item disabled" aria-disabled="true">DoC</div>'}</div></div>`, go => {
+      if (go === 'edit' && info.canEdit) (feuVr ? openFeuVrDialog : openVrDialog)(reportId, info, v, reload);
       else if (go === 'delete' && info.canEdit) {
         const w = modal('Delete', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
           <p>Verification Report version ${v.version} will be deleted. Do you want to continue?</p></div>`,
@@ -8209,6 +8205,148 @@ function openVrDialog(reportId, info, v, onSaved) {
     catch (e) { showErr((e && e.message) || 'The verification report could not be saved.'); }
   };
 }
+// ---- FuelEU "Generate VR document version" (THETIS 10.2.2): Particulars + açıklama sekmeleri, "Update from previous VR version" ----
+const FEU_VR_TABS = [['procedures', 'Summary of the procedures followed during the verification'],
+  ['verificationStatement', 'Result of the verification of FuelEU Report'],
+  ['uncorrected', 'Misstatements and non-conformities not corrected'], ['recommendations', 'Recommendations for improvement']];
+function openFeuVrDialog(reportId, info, v, onSaved) {
+  let x = v || {};
+  const me = CURRENT_ME?.fullName || CURRENT_ME?.userName || '', now = new Date().toISOString();
+  const status = v ? v.status : info.vrStatus;
+  const opt = (list, cur) => ['', ...list].map(o => `<option${o === (cur || '') ? ' selected' : ''}>${esc(o)}</option>`).join('');
+  const sigs = [...new Set([...(info.signatories || []), ...(x.vrSignatory ? [x.vrSignatory] : [])])];
+  const row = (label, input, req = false) => `<div class="cfg-row"><label>${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
+  const PH = 'name, title, first name, surname, job title';
+  const m = modal(v ? 'Edit VR document version' : 'Generate VR document version', `
+    <div class="cfg-head vr-head">${field('Date', vrStamp(x.createdAt || now))}${field('Generated by', x.createdBy || me)}
+      ${field('Last edited on', vrStamp(x.editedAt || now))}${field('Last edited by', x.editedBy || me)}
+      ${field('FEU RP Status', erDetailStatus(x.erStatus || info.erStatus))}${field('Reporting Period', info.period)}
+      ${field('VR Status', VR_STATUS_LABEL[status])}${field('VR Version', x.version || ((info.versions || []).reduce((n, y) => Math.max(n, y.version), 0) + 1))}</div>
+    <div class="tabs cfg-mtabs vr-tabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button>
+      ${FEU_VR_TABS.map(([k, l]) => `<button type="button" data-vr-tab="${k}">${l}</button>`).join('')}</div>
+    <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
+      ${row('MP Reference', `<select id="fvMp">${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
+      ${row('FuelEU Report', esc(x.erReference || info.erReference || ''))}${row('Reporting Period', esc(info.period))}
+      ${row('FuelEU Report Status', esc(erDetailStatus(x.erStatus || info.erStatus)))}
+      ${row('VR Date', `<input type="date" id="fvDate" value="${esc(x.vrDate || '')}">`, true)}
+      ${row('VR Signatory', `<select id="fvSig">${opt(sigs, x.vrSignatory)}</select>`)}
+      ${row('Standards used', `<input id="fvStd" maxlength="500" value="${esc(x.standardsUsed || '')}">`)}
+      ${row('FuelEU lead auditor', `<input id="fvLead" maxlength="500" placeholder="${PH}" value="${esc(x.leadAuditor || '')}">`)}
+      ${row('FuelEU auditors', `<input id="fvAud" maxlength="1000" placeholder="${PH}" value="${esc(x.auditors || '')}">`)}
+      ${row('Observations', `<textarea id="fvObs" rows="3" maxlength="8000">${esc(x.observations || '')}</textarea>`)}
+      <p class="er-create-error" id="fvErr" role="alert" hidden></p>
+    </form>
+    ${FEU_VR_TABS.map(([k, l]) => `<div class="vr-desc" data-vr-pane="${k}" hidden><label class="vr-desc-title" for="fv_${k}">${l}</label>
+      <textarea id="fv_${k}" rows="12" maxlength="8000">${esc(x[k] || '')}</textarea></div>`).join('')}`,
+    `<button type="button" class="btn" id="fvSave">Save</button><button type="button" class="btn" id="fvPrev"${(info.versions || []).length ? '' : ' disabled'}>Update from previous VR version</button>
+     <button type="button" class="btn" id="fvClose">Close</button>`,
+    { stacked: true, className: 'cfg-dialog vr-dialog' });
+  const el = m.el;
+  $('#fvClose', el).onclick = m.close;
+  el.querySelectorAll('[data-vr-tab]').forEach(b => b.onclick = () => {
+    el.querySelectorAll('[data-vr-tab]').forEach(y => y.classList.toggle('active', y === b));
+    el.querySelectorAll('[data-vr-pane]').forEach(p => { p.hidden = p.dataset.vrPane !== b.dataset.vrTab; });
+  });
+  // Update from previous VR version: son sürümün alanlarını forma kopyalar
+  $('#fvPrev', el).onclick = () => {
+    const p = (info.versions || [])[0]; if (!p) return;
+    $('#fvMp', el).value = p.mpReference || ''; $('#fvSig', el).value = p.vrSignatory || ''; $('#fvStd', el).value = p.standardsUsed || '';
+    $('#fvLead', el).value = p.leadAuditor || ''; $('#fvAud', el).value = p.auditors || ''; $('#fvObs', el).value = p.observations || '';
+    FEU_VR_TABS.forEach(([k]) => { $(`#fv_${k}`, el).value = p[k] || ''; });
+    toast(`Fields updated from VR version ${p.version}`);
+  };
+  $('#fvSave', el).onclick = async () => {
+    const err = $('#fvErr', el), val = s => $(s, el).value;
+    const body = { mpReference: val('#fvMp') || null, mpNotInThetis: false, vrDate: val('#fvDate') || null, vrSignatory: val('#fvSig') || null,
+      standardsUsed: val('#fvStd'), leadAuditor: val('#fvLead'), auditors: val('#fvAud'), observations: val('#fvObs'),
+      ...Object.fromEntries(FEU_VR_TABS.map(([k]) => [k, val(`#fv_${k}`)])) };
+    const miss = [[!body.mpReference, 'MP Reference'], [!body.vrDate, 'VR Date']].filter(([b]) => b).map(([, l]) => l);
+    const showErr = t => { $('[data-vr-tab="part"]', el).click(); err.textContent = t; err.hidden = false; };
+    if (miss.length) return showErr('Please fill in the mandatory fields: ' + miss.join(', '));
+    try { await api.saveVerificationReport(reportId, body, v?.id); m.close(); toast(v ? 'Verification report version saved' : 'Verification report version generated'); onSaved(); }
+    catch (e) { showErr((e && e.message) || 'The verification report could not be saved.'); }
+  };
+}
+
+// ---- FuelEU "Energy GHG Intensity" (THETIS 10.2.2): değerler + Initial Compliance Balance in RP revision ----
+async function feuDrawIcb(box, reportId, res, report) {
+  if (!box) return;
+  let info;
+  try { info = await api.icb(reportId); }
+  catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The compliance balance could not be loaded.')}</p>`; return; }
+  if (!box.isConnected) return;
+  const e = res.eff || {};
+  const ops = +(e.ops?.energyC || 0), sse = +(e.sse?.energyC || 0);
+  const left = { ghgIntensity: +res.ghgie || 0, energyExclOps: (+(e.total?.energyC || 0)) - ops, energyRfnbo: +(e.rfnbo?.energyC || 0), energyOps: ops, energySse: sse };
+  const calcIcb = Math.round((+res.cb || 0) * 100) / 100;
+  const inp = info.inputs || {};
+  const cur = { icb: inp.icb ?? calcIcb, bankedSurplus: inp.bankedSurplus ?? 0, advanceSurplus: inp.advanceSurplus ?? 0,
+    penaltyYears: inp.penaltyYears ?? 0, nonCompliantPortCalls: inp.nonCompliantPortCalls ?? 0 };
+  const dis = info.canEdit ? '' : ' disabled';
+  const lrow = (l, v, u, d = 2) => `<tr><td>${l}</td><td class="n">${feuNum(v, d)}</td><td>${u}</td></tr>`;
+  const rrow = (l, k, u, step = '0.01') => `<tr><td>${l}</td><td><input type="number" step="${step}" min="${k === 'icb' ? '' : '0'}" data-icb="${k}" value="${esc(cur[k])}"${dis}></td><td>${u}</td></tr>`;
+  const T = 'm tonnes CO<sub>2</sub>eq';
+  const list = info.versions || [];
+  box.innerHTML = `<div class="feu-icb-grid">
+      <table class="feu-icb-left">${lrow('GHG intensity of the energy used on board', left.ghgIntensity, 'gCO<sub>2</sub>eq/MJ')}
+        ${lrow('Amount of the energy used excluding OPS', left.energyExclOps, 'GJ')}${lrow('Amount of the energy used from RFNBO', left.energyRfnbo, 'GJ')}
+        ${lrow('Amount of the energy used from OPS', left.energyOps, 'GJ')}${lrow('Amount of the energy used from SSE', left.energySse, 'GJ')}</table>
+      <table class="feu-icb-right">${rrow('Initial Compliance Balance', 'icb', T)}${rrow('Banked Surplus compliance', 'bankedSurplus', T)}
+        ${rrow('Advance compliance surplus including aggravation', 'advanceSurplus', T)}
+        ${rrow('Number of consecutive years with FuelEU Penalty for Compliance Balance', 'penaltyYears', '', '1')}
+        ${rrow('Number of non-compliant Port Calls', 'nonCompliantPortCalls', '', '1')}</table></div>
+    <div class="formbtns"><button type="button" class="btn" id="icbSave"${dis}>Save</button><button type="button" class="btn" id="icbReset"${dis}>Reset</button></div>
+    <h4 class="feu-icb-title">Initial Compliance Balance in RP revision</h4>
+    <div class="er-res"><table class="grid compact feu-icb-table">
+      <thead><tr><th class="nosort" rowspan="2"></th><th class="nosort" rowspan="2">Date <span class="arrow">↓</span></th><th class="nosort" rowspan="2">Partial/Full Initial CB</th>
+        <th class="nosort" rowspan="2">Reporting Period</th><th class="nosort" rowspan="2">Version</th><th class="nosort" rowspan="2">Status</th>
+        <th class="nosort er-grp" colspan="3">Generated by</th><th class="nosort" rowspan="2">Observations</th></tr>
+        <tr><th class="nosort">User</th><th class="nosort">Entity</th><th class="nosort">Entity name</th></tr></thead>
+      <tbody>${list.length ? list.map((v, i) => `<tr><td class="act"><button type="button" class="actbtn split" data-icbv="${i}">Actions<i></i></button></td>
+        <td>${esc(vrStamp(v.createdAt))}</td><td>${v.partial ? 'Partial ICB' : 'Full ICB'}</td><td>${esc(v.period)}</td><td>${v.version}</td><td>${esc(v.status)}</td>
+        <td>${esc(v.createdBy)}</td><td>Verifier</td><td>${esc(v.entityName)}</td><td class="cfg-ellipsis" title="${esc(v.observations || '')}">${esc(v.observations || '')}</td></tr>`).join('')
+        : '<tr><td colspan="10" class="none">No records found!</td></tr>'}</tbody></table>
+      <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
+        <span class="right">${list.length ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div></div>
+    <div class="er-res"><button type="button" class="btn dark" id="icbGen"${info.canGenerate ? '' : ' disabled'}>Generate Initial Compliance Balance document version</button></div>`;
+  const read = () => Object.fromEntries(Object.keys(cur).map(k => [k, +$(`[data-icb="${k}"]`, box).value || 0]));
+  const reload = () => feuDrawIcb(box, reportId, res, report);
+  $('#icbSave', box).onclick = async () => {
+    try { await api.saveIcbInputs(reportId, read()); toast('Values saved'); reload(); } catch (err) { toast(err.message || 'The values could not be saved.'); }
+  };
+  $('#icbReset', box).onclick = async () => {
+    try { await api.resetIcbInputs(reportId); toast('Values reset'); reload(); } catch (err) { toast(err.message || 'The values could not be reset.'); }
+  };
+  box.onclick = ev => {
+    const b = ev.target.closest('[data-icbv]'); if (!b) return; ev.stopPropagation();
+    const v = list[Number(b.dataset.icbv)];
+    popup(b, '<div class="item" data-go="view">View</div>', () => {
+      const w = modal('FEU Initial CB document version', `<div class="cfg-head icb-head">${field('Date', vrStamp(v.createdAt))}${field('Version', v.version)}
+          ${field('Status', v.status)}${field('Responsibility', 'Verifier')}${field('Generated by', v.createdBy)}${field('Partial/Full', v.partial ? 'Partial ICB' : 'Full ICB')}</div>
+        <table class="feu-icb-left">${lrow('GHG intensity of the energy used on board', v.ghgIntensity, 'gCO<sub>2</sub>eq/MJ')}${lrow('Amount of the energy used excluding OPS', v.energyExclOps, 'GJ')}
+          ${lrow('Amount of the energy used from RFNBO', v.energyRfnbo, 'GJ')}${lrow('Amount of the energy used from OPS', v.energyOps, 'GJ')}${lrow('Amount of the energy used from SSE', v.energySse, 'GJ')}
+          ${lrow('Initial Compliance Balance', v.icb, T)}${lrow('Banked Surplus compliance', v.bankedSurplus, T)}${lrow('Advance compliance surplus including aggravation', v.advanceSurplus, T)}
+          ${lrow('Number of consecutive years with FuelEU Penalty', v.penaltyYears, '', 0)}${lrow('Number of non-compliant Port Calls', v.nonCompliantPortCalls, '', 0)}</table>
+        <p>${esc(v.observations || '')}</p>`, '<button type="button" class="btn" id="icbVClose">Close</button>', { stacked: true, className: 'cfg-dialog' });
+      $('#icbVClose', w.el).onclick = w.close;
+    });
+  };
+  $('#icbGen', box).onclick = () => {
+    if (!info.canGenerate) return;
+    const me = CURRENT_ME?.fullName || CURRENT_ME?.userName || '';
+    const w = modal('Generate FEU Initial CB document version', `<div class="cfg-head icb-head">
+        ${field('Date', vrStamp(new Date().toISOString()))}${field('Version', (list.filter(v => v.reportId === reportId).reduce((n, v) => Math.max(n, v.version), 0)) + 1)}
+        ${field('Status', 'Valid')}${field('Responsibility', 'Verifier')}${field('Generated by', me)}</div>
+      <div class="cfg-row"><label for="icbObs">Observations</label><div><textarea id="icbObs" rows="3" maxlength="2000"></textarea></div></div>`,
+      '<button type="button" class="btn" id="icbOk">Save</button><button type="button" class="btn" id="icbNo">Close</button>', { stacked: true, className: 'cfg-dialog icb-dialog' });
+    $('#icbNo', w.el).onclick = w.close;
+    $('#icbOk', w.el).onclick = async () => {
+      try { await api.generateIcb(reportId, { ...left, ...read(), observations: $('#icbObs', w.el).value }); w.close(); toast('Initial Compliance Balance document version generated'); reload(); }
+      catch (err) { toast(err.message || 'The Initial Compliance Balance could not be generated.'); }
+    };
+  };
+}
+
 // VR / DoC çıktısı (THETIS PDF düzeni) — yazdırma penceresinden PDF olarak kaydedilir
 function vrPrint(info, v, kind) {
   const s = info.ship, c = info.company || {}, vf = info.verifier || {};

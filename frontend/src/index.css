@@ -2132,3 +2132,16 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .vr-desc-text:empty { display: none; }
 .vr-text-dialog { max-width: 640px; }
 .er-vrgrid { table-layout: fixed; }
+
+/* FuelEU Energy GHG Intensity + ICB (THETIS 10.2.2) */
+.feu-icb { padding-top: 12px; }
+.feu-icb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; font-size: 12.5px; }
+.feu-icb-left td, .feu-icb-right td { padding: 4px 8px 4px 0; color: #555; }
+.feu-icb-left td.n { text-align: right; color: #222; min-width: 90px; }
+.feu-icb-right input { width: 220px; text-align: right; }
+.feu-icb-title { margin: 14px 0 6px; font-weight: 500; font-size: 15px; border-bottom: 1px solid #c9d4d9; padding-bottom: 4px; }
+.icb-head { grid-template-columns: 120px 1fr 120px 1fr; }
+.icb-dialog { max-width: 520px; }
+.vr-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.vr-tabs button { flex: 0 0 auto; }
+.vr-desc textarea { width: 100%; box-sizing: border-box; margin-top: 8px; }

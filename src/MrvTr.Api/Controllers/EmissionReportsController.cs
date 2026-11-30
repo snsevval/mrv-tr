@@ -218,6 +218,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         db.EmissionReportEvents.Add(ev);
         report.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(token);
+        if (report.Regime == Regime.FuelEu) await InvalidateIcbAsync(db, report.Id);
         return Ok(await DetailAsync(report.Id, user, org));
     }
 
@@ -460,6 +461,12 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             return await RejectAndCommit(StatusCodes.Status403Forbidden,
                 "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Akreditasyon Accredited değil.");
 
+        // THETIS FuelEU: açık doğrulama bulgusu varken "Verified as Satisfactory" olmaz
+        if (trigger == ErTrigger.Dogrula && report.Regime == Regime.FuelEu
+            && await db.ReportFindings.AnyAsync(f => f.ReportId == report.Id && f.Status == FindingStatus.Open))
+            return await RejectAndCommit(StatusCodes.Status409Conflict,
+                "The FuelEU Report cannot be verified as satisfactory while there are open verification findings.", req.Note ?? "Açık bulgu var.");
+
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
         if (trigger == ErTrigger.Gonder && !await HasActiveAssignment(report.ShipId, report.Regime, null))
             return await RejectAndCommit(StatusCodes.Status409Conflict, "Önce bu rejim için yetkili doğrulayıcı atayın.",
@@ -476,6 +483,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         report.UpdatedAt = DateTime.UtcNow;
         db.EmissionReportEvents.Add(Event(report, fromStatus, to, trigger, step, org, user, false, req.Note));
         await db.SaveChangesAsync();
+        if (report.Regime == Regime.FuelEu) await InvalidateIcbAsync(db, report.Id);   // THETIS: FEU raporunda işlem → ICB Invalid
         var detail = await DetailAsync(report.Id, user, org);
         await transaction.CommitAsync();
         return Ok(detail);

@@ -41,6 +41,9 @@ public class EmissionReport
     public DateOnly? PartialTo { get; set; }
     /// <summary>FuelEU rapor içeriği (gemi/şirket anlık görüntüsü, rüzgâr/buz parametreleri, Totals düzeltmeleri, gönüllü bilgiler) — JSON.</summary>
     public string? ContentJson { get; set; }
+
+    /// <summary>FuelEU ICB girdileri (Energy GHG Intensity sağ taraf; doğrulayıcı düzeltir) — JSON.</summary>
+    public string? IcbInputsJson { get; set; }
     /// <summary>Revizyon numarası (n). n+1 yalnız yetkili düzeltmede açılır (YG-052).</summary>
     public int Revision { get; set; } = 1;
 

@@ -14,7 +14,8 @@ public partial class EmissionReportsController
     public record VerificationReportRequest(
         string? MpReference, bool MpNotInThetis, DateOnly? VrDate, string? VrSignatory, string? StandardsUsed,
         DateOnly? DocIssueDate, string? DocSignatory, string? Observations,
-        string? AllIssues, string? Procedures, string? Changes, string? VerificationStatement, string? Uncorrected, string? Recommendations);
+        string? AllIssues, string? Procedures, string? Changes, string? VerificationStatement, string? Uncorrected, string? Recommendations,
+        string? LeadAuditor = null, string? Auditors = null);
 
     private const string ErDocVersionNote = "ER document version generated";
 
@@ -27,7 +28,7 @@ public partial class EmissionReportsController
             v.Id, v.Version, v.CreatedAt, v.CreatedBy, v.EntityName, v.EditedAt, v.EditedBy,
             erStatus = v.ErStatus.ToString(), status = v.Status.ToString(),
             v.MpReference, v.MpNotInThetis, v.ErReference, v.VrDate, v.VrSignatory, v.StandardsUsed,
-            v.DocIssueDate, v.DocExpiryDate, v.DocSignatory, v.Observations,
+            v.DocIssueDate, v.DocExpiryDate, v.DocSignatory, v.Observations, v.LeadAuditor, v.Auditors,
             v.AllIssues, v.Procedures, v.Changes, v.VerificationStatement, v.Uncorrected, v.Recommendations,
             v.Misstatements, v.NonConformities,
             docStatus = hasDoc ? (v.DocExpiryDate >= today ? "Valid" : "Expired") : null,
@@ -37,10 +38,11 @@ public partial class EmissionReportsController
     /// <summary>Raporun belge sürümü referansı: "ER v4 / 16-01-2018".</summary>
     private async Task<string> ErReferenceAsync(Guid reportId)
     {
+        var feu = await db.EmissionReports.Where(r => r.Id == reportId).Select(r => r.Regime == Regime.FuelEu).FirstOrDefaultAsync();
         var versions = await db.EmissionReportEvents
             .Where(e => e.EmissionReportId == reportId && !e.Rejected && e.Note != null && e.Note.StartsWith(ErDocVersionNote))
             .OrderBy(e => e.At).Select(e => e.At).ToListAsync();
-        return versions.Count == 0 ? "" : $"ER v{versions.Count} / {versions[^1]:dd-MM-yyyy}";
+        return versions.Count == 0 ? "" : $"{(feu ? "FEU RP" : "ER")} v{versions.Count} / {versions[^1]:dd-MM-yyyy}";
     }
 
     [HttpGet("{id:guid}/verification-reports")]
@@ -56,7 +58,8 @@ public partial class EmissionReportsController
         // "Generate VR document version" penceresi: MP referansları, imzacılar (doğrulayıcı hesabının kullanıcıları)
         var mpRefs = await db.MonitoringPlanDocumentVersions
             .Where(d => !d.Deleted && d.MonitoringPlan.ShipId == report.ShipId && d.MonitoringPlan.Regime == report.Regime)
-            .OrderByDescending(d => d.At).Select(d => new { d.Number, d.At }).ToListAsync();
+            .OrderByDescending(d => d.At).Select(d => new { d.Number, d.At, planVersion = d.MonitoringPlan.Version }).ToListAsync();
+        var isFeu = report.Regime == Regime.FuelEu;
         var signatories = org.Type == OrganizationType.Dogrulayici
             ? await db.Users.Where(u => u.OrganizationId == org.Id).OrderBy(u => u.FullName).Select(u => u.FullName ?? u.UserName!).ToListAsync()
             : [];
@@ -73,7 +76,8 @@ public partial class EmissionReportsController
             vrStatus = VerificationReport.StatusFor(report.Status).ToString(),
             erReference = await ErReferenceAsync(id),
             docExpiryDate = VerificationReport.DocExpiryFor(report.Period),
-            mpReferences = mpRefs.Select(m => $"MP v{m.Number} / {m.At:dd-MM-yyyy}"),
+            mpReferences = mpRefs.Select(m => isFeu ? $"FuelEU MP v{m.planVersion}.{m.Number} / {m.At:dd-MM-yyyy}" : $"MP v{m.Number} / {m.At:dd-MM-yyyy}"),
+            regime = report.Regime.ToString(),
             signatories,
             versions = list.Select(VrDto),
             period = report.Period,
@@ -100,8 +104,11 @@ public partial class EmissionReportsController
         return (report, string.IsNullOrWhiteSpace(user.FullName) ? user.UserName ?? "" : user.FullName, entity, null);
     }
 
-    private IActionResult? ValidateVr(VerificationReportRequest req, VerificationReportStatus status)
+    private IActionResult? ValidateVr(VerificationReportRequest req, VerificationReportStatus status, bool feu = false)
     {
+        if (feu) status = VerificationReportStatus.PendingErAssessment;   // FuelEU VR'de DoC alanı yok
+        if ((req.LeadAuditor ?? "").Length > 500 || (req.Auditors ?? "").Length > 1000)
+            return UnprocessableEntity(new { message = "One or more fields are too long." });
         var missing = new List<string>();
         if (!req.MpNotInThetis && string.IsNullOrWhiteSpace(req.MpReference)) missing.Add("MP Reference");
         if (req.VrDate is null) missing.Add("VR Date");
@@ -120,12 +127,13 @@ public partial class EmissionReportsController
 
     private static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
-    private static void ApplyVr(VerificationReport v, VerificationReportRequest req, int period)
+    private static void ApplyVr(VerificationReport v, VerificationReportRequest req, int period, bool feu = false)
     {
+        v.LeadAuditor = Clean(req.LeadAuditor); v.Auditors = Clean(req.Auditors);
         v.MpNotInThetis = req.MpNotInThetis;
         v.MpReference = req.MpNotInThetis ? null : Clean(req.MpReference);
         v.VrDate = req.VrDate!.Value; v.VrSignatory = Clean(req.VrSignatory); v.StandardsUsed = Clean(req.StandardsUsed);
-        var satisfactory = v.Status == VerificationReportStatus.Satisfactory;
+        var satisfactory = v.Status == VerificationReportStatus.Satisfactory && !feu;
         v.DocIssueDate = satisfactory ? req.DocIssueDate : null;
         v.DocExpiryDate = satisfactory ? VerificationReport.DocExpiryFor(period) : null;
         v.DocSignatory = satisfactory ? Clean(req.DocSignatory) : null;
@@ -140,7 +148,8 @@ public partial class EmissionReportsController
         var (report, who, entity, error) = await VrActorAsync(id);
         if (error is not null) return error;
         var status = VerificationReport.StatusFor(report!.Status);
-        if (ValidateVr(req, status) is { } bad) return bad;
+        var feu = report.Regime == Regime.FuelEu;
+        if (ValidateVr(req, status, feu) is { } bad) return bad;
         var open = await db.ReportFindings.Where(f => f.ReportId == id && f.Status == FindingStatus.Open)
             .GroupBy(f => f.Finding).Select(g => new { g.Key, n = g.Count() }).ToListAsync();
         var v = new VerificationReport
@@ -151,7 +160,7 @@ public partial class EmissionReportsController
             Misstatements = open.FirstOrDefault(o => o.Key == FindingType.Misstatement)?.n ?? 0,
             NonConformities = open.FirstOrDefault(o => o.Key == FindingType.NonConformity)?.n ?? 0,
         };
-        ApplyVr(v, req, report.Period);
+        ApplyVr(v, req, report.Period, feu);
         db.VerificationReports.Add(v);
         await db.SaveChangesAsync();
         return Ok(VrDto(v));
@@ -164,8 +173,9 @@ public partial class EmissionReportsController
         if (error is not null) return error;
         var v = await db.VerificationReports.FirstOrDefaultAsync(x => x.Id == vrId && x.ReportId == id);
         if (v is null) return NotFound();
-        if (ValidateVr(req, v.Status) is { } bad) return bad;
-        ApplyVr(v, req, report!.Period);
+        var feuEdit = report!.Regime == Regime.FuelEu;
+        if (ValidateVr(req, v.Status, feuEdit) is { } bad) return bad;
+        ApplyVr(v, req, report.Period, feuEdit);
         v.EditedAt = DateTime.UtcNow; v.EditedBy = who;
         await db.SaveChangesAsync();
         return Ok(VrDto(v));
