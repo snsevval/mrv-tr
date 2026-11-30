@@ -631,7 +631,7 @@ const LIST_PAGES = {
     // doğrulayıcı filosu şirketlerce kurulur → Add Ship / toplu veri yok
     footer: () => CURRENT_ME?.workspace === 'Dogrulayici' ? '' : `
       <div class="pagebtns">
-        <button class="btn" id="addShip">Add Ship</button>
+        <button class="btn" id="addShip"${addShipBlocked() ? ' disabled' : ''}>Add Ship</button>
         <span><button class="btn" id="bulkDl">Download data in bulk</button><button class="btn" id="bulkUl">Upload data in bulk</button></span>
       </div>`,
     bindFooter: (P, rows) => {
@@ -1197,7 +1197,7 @@ function renderConfig(tab) {
   const me = CURRENT_ME || {};
   const companies = own ? [] : cfgCompanies();
   const band = isFlag ? '' : isVer ? cfgPartnerBand() : !companies.length
-    ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
+    ? COMPANY_PENDING_BAND
     : cfgPartnerBand();
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
@@ -1496,6 +1496,11 @@ function partnerBandHtml() {
     You can now add ships to your fleet and associate the Verifier to each relevant ship.<button type="button" class="cfg-band-close" data-pdismiss="${esc(fresh.id)}" aria-label="Close">×</button></div>`;
   return list.some(p => p.status === 'Established') ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
 }
+// THETIS C02 (şirket ilk giriş): şirket bilgileri girilmeden My Fleet'te uyarı; Add Ship, şirket bilgileri + kurulmuş
+// doğrulayıcı ortaklığı olmadan kapalı
+const COMPANY_PENDING_BAND = '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>';
+const addShipBlocked = () => CURRENT_ME?.workspace === 'Sirket'
+  && (!cfgCompanies().length || !(PARTNERSHIPS || []).some(p => p.status === 'Established'));
 function cfgPartnerBand() {
   if (CURRENT_ME?.workspace === 'Dogrulayici' && !CURRENT_ME.detailsPending && !CURRENT_ME.accreditationPending)
     return `<div id="cfgPartnerBand">${PARTNERSHIPS ? verifierRequestBandHtml() : ''}</div>`;
@@ -1504,6 +1509,7 @@ function cfgPartnerBand() {
   if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.accreditationPending)
     return '<div class="cfg-band info"><b>ℹ Info!</b> Accreditation has not yet been configured</div>';
   if (CURRENT_ME?.workspace !== 'Sirket') return '';
+  if (!cfgCompanies().length) return COMPANY_PENDING_BAND;
   return `<div id="cfgPartnerBand">${PARTNERSHIPS ? partnerBandHtml() : ''}</div>`;
 }
 // THETIS: "Company X has requested a partnership agreement to <Verifier>. Please follow-up as appropriate" (× ile gizlenir)
@@ -1555,6 +1561,8 @@ async function fillPartnerBand() {
   }
   if (CURRENT_ME?.workspace !== 'Sirket') return;
   await loadPartnerships();
+  const add = document.getElementById('addShip');
+  if (add) add.disabled = addShipBlocked();
   const box = document.getElementById('cfgPartnerBand');
   if (!box) return;
   box.innerHTML = docBandHtml() + partnerBandHtml();
