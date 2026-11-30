@@ -1317,10 +1317,27 @@ const CFG_DIRECTORY = [
   ['1000108', 'A-P Seaways Shipping', 'Esplanaden 50', 'Copenhagen', 'Denmark'],
 ];
 const cfgKey = () => 'cfgCompanies:' + (CURRENT_ME?.organizationId || 'demo');
-function cfgCompanies() { try { return JSON.parse(localStorage.getItem(cfgKey()) || '[]'); } catch (e) { return []; } }
+// Config › Companies SUNUCUDA (api/config/companies); oturumda önbellek. Eski sürümde tarayıcıda kalanlar ilk girişte aktarılır.
+let CFG_COMPANIES = [], CFG_CAN_WRITE = false;
+function cfgCompanies() { return CFG_COMPANIES; }
+const cfgPayload = c => ({ ref: c.id, nature: c.nature, number: c.number, name: c.name, address: c.address, city: c.city, country: c.country,
+  ppb: c.ppb, registration: c.registration, logo: c.logo, contact: c.contact || null });
+async function loadCfgCompanies() {
+  if (CURRENT_ME?.workspace !== 'Sirket') { CFG_COMPANIES = []; CFG_CAN_WRITE = false; return; }
+  const fetchAll = async () => { const r = await api.configCompanies(); CFG_COMPANIES = r.companies || []; CFG_CAN_WRITE = !!r.canWrite; };
+  try { await fetchAll(); } catch (e) { CFG_COMPANIES = []; return; }
+  let local = []; try { local = JSON.parse(localStorage.getItem(cfgKey()) || '[]'); } catch (e) { local = []; }
+  if (local.length && CFG_CAN_WRITE) {
+    try {
+      // eski logolar yalnız dosya adıydı (resim değil) → aktarılmaz
+      await api.importConfigCompanies(local.map(c => ({ ...cfgPayload(c), logo: /^data:image\//.test(c.logo || '') ? c.logo : null })));
+      localStorage.removeItem(cfgKey());
+      await fetchAll();
+    } catch (e) { /* bir sonraki girişte yeniden denenir */ }
+  }
+}
 // THETIS Company ID: sıralı (101, 102, …)
-const cfgNextCompanyId = () => String(Math.max(100, ...cfgCompanies().map(x => +x.id).filter(n => n > 0 && n < 1e6)) + 1);
-function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(list)); } catch (e) { /* depolama yok */ } }
+
 
 function renderConfig(tab) {
   const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
@@ -1430,7 +1447,7 @@ function renderConfig(tab) {
       : '<tr><td colspan="8">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(companies.length ? 1 : 0, companies.length ? 1 : 0, !companies.length)}<span class="cfg-count">${companies.length
       ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
-    <div class="pagebtns"><button class="btn" id="cfgAddCo">Add Company</button></div>`;
+    <div class="pagebtns"><button class="btn" id="cfgAddCo"${CFG_CAN_WRITE ? '' : ' disabled'}>Add Company</button></div>`;
   $('#cfgAddCo', body).onclick = () => openCfgCompany();
   body.onclick = e => {
     const b = e.target.closest('[data-cfg-co]'); if (!b) return; e.stopPropagation();
@@ -1438,7 +1455,9 @@ function renderConfig(tab) {
     popup(b, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div><div class="item" data-go="partners">Verifiers partnerships</div>', go => {
       if (go === 'edit') openCfgCompany(c);
       else if (go === 'partners') openCfgCompany(c, 'partners');
-      else if (confirm(`Delete company ${c.name}?`)) { cfgSave(companies.filter(x => x.id !== c.id)); renderConfig('companies'); }
+      else if (confirm(`Delete company ${c.name}?`)) {
+        api.deleteConfigCompany(c.id).then(loadCfgCompanies).then(() => renderConfig('companies')).catch(e => toast((e && e.message) || 'Could not delete the company.'));
+      }
     });
   };
 }
@@ -1732,10 +1751,33 @@ async function fillPartnerBand() {
     };
   };
 }
-function cfgPersist(c) {
-  const list = cfgCompanies();
-  const i = list.findIndex(x => x.id === c.id);
-  if (i >= 0) { list[i] = { ...list[i], documents: c.documents }; cfgSave(list); }
+// Belgeler (Config › Companies / Verifiers › Documents) sunucuda: listele · yükle · indir · sil
+async function drawServerDocs(box, ownerType, owner, canWrite) {
+  box.innerHTML = '<p role="status">Loading…</p>';
+  let docs = [];
+  try { docs = (await api.documents(ownerType, owner)).documents || []; } catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The documents could not be loaded.')}</p>`; return; }
+  if (!box.isConnected) return;
+  box.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
+    <tbody>${docs.length ? docs.map(d => `<tr><td>${canWrite ? `<button type="button" class="btn" data-sdoc-del="${esc(d.id)}">Delete</button>` : ''}</td>
+      <td><a href="/api/documents/${esc(d.id)}" download="${esc(d.name)}">${esc(d.name)}</a></td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('')
+      : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
+    ${canWrite ? '<div class="pagebtns"><button type="button" class="btn" data-sdoc-up>Upload document</button><input type="file" data-sdoc-file hidden></div>' : ''}`;
+  const up = box.querySelector('[data-sdoc-up]'), fi = box.querySelector('[data-sdoc-file]');
+  if (up) {
+    up.onclick = () => fi.click();
+    fi.onchange = async () => {
+      const f = fi.files[0]; if (!f) return;
+      if (f.size > 10 * 1024 * 1024) { toast('The document is too large (maximum 10 MB).'); return; }
+      up.disabled = true;
+      try { await api.uploadDocument(ownerType, owner, f); } catch (e) { toast((e && e.message) || 'The document could not be uploaded.'); }
+      drawServerDocs(box, ownerType, owner, canWrite);
+    };
+  }
+  box.querySelectorAll('[data-sdoc-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this document?')) return;
+    try { await api.deleteDocument(b.dataset.sdocDel); } catch (e) { toast((e && e.message) || 'The document could not be deleted.'); }
+    drawServerDocs(box, ownerType, owner, canWrite);
+  });
 }
 // Partnership ›  alt menüsü: bekleyen → Cancel request, kurulmuş → Terminate partnership
 const partnershipSubmenu = r => {
@@ -2093,22 +2135,7 @@ function openAccreditation(v, a, first, onSaved) {
 }
 // Documents (THETIS): akreditasyonu destekleyen belgeler — Upload document / Delete (tarayıcıda saklanır)
 function cfgDrawVerifierDocs(pane, v) {
-  const key = 'verifierDocs:' + v.id;
-  let docs = []; try { docs = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { docs = []; }
-  const persist = () => { try { localStorage.setItem(key, JSON.stringify(docs)); } catch (e) { toast('The document could not be stored in this browser.'); } };
-  pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
-    <tbody>${docs.length ? docs.map((d, i) => `<tr><td><button type="button" class="btn" data-vdoc-del="${i}">Delete</button></td>
-      <td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
-    <div class="pagebtns"><button type="button" class="btn" id="vdocUp">Upload document</button><input type="file" id="vdocFile" hidden></div>`;
-  $('#vdocUp', pane).onclick = () => $('#vdocFile', pane).click();
-  $('#vdocFile', pane).onchange = e => {
-    const f = e.target.files[0]; if (!f) return;
-    docs = [...docs, { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
-    persist(); cfgDrawVerifierDocs(pane, v);
-  };
-  pane.querySelectorAll('[data-vdoc-del]').forEach(b => b.onclick = () => {
-    docs = docs.filter((_, i) => i !== Number(b.dataset.vdocDel)); persist(); cfgDrawVerifierDocs(pane, v);
-  });
+  return drawServerDocs(pane, 'verifier', v.id, CURRENT_ME?.orgRole !== 'SaltOkuyucu');
 }
 
 // ---- Sistem yöneticisi: Flag State hesapları — yetkili makamlara danışarak yasal yetkiyi onaylar ----
@@ -2261,21 +2288,7 @@ async function cfgCompanyPartnershipDetails(id, onChange) {
   };
 }
 function cfgDrawDocs(el, c) {
-  const box = $('[data-cc-pane="docs"]', el);
-  const docs = c.documents || [];
-  box.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead>
-    <tbody>${docs.length ? docs.map((d, i) => `<tr><td><button type="button" class="btn" data-cc-ddel="${i}">Delete</button></td>
-      <td>${esc(d.name)}</td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
-    <div class="pagebtns"><button type="button" class="btn" id="ccUpDoc">Upload document</button><input type="file" id="ccDocFile" hidden></div>`;
-  $('#ccUpDoc', box).onclick = () => $('#ccDocFile', box).click();
-  $('#ccDocFile', box).onchange = e => {
-    const f = e.target.files[0]; if (!f) return;
-    c.documents = [...docs, { name: f.name, at: new Date().toISOString(), by: CURRENT_ME?.fullName || CURRENT_ME?.userName || '' }];
-    cfgPersist(c); cfgDrawDocs(el, c);
-  };
-  box.querySelectorAll('[data-cc-ddel]').forEach(b => b.onclick = () => {
-    c.documents = docs.filter((_, i) => i !== Number(b.dataset.ccDdel)); cfgPersist(c); cfgDrawDocs(el, c);
-  });
+  return drawServerDocs($('[data-cc-pane="docs"]', el), 'company', c.id, CFG_CAN_WRITE);
 }
 
 function openCfgCompany(existing, startTab = 'details') {
@@ -2302,7 +2315,8 @@ function openCfgCompany(existing, startTab = 'details') {
       ${row('ccCity', 'City', true, inp('ccCity', c.city))}
       ${row('ccCountry', 'Country', true, `<select id="ccCountry"><option value=""></option>${CFG_COUNTRIES.map(n => `<option${n === c.country ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
       ${row('ccPpb', 'Principal place of business', true, inp('ccPpb', c.ppb))}
-      ${row('ccLogo', 'Logo', false, `<div class="cfg-logo"><input id="ccLogo" placeholder="Upload company logo" value="${esc(c.logo)}" readonly>
+      ${row('ccLogo', 'Logo', false, `<div class="cfg-logo"><input id="ccLogo" placeholder="Upload company logo" value="${/^data:image\//.test(c.logo || '') ? 'Company logo' : ''}" readonly>
+        ${/^data:image\//.test(c.logo || '') ? `<img class="cfg-logo-img" src="${esc(c.logo)}" alt="Company logo">` : ''}
         <button type="button" class="btn" id="ccBrowse">Browse</button><input type="file" id="ccLogoFile" accept="image/*" hidden></div>`)}
       <div class="section-title">Contact Person</div>
       ${row('ccCName', 'Name', false, inp('ccCName', c.contact.name))}
@@ -2329,7 +2343,16 @@ function openCfgCompany(existing, startTab = 'details') {
     $('#ccCity', el).value = d[3]; $('#ccCountry', el).value = d[4]; $('#ccPpb', el).value = d[3];
   };
   $('#ccBrowse', el).onclick = () => $('#ccLogoFile', el).click();
-  $('#ccLogoFile', el).onchange = e => { $('#ccLogo', el).value = e.target.files[0]?.name || ''; };
+  // logo resmi sunucuda (data URL, en fazla 300 KB)
+  let logoData = /^data:image\//.test(c.logo || '') ? c.logo : '';
+  $('#ccLogoFile', el).onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.size > 300 * 1024) { toast('The logo is too large (maximum 300 KB).'); return; }
+    const rd = new FileReader();
+    rd.onload = () => { logoData = rd.result; $('#ccLogo', el).value = f.name; };
+    rd.readAsDataURL(f);
+  };
+  if (!CFG_CAN_WRITE) { $('#ccSave', el).remove(); }
   $('#ccClose', el).onclick = m.close;
   // Sekmeler: Details (Save/Close) · Verifiers partnerships · Documents (yalnız Close)
   const showTab = t => {
@@ -2341,7 +2364,7 @@ function openCfgCompany(existing, startTab = 'details') {
   };
   el.querySelectorAll('[data-cc-tab]').forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.ccTab); });
   if (existing) showTab(startTab);
-  $('#ccSave', el).onclick = () => {
+  $('#ccSave', el) && ($('#ccSave', el).onclick = async () => {
     const v = id => ($('#' + id, el).value || '').trim();
     const nature = v('ccNature'), pre = CFG_PREFILL.includes(nature);
     const need = [['ccNature', 'Nature'], ...(pre ? [['ccNumber', 'Number']] : []), ['ccName', 'Name'], ['ccAddress', 'Address'], ['ccCity', 'City'],
@@ -2349,23 +2372,24 @@ function openCfgCompany(existing, startTab = 'details') {
     const miss = need.filter(([id]) => !v(id)).map(([, l]) => l);
     const err = $('#ccErr', el);
     if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
-    const list = cfgCompanies();
-    const rec = { ...c, id: c.id || cfgNextCompanyId(), nature, number: v('ccNumber'), name: v('ccName'), address: v('ccAddress'),
-      city: v('ccCity'), country: v('ccCountry'), ppb: v('ccPpb'), logo: v('ccLogo'),
+    const rec = { ...c, nature, number: v('ccNumber'), name: v('ccName'), address: v('ccAddress'),
+      city: v('ccCity'), country: v('ccCountry'), ppb: v('ccPpb'), logo: logoData || null,
       contact: { name: v('ccCName'), title: v('ccCTitle'), jobTitle: v('ccCJob'), address: v('ccCAddr'), phone: v('ccCPhone'), email: v('ccCEmail') } };
-    const i = list.findIndex(x => x.id === rec.id);
-    if (i >= 0) list[i] = rec; else list.push(rec);
-    cfgSave(list); m.close(); renderConfig('companies');
-  };
+    const b = $('#ccSave', el); b.disabled = true;
+    try {
+      if (c.id) await api.updateConfigCompany(c.id, cfgPayload(rec)); else await api.createConfigCompany(cfgPayload(rec));
+      await loadCfgCompanies();
+      m.close(); renderConfig('companies');
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The company could not be saved.'; err.hidden = false; b.disabled = false; }
+  });
 }
 
 /* Ship > Company (THETIS 7.0.1): "Company responsible for MRV/ETS" ve "… for Fuel EU Maritime" — kapsam başına şirket */
-const shipNatureKey = (imo, scope) => `shipNature:${imo}:${scope}`;
 function shipScopeCompany(s, scope) {
   const h = (s._scopeCompanies || []).find(x => x.scope === scope);
   if (!h) return null;
   const c = cfgCompanies().find(x => x.name === h.company) || {};
-  let nature = ''; try { nature = localStorage.getItem(shipNatureKey(s._imo || s.imo, scope)) || ''; } catch (e) { /* yok say */ }
+  const nature = h.nature || '';
   return { holder: h, company: { nature: nature || (h.mine ? c.nature || 'ISM Company' : ''), number: h.mine ? c.number || '' : '', name: h.company,
       ppb: h.mine ? c.ppb || '' : '', address: h.mine ? c.address || '' : '', city: h.mine ? c.city || '' : '', country: h.mine ? c.country || '' : '',
       registration: h.mine ? c.registration || '' : '' },
@@ -2390,12 +2414,16 @@ function renderShipCompany(imo, box, s) {
   box.querySelectorAll('[data-sc-edit]').forEach(b => b.onclick = () => {
     const scope = b.dataset.scEdit, d = shipScopeCompany(s, scope);
     openFeuCompanyDialog(d, async next => {
-      const list = cfgCompanies(), i = list.findIndex(x => x.name === d.company.name);
-      const rec = { ...(i >= 0 ? list[i] : { id: cfgNextCompanyId() }), ...next.company, contact: next.contact };
-      if (i >= 0) list[i] = rec; else list.push(rec);
-      cfgSave(list);
-      try { localStorage.setItem(shipNatureKey(imo, scope), next.company.nature || ''); } catch (e) { /* yok say */ }
-      renderShipCompany(imo, box, s);
+      // şirket künyesi Config › Companies kaydına, nitelik geminin o kapsamdaki sorumluluk kaydına (sunucu)
+      const cur = cfgCompanies().find(x => x.name === d.company.name);
+      const rec = { ...(cur || {}), ...next.company, contact: next.contact, nature: next.company.nature || cur?.nature || 'ISM Company' };
+      if (CFG_CAN_WRITE) {
+        if (cur) await api.updateConfigCompany(cur.id, cfgPayload(rec)); else await api.createConfigCompany(cfgPayload(rec));
+      }
+      await api.setShipNature(s._imo || imo, scope, next.company.nature || '', next.company.name || undefined);
+      await loadCfgCompanies();
+      await loadRealShips(CURRENT_ME);
+      renderShipCompany(imo, box, SHIPS.find(x => x._imo === (s._imo || imo)) || s);
     }, 'Company');
   });
 }
@@ -8123,13 +8151,13 @@ async function renderEmissionReportDetail(id, tab) {
               <thead><tr><th class="nosort">Reporting<br>period</th><th class="nosort">Data<br>filling</th><th class="nosort">Distance travelled<br>[n miles]</th><th class="nosort">Time at sea<br>[hours]</th><th class="nosort">CO<sub>2eq</sub> emissions<br>[m tonnes]</th><th class="nosort">Emission report<br>status</th><th class="nosort">Company</th></tr></thead>
               <tbody>${annualTable}</tbody></table></div>`;
         } else if (sub === 'voluntary') {
-          const v = erVolGet(id);
+          const v = report.content?.voluntary || erVolGet(id);
           content = `<div class="er-res er-vol">
               <p class="er-vol-k"><span>Additional information to facilitate the understanding of the reported average operational energy efficiency indicators</span>:</p>
               <p class="er-vol-v">${esc(v.info || '')}</p>
               <p class="er-vol-k"><span>Average density of the cargo transported</span>:</p>
               <p class="er-vol-v">${esc(v.density || '')}</p>
-              <button type="button" class="btn dark" data-er-vol-edit${canWrite ? '' : ' disabled'}>Edit</button>
+              <button type="button" class="btn dark" data-er-vol-edit${canWrite && report.editable ? '' : ' disabled'}>Edit</button>
             </div>`;
         } else if (sub === 'distance') {
           content = info([['Distance travelled', unit(report.distanceNm, 'n miles')], ['Time at sea', unit(report.seaHours, 'hours')]]);
@@ -8413,7 +8441,7 @@ async function renderEmissionReportDetail(id, tab) {
       erTotalsRegime = button.dataset.erTot;
       if (detail.isConnected) draw();
     } else if (button.hasAttribute('data-er-vol-edit')) {
-      const v = erVolGet(id);
+      const v = report.content?.voluntary || erVolGet(id);
       const m = modal('Voluntary Reporting', `
         <div style="display:flex;flex-direction:column;gap:10px;min-width:520px">
           <label class="l">Additional information to facilitate the understanding of the reported average operational energy efficiency indicators
@@ -8423,9 +8451,12 @@ async function renderEmissionReportDetail(id, tab) {
         </div>`, '<button type="button" class="btn dark" id="erVolSave">Save</button><button type="button" class="btn" id="erVolClose">Close</button>');
       $('#erVolClose').onclick = m.close;
       $('#erVolSave').onclick = () => {
-        erVolSet(id, { info: $('#erVolInfo').value.trim(), density: $('#erVolDen').value.trim() });
-        m.close();
-        if (detail.isConnected) draw();
+        const voluntary = { info: $('#erVolInfo').value.trim(), density: $('#erVolDen').value.trim() };
+        api.saveReportContent(id, { ...(report.content || {}), voluntary }).then(r => {
+          report.content = r.content; erVolSet(id, {});
+          m.close();
+          if (detail.isConnected) draw();
+        }).catch(e => toast((e && e.message) || 'Could not save.'));
       };
     } else if (erMenu) {
       event.stopPropagation();
@@ -9326,6 +9357,7 @@ async function enterPrivate(me) {
   CURRENT_ME = me;
   PARTNERSHIPS = null;   // önceki oturumun ortaklık önbelleği taşınmasın
   applyUser(me);
+  await loadCfgCompanies();
   await loadRealShips(me);
   if (!location.hash || location.hash.indexOf('#public') === 0) location.hash = ROLES[state.role].home;
   else route();

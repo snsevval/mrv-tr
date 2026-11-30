@@ -289,6 +289,68 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("Voyages");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.ConfigCompany", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("text");
+
+                    b.Property<string>("City")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContactJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Country")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Logo")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Nature")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Number")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PrincipalPlaceOfBusiness")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Ref")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Registration")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "Ref")
+                        .IsUnique();
+
+                    b.ToTable("ConfigCompanies");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.EmissionSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1263,6 +1325,52 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("ShipReleaseRequests");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.StoredDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OrgId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UploadedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrgId", "OwnerType", "OwnerKey");
+
+                    b.ToTable("StoredDocuments");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.UserRegistration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1748,6 +1856,17 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Navigation("Company");
 
                     b.Navigation("Ship");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.ConfigCompany", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
                 });
 
             modelBuilder.Entity("MrvTr.Domain.EmissionSource", b =>

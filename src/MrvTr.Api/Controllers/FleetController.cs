@@ -49,6 +49,23 @@ public partial class FleetController : ControllerBase
     public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null,
         string? Nature = null, string? CompanyName = null);
     public record WrongCompanyRequest(List<LegalScope>? Scopes, bool Notify = true);
+    public record ShipNatureRequest(LegalScope Scope, string? Nature, string? CompanyName);
+
+    // --- Gemi › Company › Edit: kapsamın "Nature of the Company" ve sorumlu şirket adı (sorumluluk kaydında) ---
+    [HttpPut("ships/{imo}/nature")]
+    public async Task<IActionResult> SetShipNature(string imo, ShipNatureRequest req)
+    {
+        var (org, error) = await GetCompanyAsync();
+        if (error is not null) return error;
+        var rp = await db.ResponsibilityPeriods.FirstOrDefaultAsync(x => x.Ship.Imo == imo && x.CompanyId == org!.Id && x.Scope == req.Scope
+            && x.StartDate <= Today && (x.EndDate == null || x.EndDate > Today));
+        if (rp is null) return NotFound(new { message = "The ship is not in your fleet for this legal scope." });
+        var nature = (req.Nature ?? "").Trim();
+        rp.Nature = nature == "" ? null : nature.Length > 100 ? nature[..100] : nature;
+        if (!string.IsNullOrWhiteSpace(req.CompanyName)) rp.CompanyName = req.CompanyName.Trim().Length > 200 ? req.CompanyName.Trim()[..200] : req.CompanyName.Trim();
+        await db.SaveChangesAsync();
+        return Ok(new { nature = rp.Nature, company = rp.CompanyName });
+    }
     public record ShipsNotFoundRequest(List<string>? Imos);
 
     // --- THETIS Add ship preview › "Report ships not found": sistem yöneticisine bildirilir ---
@@ -133,7 +150,7 @@ public partial class FleetController : ControllerBase
         // THETIS: Company sütunu her kapsamı üstlenen şirketi gösterir (kapsamlar farklı şirketlerde olabilir)
         var holders = await db.ResponsibilityPeriods
             .Where(rp => shipIds.Contains(rp.ShipId) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
-            .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate }).ToListAsync();
+            .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate, rp.Nature }).ToListAsync();
 
         var assignments = await db.VerifierAssignments
             .Where(a => shipIds.Contains(a.ShipId) && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
@@ -149,7 +166,7 @@ public partial class FleetController : ControllerBase
                 scopes = myScopes.Select(x => x.ToString()),
                 scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
                 {
-                    scope = h.Scope.ToString(), h.company, mine = h.CompanyId == org!.Id, effectiveDate = h.StartDate,
+                    scope = h.Scope.ToString(), h.company, mine = h.CompanyId == org!.Id, effectiveDate = h.StartDate, nature = h.Nature,
                 }),
                 // doğrulayıcılar yalnız şirketin üstlendiği kapsamlarda görünür
                 assignments = assignments

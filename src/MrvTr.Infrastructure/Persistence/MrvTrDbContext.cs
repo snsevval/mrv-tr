@@ -25,6 +25,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<Ship> Ships => Set<Ship>();
     public DbSet<ResponsibilityPeriod> ResponsibilityPeriods => Set<ResponsibilityPeriod>();
     public DbSet<ShipReleaseRequest> ShipReleaseRequests => Set<ShipReleaseRequest>();
+    public DbSet<ConfigCompany> ConfigCompanies => Set<ConfigCompany>();
+    public DbSet<StoredDocument> StoredDocuments => Set<StoredDocument>();
     public DbSet<UserRegistration> UserRegistrations => Set<UserRegistration>();
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
@@ -51,6 +53,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        // Config › Companies: hesap içinde Company ID (Ref) benzersiz · belgeler sahibine göre aranır
+        builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
+        builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
         base.OnModelCreating(builder);
 
         builder.Entity<Organization>(e =>

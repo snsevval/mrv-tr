@@ -667,6 +667,35 @@ export const api = {
   async shipHistory(imo: string): Promise<{ events: { date: string; event: string; entity: string; detail: string }[] }> {
     return ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/history`, opts))
   },
+  // Config › Companies (sunucuda) + belgeler
+  async configCompanies(): Promise<{ canWrite: boolean; companies: Record<string, unknown>[] }> {
+    return ok(await fetch('/api/config/companies', opts))
+  },
+  async createConfigCompany(c: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return ok(await fetch('/api/config/companies', jsonPost(c)))
+  },
+  async updateConfigCompany(ref: string, c: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return ok(await fetch(`/api/config/companies/${encodeURIComponent(ref)}`, { ...jsonPost(c), method: 'PUT' }))
+  },
+  async deleteConfigCompany(ref: string): Promise<void> {
+    await ok(await fetch(`/api/config/companies/${encodeURIComponent(ref)}`, { ...opts, method: 'DELETE' }))
+  },
+  async importConfigCompanies(list: Record<string, unknown>[]): Promise<{ added: number }> {
+    return ok(await fetch('/api/config/companies/import', jsonPost(list)))
+  },
+  async documents(ownerType: string, owner: string): Promise<{ documents: { id: string; name: string; at: string; by: string; size: number }[] }> {
+    return ok(await fetch(`/api/documents?ownerType=${encodeURIComponent(ownerType)}&owner=${encodeURIComponent(owner)}`, opts))
+  },
+  async uploadDocument(ownerType: string, owner: string, file: File): Promise<void> {
+    const f = new FormData(); f.append('ownerType', ownerType); f.append('owner', owner); f.append('file', file)
+    await ok(await fetch('/api/documents', { ...opts, method: 'POST', body: f }))
+  },
+  async deleteDocument(id: string): Promise<void> {
+    await ok(await fetch(`/api/documents/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' }))
+  },
+  async setShipNature(imo: string, scope: string, nature: string, companyName?: string): Promise<void> {
+    await ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/nature`, { ...jsonPost({ scope, nature, companyName }), method: 'PUT' }))
+  },
   async registerShip(ship: { imo: string; name: string; shipType?: string; flag?: string; effectiveDate?: string; scopes?: string[]; nature?: string; companyName?: string }): Promise<void> {
     await ok(await fetch('/api/fleet/ships', jsonPost(ship)))
   },
