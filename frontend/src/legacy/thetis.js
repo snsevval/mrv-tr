@@ -3659,7 +3659,7 @@ const ANNUAL_LIST_COLUMNS = [
   { key: 'distance', label: 'Distance travelled', unit: 'n miles' },
   { key: 'hours', label: 'Time at sea', unit: 'hours' },
   { key: 'co2e', label: 'CO₂eq emissions', unit: 'm tonnes' },
-  { key: 'status', label: 'Emission report status', value: row => ER_STATUS_TR[row.status] || row.status },
+  { key: 'status', label: 'Emission report status', value: row => ER_DETAIL_STATUS[row.status] || row.status },
   { key: 'company', label: 'Company' },
 ];
 
@@ -3671,7 +3671,7 @@ async function renderAnnualEmissions(imo, box, company) {
       <div class="annual-emissions-filter-fields">
         <div class="annual-emissions-field"><label for="annualFilterPeriod">Reporting Period</label><select id="annualFilterPeriod" name="period"></select></div>
         <div class="annual-emissions-field"><label for="annualFilterStatus">Emission report status</label><select id="annualFilterStatus" name="status">
-          <option value=""></option>${Object.entries(ER_STATUS_TR).map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join('')}
+          <option value=""></option>${Object.entries(ER_DETAIL_STATUS).map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join('')}
         </select></div>
       </div>
       <div class="annual-emissions-filter-actions"><button class="btn">Search</button><button type="reset" class="btn">Reset</button></div>
@@ -3717,7 +3717,7 @@ async function renderAnnualEmissions(imo, box, company) {
     return rows.map(row => `<tr${row.readOnly ? ' class="annual-foreign" title="Recorded by the previous company (read-only)"' : ''}><td><button type="button" class="btn split"${row.readOnly ? ' disabled' : ` data-annual-period="${row.period}"`}>Actions<i></i></button></td>
       <td><div class="annual-emissions-period">${row.period}<small>${esc(row.dateRange)}</small></div></td>
       <td>${row.filling}</td><td>${measureText(row.distance)}</td><td>${measureText(row.hours)}</td>
-      <td>${annualNumber(row.co2e)}</td><td>${esc(ER_STATUS_TR[row.status] || row.status)}</td><td>${esc(row.company || '—')}</td></tr>`).join('');
+      <td>${annualNumber(row.co2e)}</td><td>${esc(ER_DETAIL_STATUS[row.status] || row.status)}</td><td>${esc(row.company || '—')}</td></tr>`).join('');
   }
 
   function showNotice(message, role = 'status') {
