@@ -27,6 +27,18 @@ export interface Ship {
   flag?: string
 }
 
+export interface ReportFinding {
+  id: string
+  number: number
+  finding: 'Misstatement' | 'NonConformity'
+  regulationReference: string | null
+  status: 'Open' | 'Closed'
+  description: string
+  reportedAt: string
+  reportedBy: string
+  editedAt: string | null
+  editedBy: string | null
+}
 export interface AccreditationEvent { at: string; user: string; entity: string; status: string | null }
 export interface Accreditation {
   id: string
@@ -500,6 +512,15 @@ export const api = {
   async saveConfigVerifier(v: Record<string, unknown>, id?: string): Promise<void> {
     await ok(await fetch(id ? `/api/config/verifiers/${encodeURIComponent(id)}` : '/api/config/verifiers',
       id ? { ...jsonPost(v), method: 'PUT' } : jsonPost(v)))
+  },
+  // ER "Misstatements or Non-conformities"
+  async reportFindings(id: string): Promise<{ findings: ReportFinding[] }> {
+    return ok<{ findings: ReportFinding[] }>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/findings`, opts))
+  },
+  async saveReportFinding(id: string, body: Record<string, unknown>, findingId?: string): Promise<ReportFinding> {
+    const base = `/api/emission-reports/${encodeURIComponent(id)}/findings`
+    return ok<ReportFinding>(await fetch(findingId ? `${base}/${encodeURIComponent(findingId)}` : base,
+      findingId ? { ...jsonPost(body), method: 'PUT' } : jsonPost(body)))
   },
   async me(): Promise<Me | null> {
     const r = await fetch('/api/auth/me', opts)

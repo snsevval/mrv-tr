@@ -20,7 +20,7 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/emission-reports")]
-public class EmissionReportsController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+public partial class EmissionReportsController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -547,8 +547,8 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             case OrganizationType.Dogrulayici:
                 var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
                     && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
-                return q.Where(r => r.Status != EmissionReportStatus.Taslak
-                    && assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));
+                // THETIS: doğrulayıcı taslak raporu da takip edebilir (salt okunur; iş akışı butonları kapalı)
+                return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));
             case OrganizationType.YetkiliIdare:
                 return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
                     || r.Status == EmissionReportStatus.IdariKararVerildi);

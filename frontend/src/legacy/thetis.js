@@ -1375,17 +1375,32 @@ function verifierRequestBandHtml() {
     const k = `mp:${pl.id}:${pl.version}`;
     if (!hidden(k)) plans.push(band(k, `Ship ${esc(sh.name)} ${rg === 'FuelEu' ? 'Fuel EU ' : ''}Monitoring Plan Submitted to Verifier`));
   }
-  return [...partners, ...plans].join('');
+  // THETIS: "Ship X Emission Report 2017 Submitted to verifier"
+  const reports = [];
+  for (const sh of SHIPS) for (const r of [...(sh._ers || []), ...(sh._feus || [])]) {
+    if (r.status !== 'Gonderildi') continue;
+    const k = `er:${r.id}:${r.revision ?? ''}`;
+    if (!hidden(k)) reports.push(band(k, `Ship ${esc(sh.name)} ${r.regime === 'FuelEu' ? 'FuelEU Report' : 'Emission Report'} ${esc(r.period)} Submitted to verifier`));
+  }
+  return [...partners, ...plans, ...reports].join('');
 }
 async function fillPartnerBand() {
   if (CURRENT_ME?.workspace === 'Dogrulayici') {
     await loadPartnerships();
     const box = document.getElementById('cfgPartnerBand'); if (!box) return;
     box.innerHTML = verifierRequestBandHtml();
+    // × → THETIS "Dismiss message" onayı
     box.onclick = e => {
       const b = e.target.closest('[data-vrdismiss]'); if (!b) return;
-      try { localStorage.setItem(vrDismissKey(b.dataset.vrdismiss), '1'); } catch (err) { /* yok say */ }
-      box.innerHTML = verifierRequestBandHtml();
+      const w = modal('Dismiss message', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+        <p>Once a message is dismissed you will no longer have access to it. Please confirm the dismissal of this message.</p></div>`,
+        '<button type="button" class="btn" id="vdYes">Confirm</button><button type="button" class="btn" id="vdNo">Close</button>',
+        { stacked: true, className: 'annual-fill-dialog' });
+      $('#vdNo', w.el).onclick = w.close;
+      $('#vdYes', w.el).onclick = () => {
+        try { localStorage.setItem(vrDismissKey(b.dataset.vrdismiss), '1'); } catch (err) { /* yok say */ }
+        w.close(); box.innerHTML = verifierRequestBandHtml();
+      };
     };
     return;
   }
@@ -7639,7 +7654,7 @@ async function renderEmissionReportDetail(id, tab) {
         }
         return bar + content;
       }
-      case 'findings': return erDetailEmpty('No misstatement or non-conformity records are available.');
+      case 'findings': return '<div class="er-findings" data-er-findings><p role="status">Loading…</p></div>';
       case 'report-revision': {
         const versions = events.filter(e => !e.rejected && (e.note || '').startsWith(ER_DOCV))
           .sort((a, b) => new Date(a.at) - new Date(b.at))
@@ -7701,6 +7716,7 @@ async function renderEmissionReportDetail(id, tab) {
       `<button type="button" data-er-tab="${key}"${key === tab ? ' class="active" aria-current="page"' : ''}>${esc(label)}</button>`).join('')}</nav>
     <div class="er-detail-panel">${panel()}</div>`;
     if (report.canEditEquipment && (tab === 'equipment' || tab === 'sources')) bindReportMonitoringTable();
+    if (tab === 'findings') erDrawFindings($('[data-er-findings]', detail), id, role === 'company' || role === 'verifier');
   }
 
   // Sunucuda MP yoksa (422) gemi sayfasındaki Monitoring Plan tablolarından doldur
@@ -7937,6 +7953,31 @@ async function renderEmissionReportDetail(id, tab) {
           draw(); erFlashStatus(detail);
         }, 'The report status could not be updated.');
       };
+    } else if (['DogrulamayaBasla', 'Dogrula', 'OlumsuzSonucla', 'DuzeltmeIste'].includes(erTransition)) {
+      const V = {
+        DogrulamayaBasla: ['Start Verification', 'Verification in progress', 'Company will not be able to amend the report while it is under verification.'],
+        Dogrula: ['Verified as Satisfactory', 'Verified as Satisfactory', 'Verifier acknowledges that Emission report has been verified as satisfactory against the Regulation and Monitoring Plan.'],
+        OlumsuzSonucla: ['Verified as not satisfactory', 'Verified as not satisfactory', 'Verifier acknowledges that Emission report has been verified as not satisfactory against the Regulation and Monitoring Plan.'],
+        DuzeltmeIste: ['Return to Company for revision', 'Under Revision', 'The company will be able to amend the report and submit it again to the verifier.'],
+      }[erTransition];
+      const m = modal(V[0], `<div class="er-confirm">
+          <p>Emission Report status will be changed to <b>${V[1]}</b>.</p><p>${V[2]}</p>
+          <p>Please indicate if a new document version should be generated and confirm the status change.</p>
+          <label class="l"><input type="checkbox" id="erGenVer" checked> Generate ER document version</label></div>`,
+        '<button type="button" class="btn dark" id="erVOk">Confirm</button><button type="button" class="btn" id="erVCancel">Cancel</button>');
+      $('#erVCancel').onclick = m.close;
+      $('#erVOk').onclick = () => {
+        const genVer = $('#erGenVer').checked;
+        m.close();
+        const user = (CURRENT_ME && (CURRENT_ME.fullName || CURRENT_ME.userName)) || '';
+        perform(button, async () => {
+          report = await api.reportTransition(id, erTransition, genVer ? `${ER_DOCV}|${user}` : undefined);
+          if (CURRENT_ME) loadRealShips(CURRENT_ME);
+          if (!detail.isConnected) return;
+          if (genVer && tab !== 'report-revision') { erFlashNext = true; location.hash = erDetailPath(id, 'report-revision'); return; }
+          draw(); erFlashStatus(detail);
+        }, 'The report status could not be updated.');
+      };
     } else if (erTransition === 'YenidenDuzenle') {
       // THETIS C18 "Company Revises ER" → Under Revision
       const m = modal('Revise Report', `<div class="er-confirm">
@@ -7963,6 +8004,61 @@ async function renderEmissionReportDetail(id, tab) {
   };
   draw();
   if (erFlashNext) { erFlashNext = false; erFlashStatus(detail); }
+}
+
+// ---- ER "Misstatements or Non-conformities" (THETIS): Number · Reported on ↓ · Regulation reference · Status · Description · Reported by ----
+const FINDING_LABEL = { Misstatement: 'Misstatement', NonConformity: 'Non-conformity' };
+const erStamp = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
+async function erDrawFindings(box, reportId, canEdit) {
+  if (!box) return;
+  let list;
+  try { list = (await api.reportFindings(reportId)).findings || []; }
+  catch (e) { box.innerHTML = `<p role="alert">${esc((e && e.message) || 'The records could not be loaded.')}</p>`; return; }
+  if (!box.isConnected) return;
+  box.innerHTML = `<table class="grid cfg-grid er-fgrid"><thead><tr><th></th><th>Number</th><th>Reported on ↓</th><th>Regulation reference</th><th>Status</th><th>Description</th><th>Reported by</th></tr></thead>
+    <tbody>${list.length ? list.map((f, i) => `<tr><td><button type="button" class="btn split" data-erf="${i}">Actions<i></i></button></td>
+      <td>${f.number}</td><td>${esc(erStamp(f.reportedAt))}</td><td>${esc(f.regulationReference || '')}</td><td>${esc(f.status)}</td>
+      <td class="cfg-ellipsis" title="${esc(f.description)}">${esc(f.description)}</td><td>${esc(f.reportedBy)}</td></tr>`).join('')
+      : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
+    <div class="pager">${pagerHtml(list.length ? 1 : 0, list.length ? 1 : 0, !list.length)}<span class="cfg-count">${list.length
+      ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div>
+    <div class="formbtns"><button type="button" class="btn" id="erfAdd"${canEdit ? '' : ' disabled'}>Add Non-conformity</button></div>`;
+  const reload = () => erDrawFindings(box, reportId, canEdit);
+  $('#erfAdd', box).onclick = () => { if (canEdit) openErFinding(reportId, null, reload); };
+  box.onclick = e => {
+    const b = e.target.closest('[data-erf]'); if (!b) return; e.stopPropagation();
+    const f = list[Number(b.dataset.erf)];
+    popup(b, `<div class="item" data-go="view">${canEdit ? 'Edit' : 'View'}</div>`, () => openErFinding(reportId, f, reload, !canEdit));
+  };
+}
+function openErFinding(reportId, f, onSaved, readOnly = false) {
+  const x = f || {};
+  const sel = (id, opts, cur) => `<select id="${id}"${readOnly ? ' disabled' : ''}><option value=""></option>${opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  const m = modal(f ? 'Edit non-conformity' : 'Add non-conformity', `<div class="cfg-head erf-head">
+      ${field('Reported on', erStamp(x.reportedAt))}${field('Reported by', x.reportedBy || '')}
+      ${field('Last edited on', erStamp(x.editedAt))}${field('Last edited by', x.editedBy || '')}
+      ${field('Number', x.number || '')}${field('', '')}</div>
+    <form class="cfg-form erf-form" onsubmit="return false">
+      <div class="cfg-row"><label for="erfType">Finding *</label><div>${sel('erfType', [['Misstatement', 'Misstatement'], ['NonConformity', 'Non-conformity']], x.finding)}</div></div>
+      <div class="cfg-row"><label for="erfRef">Regulation reference</label><div><input id="erfRef" maxlength="200" value="${esc(x.regulationReference || '')}"${readOnly ? ' disabled' : ''}></div></div>
+      <div class="cfg-row"><label for="erfStatus">Status *</label><div>${sel('erfStatus', [['Open', 'Open'], ['Closed', 'Closed']], x.status)}</div></div>
+      <div class="cfg-row"><label for="erfDesc">Description *</label><div><textarea id="erfDesc" rows="3" maxlength="4000"${readOnly ? ' disabled' : ''}>${esc(x.description || '')}</textarea></div></div>
+      <p class="er-create-error" id="erfErr" role="alert" hidden></p></form>`,
+    `${readOnly ? '' : '<button type="button" class="btn" id="erfSave">Save</button>'}<button type="button" class="btn" id="erfCancel">Cancel</button>`,
+    { stacked: true, className: 'cfg-dialog erf-dialog' });
+  const el = m.el;
+  $('#erfCancel', el).onclick = m.close;
+  if (readOnly) return;
+  $('#erfSave', el).onclick = async () => {
+    const err = $('#erfErr', el), val = id => $(id, el).value.trim();
+    const miss = [['#erfType', 'Finding'], ['#erfStatus', 'Status'], ['#erfDesc', 'Description']].filter(([id]) => !val(id)).map(([, l]) => l);
+    if (miss.length) { err.textContent = 'Please fill in the mandatory fields: ' + miss.join(', '); err.hidden = false; return; }
+    try {
+      await api.saveReportFinding(reportId, { finding: val('#erfType'), regulationReference: val('#erfRef'), status: val('#erfStatus'), description: val('#erfDesc') }, f?.id);
+      m.close(); toast(f ? 'Non-conformity saved' : 'Non-conformity added'); onSaved();
+    } catch (e) { err.textContent = (e && e.message) || 'The record could not be saved.'; err.hidden = false; }
+  };
+  $('#erfType', el).focus();
 }
 
 function renderEmissionReports() {

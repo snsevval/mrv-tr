@@ -28,6 +28,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<VerifierAssignment> VerifierAssignments => Set<VerifierAssignment>();
     public DbSet<VerifierAuthorization> VerifierAuthorizations => Set<VerifierAuthorization>();
     public DbSet<VerifierAccreditation> VerifierAccreditations => Set<VerifierAccreditation>();
+    public DbSet<MrvTr.Domain.Reporting.ReportFinding> ReportFindings => Set<MrvTr.Domain.Reporting.ReportFinding>();
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -108,6 +109,15 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Observations).HasMaxLength(2000);
             e.HasMany(x => x.Events).WithOne().HasForeignKey(x => x.AccreditationId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.VerifierId, x.IsActive });
+        });
+        builder.Entity<MrvTr.Domain.Reporting.ReportFinding>(e =>
+        {
+            e.HasOne<MrvTr.Domain.Reporting.EmissionReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.RegulationReference).HasMaxLength(200);
+            e.Property(x => x.Description).HasMaxLength(4000).IsRequired();
+            e.Property(x => x.ReportedBy).HasMaxLength(256);
+            e.Property(x => x.EditedBy).HasMaxLength(256);
+            e.HasIndex(x => new { x.ReportId, x.Number }).IsUnique();
         });
         builder.Entity<AccreditationStatusEvent>(e =>
         {

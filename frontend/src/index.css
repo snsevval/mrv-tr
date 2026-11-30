@@ -2114,3 +2114,9 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .cfg-pact p { margin: 0 0 12px; }
 .cfg-pact textarea { width: 100%; box-sizing: border-box; }
 .cfg-pact-dialog { max-width: 380px; }
+
+/* ER Misstatements or Non-conformities (THETIS) */
+.er-findings { padding-top: 10px; }
+.er-fgrid { table-layout: fixed; }
+.erf-head { grid-template-columns: 140px 1fr 140px 1fr; }
+.erf-dialog { max-width: 560px; }

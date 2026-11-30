@@ -103,22 +103,49 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task Verifier_cannot_see_draft_and_authority_sees_only_submitted()
+    public async Task Verifier_follows_draft_and_authority_sees_only_submitted()
     {
         var sirket = await LoginAsync("sirket");
         var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2026 });
         var id = (await create.Content.ReadFromJsonAsync<ReportDto>(J))!.Id;
 
-        // Taslakken: doğrulayıcı ve idare göremez
+        // Taslakken: atanmış doğrulayıcı takip eder (THETIS) ama işlem yapamaz; idare göremez
         var dogrulayici = await LoginAsync("dogrulayici");
         var idare = await LoginAsync("idare");
-        Assert.Equal(HttpStatusCode.NotFound, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Tr(dogrulayici, id, "Dogrula")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
 
         // Gönderilince: doğrulayıcı görür (9126742 MRV atanmış), idare hâlâ göremez (sunulmadı)
         await Tr(sirket, id, "Gonder");
         Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+    }
+
+    /// <summary>THETIS "Misstatements or Non-conformities": şirket ve atanmış doğrulayıcı bulgu ekler / kapatır; idare göremez.</summary>
+    [Fact]
+    public async Task Company_and_verifier_log_findings_on_a_report()
+    {
+        var sirket = await LoginAsync("sirket");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2023 });
+        var id = (await create.Content.ReadFromJsonAsync<ReportDto>(J))!.Id;
+        var dogrulayici = await LoginAsync("dogrulayici");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/findings",
+            new { finding = "Misstatement", status = "Open" })).StatusCode);
+        var add = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/findings",
+            new { finding = "NonConformity", regulationReference = "Art. 11", status = "Open", description = "Fuel BDN missing for voyage 12" });
+        add.EnsureSuccessStatusCode();
+        var f = System.Text.Json.JsonDocument.Parse(await add.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(1, f.GetProperty("number").GetInt32());
+        (await sirket.PutAsJsonAsync($"/api/emission-reports/{id}/findings/{f.GetProperty("id").GetString()}",
+            new { finding = "NonConformity", regulationReference = "Art. 11", status = "Closed", description = "BDN uploaded" })).EnsureSuccessStatusCode();
+        var list = System.Text.Json.JsonDocument.Parse(await sirket.GetStringAsync($"/api/emission-reports/{id}/findings")).RootElement.GetProperty("findings");
+        Assert.Equal("Closed", list[0].GetProperty("status").GetString());
+        Assert.False(string.IsNullOrEmpty(list[0].GetProperty("editedBy").GetString()));
+        var idare = await LoginAsync("idare");
+        Assert.Equal(HttpStatusCode.NotFound, (await idare.GetAsync($"/api/emission-reports/{id}/findings")).StatusCode);
+        (await sirket.DeleteAsync($"/api/emission-reports/{id}")).EnsureSuccessStatusCode();
     }
 
     /// <summary>THETIS C18: verifier doğrudan değerlendirir; şirket Submitted to Commission'dan revize eder (Under Revision) ve silebilir.</summary>
