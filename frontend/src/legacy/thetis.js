@@ -1374,7 +1374,7 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
       </div>
       <div data-cu-pane="notif" hidden>
         <div class="cfg-nfilter"><label for="cuNFilter">Filter</label><input id="cuNFilter"><button type="button" class="btn" id="cuNSearch">Search</button></div>
-        <table class="grid cfg-ngrid${isFlag ? ' cfg-ngrid-flag' : ''}"><thead><tr><th><input type="checkbox" id="cuNAll" aria-label="Select all"></th><th>Type</th><th>Rational ↑</th></tr></thead>
+        <table class="grid cfg-ngrid cfg-ngrid-narrow"><thead><tr><th><input type="checkbox" id="cuNAll" aria-label="Select all"></th><th>Type</th><th>Rational ↑</th></tr></thead>
           <tbody id="cuNRows"></tbody></table>
         <div class="pager">${pagerHtml(1, 1)}<span class="cfg-count" id="cuNCount"></span></div>
       </div>
