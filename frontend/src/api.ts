@@ -12,6 +12,9 @@ export interface Me {
   workspace: Workspace
   orgRole: string
   detailsPending?: boolean
+  accreditationPending?: boolean
+  city?: string | null
+  country?: string | null
 }
 
 export interface Ship {
@@ -20,6 +23,23 @@ export interface Ship {
   name: string
   shipType?: string
   flag?: string
+}
+
+export interface ConfigVerifier {
+  id: string
+  number: string | null
+  name: string
+  address: string | null
+  city: string | null
+  country: string | null
+  principalPlaceOfBusiness: string | null
+  logo: string | null
+  registeredBy: string | null
+  accreditationBody: string | null
+  accreditationNumber: string | null
+  companiesPartnerships: number
+  shipsUnderAssessment: number
+  accredited: boolean
 }
 
 export interface ShipsResponse {
@@ -433,6 +453,13 @@ async function ok<T>(r: Response): Promise<T> {
 }
 
 export const api = {
+  // Config > Verifiers (doğrulayıcı kurum künyesi)
+  async configVerifiers(): Promise<{ canEdit: boolean; verifiers: ConfigVerifier[] }> {
+    return ok<{ canEdit: boolean; verifiers: ConfigVerifier[] }>(await fetch('/api/config/verifiers', opts))
+  },
+  async saveConfigVerifier(v: Record<string, unknown>): Promise<void> {
+    await ok(await fetch('/api/config/verifiers', { ...jsonPost(v), method: 'PUT' }))
+  },
   async me(): Promise<Me | null> {
     const r = await fetch('/api/auth/me', opts)
     return r.ok ? ((await r.json()) as Me) : null

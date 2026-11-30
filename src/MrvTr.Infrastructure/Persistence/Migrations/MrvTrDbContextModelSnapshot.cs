@@ -738,6 +738,10 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsApproved")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Logo")
+                        .HasMaxLength(400000)
+                        .HasColumnType("character varying(400000)");
+
                     b.Property<string>("Nab")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");

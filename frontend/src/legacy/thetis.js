@@ -1102,22 +1102,24 @@ function cfgCompanies() { try { return JSON.parse(localStorage.getItem(cfgKey())
 function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(list)); } catch (e) { /* depolama yok */ } }
 
 function renderConfig(tab) {
-  if (CURRENT_ME?.workspace === 'Dogrulayici') return renderVerifierConfig();
+  const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
   if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
+  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers'], ['partnerships', 'Companies partnerships']] : [['users', 'Users'], ['companies', 'Companies']];
   tab = tab || state.cfgTab || 'users';
+  if (!TABS.some(([k]) => k === tab)) tab = 'users';
   state.cfgTab = tab;
   const me = CURRENT_ME || {};
-  const companies = cfgCompanies();
-  const band = !companies.length
+  const companies = isVer ? [] : cfgCompanies();
+  const band = isVer ? `${cfgPartnerBand()}<div id="vcBand"></div>` : !companies.length
     ? '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Company are still pending. Please configure company details in the Config menu</div>'
     : cfgPartnerBand();
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
     <div class="cfg-summary">
-      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', companies[0]?.city || '')}
-      ${field('Entity', 'Company')}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', companies[0]?.country || '')}
+      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', isVer ? me.city || '' : companies[0]?.city || '')}
+      ${field('Entity', cfgEntity())}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', isVer ? me.country || '' : companies[0]?.country || '')}
     </div>
-    <div class="tabs">${[['users', 'Users'], ['companies', 'Companies']].map(([k, l]) =>
+    <div class="tabs">${TABS.map(([k, l]) =>
       `<button data-cfg-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
     <div id="cfgBody"></div>
   </section>`;
@@ -1170,6 +1172,7 @@ function renderConfig(tab) {
     $('#cfgAddUser', body).onclick = () => openCfgUser(load);
     return;
   }
+  if (isVer) return tab === 'verifiers' ? cfgVerifiersTab(body) : renderVerifierPartnerships(body);
   body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Nature</th><th>Country</th>
       <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
     <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
@@ -1215,7 +1218,7 @@ function openCfgUser(onSaved, user) {
   const selected = new Set(u.notifications || []);
   const m = modal(edit ? 'Edit User' : 'Add a new User', `
     <div class="cfg-head cfg-uhead"><span class="k">Username</span><span class="v" id="cuHUser">${val(u.userName)}</span>
-      <span class="k">Name</span><span class="v" id="cuHName">${val(u.name)}</span><span class="k">Entity</span><span class="v">${edit ? 'Company' : ''}</span></div>
+      <span class="k">Name</span><span class="v" id="cuHName">${val(u.name)}</span><span class="k">Entity</span><span class="v">${edit ? cfgEntity() : ''}</span></div>
     <div class="tabs cfg-mtabs"><button class="active" type="button" data-cu-tab="details">Details</button><button type="button" data-cu-tab="notif">Email Notifications</button></div>
     <form id="cfgUserForm" class="cfg-form" onsubmit="return false" autocomplete="off">
       <div data-cu-pane="details">
@@ -1225,7 +1228,7 @@ function openCfgUser(onSaved, user) {
         ${row('cuPass', 'Password', !edit, '<input id="cuPass" type="password" autocomplete="new-password">',
           edit ? '' : '<label class="l cfg-uchk"><input type="checkbox" checked disabled> Request new password at next login</label>')}
         ${row('cuPass2', 'Retype password', !edit, '<input id="cuPass2" type="password" autocomplete="new-password">')}
-        ${ro('Entity', 'Company')}${ro('Last login', fmtTs(u.lastLogin))}${ro('Creation date', fmtTs(u.createdAt))}
+        ${ro('Entity', cfgEntity())}${ro('Last login', fmtTs(u.lastLogin))}${ro('Creation date', fmtTs(u.createdAt))}
         ${row('cuExpiry', 'Expiry date', false, `<input id="cuExpiry" type="date" value="${val(u.expiryDate)}"${self ? ' disabled' : ''}>`)}
         ${ro('Status', edit ? u.status : '')}
         ${row('cuEmail', 'Email', true, `<input id="cuEmail" type="email" value="${val(u.email)}">`)}
@@ -1334,7 +1337,9 @@ function partnerBandHtml() {
 }
 function cfgPartnerBand() {
   if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.detailsPending)
-    return '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Verifier company are still pending. Please configure verifier company details in the Config menu</div>';
+    return '<div class="cfg-band warn"><b>⚠ Warning!</b> Details of the Verifier company are still pending. Please configure Verifier company details in the Config menu</div>';
+  if (CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.accreditationPending)
+    return '<div class="cfg-band info"><b>ℹ Info!</b> Accreditation has not yet been configured</div>';
   if (CURRENT_ME?.workspace !== 'Sirket') return '';
   return `<div id="cfgPartnerBand">${PARTNERSHIPS ? partnerBandHtml() : ''}</div>`;
 }
@@ -1530,16 +1535,106 @@ async function cfgAddVerifier(el, c) {
 }
 
 // Doğrulayıcı Config: kendisine gelen ortaklık istekleri → Accept / Reject
-async function renderVerifierConfig() {
-  const me = CURRENT_ME || {};
-  $('#view').innerHTML = `<div id="vcBand"></div><section class="detail cfg">
-    <div class="cfg-summary">${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('Organisation', me.organizationName || '')}
-      ${field('Entity', 'Verifier')}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('', '')}</div>
-    <div class="tabs"><button class="active" type="button">Companies partnerships</button></div>
-    <div id="vcBody"><p>Loading…</p></div></section>`;
+const cfgEntity = () => CURRENT_ME?.workspace === 'Dogrulayici' ? 'Verifier' : 'Company';
+// Config > Verifiers (THETIS): doğrulayıcı kurum künyesi — Number, Name, Country, Companies partnerships, Ships under assessment, Accredited by EU NAB
+async function cfgVerifiersTab(body) {
+  body.innerHTML = '<p role="status">Loading…</p>';
+  let r;
+  try { r = await api.configVerifiers(); }
+  catch (e) { body.innerHTML = `<p role="alert">${esc((e && e.message) || 'The verifiers could not be loaded.')}</p>`; return; }
+  if (!body.isConnected) return;
+  const list = r.verifiers || [];
+  body.innerHTML = `<table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Country</th>
+      <th>Companies partnerships</th><th>Ships under assessment</th><th>Accredited by EU NAB</th></tr></thead>
+    <tbody>${list.length ? list.map((v, i) => `<tr><td><button class="btn split" data-cfg-ver="${i}">Actions<i></i></button></td>
+      <td>${esc(v.number || '')}</td><td>${esc(v.name)}</td><td>${esc(v.country || '')}</td><td>${v.companiesPartnerships}</td>
+      <td>${v.shipsUnderAssessment}</td><td>${v.accredited ? 'Yes' : ''}</td></tr>`).join('') : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
+    <div class="pager">${pagerHtml(list.length ? 1 : 0, list.length ? 1 : 0, !list.length)}<span class="cfg-count">${list.length
+      ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div>
+    ${r.canEdit ? '<div class="pagebtns"><button class="btn" id="cfgAddVer">Add Verifier</button></div>' : ''}`;
+  const saved = async () => { const me = await api.me(); if (me) CURRENT_ME = me; renderConfig('verifiers'); };
+  if ($('#cfgAddVer', body)) $('#cfgAddVer', body).onclick = () => list.length
+    ? toast('The verifier company of your organisation is already configured. Use Actions › Edit to change it.')
+    : openCfgVerifier(null, saved);
+  body.onclick = e => {
+    const b = e.target.closest('[data-cfg-ver]'); if (!b) return; e.stopPropagation();
+    const v = list[Number(b.dataset.cfgVer)];
+    popup(b, `<div class="item${r.canEdit ? '' : ' disabled'}" data-go="edit">Edit</div>`, () => { if (r.canEdit) openCfgVerifier(v, saved); });
+  };
+}
+// "Add a new Verifier": Details (Number, Name, Address, City, Country, Principal place of business, Logo) · Accreditations · Companies partnerships · Documents
+function openCfgVerifier(existing, onSaved) {
+  const v = existing || {};
+  let logo = v.logo || null, logoName = v.logo ? 'Logo' : '';
+  const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
+  const inp = (id, val, extra = '') => `<input id="${id}" value="${esc(val || '')}"${extra}>`;
+  const m = modal(existing ? 'Edit Verifier' : 'Add a new Verifier', `
+    <div class="cfg-head">${field('Verifier name', existing ? v.name : '')}${field('Accreditation body', v.accreditationBody || '')}
+      ${field('Registered by', existing ? v.registeredBy || '' : '')}${field('Verifier ID', '')}</div>
+    <div class="tabs cfg-mtabs"><button class="active" type="button" data-cv-tab="details">Details</button>
+      ${[['accr', 'Accreditations'], ['partners', 'Companies partnerships'], ['docs', 'Documents']].map(([k, l]) =>
+        `<button type="button" data-cv-tab="${k}"${existing ? '' : ' disabled'}>${l}</button>`).join('')}</div>
+    <div data-cv-pane="accr" hidden></div><div data-cv-pane="partners" hidden></div><div data-cv-pane="docs" hidden></div>
+    <form id="cfgVerForm" class="cfg-form" data-cv-pane="details" onsubmit="return false">
+      ${row('cvNumber', 'Number', false, inp('cvNumber', v.number, ' maxlength="20"'))}
+      ${row('cvName', 'Name', true, inp('cvName', v.name, ' maxlength="200"'))}
+      ${row('cvAddress', 'Address', true, `<textarea id="cvAddress" rows="3" maxlength="500">${esc(v.address || '')}</textarea>`)}
+      ${row('cvCity', 'City', true, inp('cvCity', v.city, ' maxlength="200"'))}
+      ${row('cvCountry', 'Country', true, `<select id="cvCountry"><option value=""></option>${CFG_COUNTRIES.map(n => `<option${n === v.country ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}
+      ${row('cvPpb', 'Principal place of business', true, inp('cvPpb', v.principalPlaceOfBusiness, ' maxlength="200"'))}
+      ${row('cvLogo', 'Logo', false, '<div class="cfg-logo" id="cvLogoBox"></div>')}
+      <p class="er-create-error" id="cvErr" role="alert" hidden></p>
+    </form>`, '<button type="button" class="btn" id="cvSave">Save</button><button type="button" class="btn" id="cvClose">Close</button>',
+    { className: 'cfg-dialog' });
+  const el = m.el;
+  // Logo: boşken "Upload verifier logo" + Browse; seçilince dosya adı + önizleme + Delete (THETIS)
+  const drawLogo = () => {
+    $('#cvLogoBox', el).innerHTML = logo
+      ? `<span class="cv-logo-name">${esc(logoName)}</span><img class="cv-logo-img" src="${esc(logo)}" alt="Verifier logo"><button type="button" class="btn" id="cvLogoDel">Delete</button>`
+      : '<input id="cvLogo" placeholder="Upload verifier logo" readonly><button type="button" class="btn" id="cvBrowse">Browse</button><input type="file" id="cvLogoFile" accept="image/png,image/jpeg,image/gif" hidden>';
+    if (logo) { $('#cvLogoDel', el).onclick = () => { logo = null; logoName = ''; drawLogo(); }; return; }
+    $('#cvBrowse', el).onclick = () => $('#cvLogoFile', el).click();
+    $('#cvLogoFile', el).onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      if (f.size > 280 * 1024) { toast('The logo must be at most 280 KB.'); return; }
+      const rd = new FileReader();
+      rd.onload = () => { logo = String(rd.result); logoName = f.name; drawLogo(); };
+      rd.readAsDataURL(f);
+    };
+  };
+  drawLogo();
+  $('#cvClose', el).onclick = m.close;
+  const showTab = async t => {
+    el.querySelectorAll('[data-cv-tab]').forEach(b => b.classList.toggle('active', b.dataset.cvTab === t));
+    el.querySelectorAll('[data-cv-pane]').forEach(x => { x.hidden = x.dataset.cvPane !== t; });
+    $('#cvSave', el).hidden = t !== 'details';
+    const pane = $(`[data-cv-pane="${t}"]`, el);
+    if (t === 'accr') pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Accreditation body</th><th>Accreditation number</th></tr></thead>
+      <tbody>${v.accredited ? `<tr><td>${esc(v.accreditationBody)}</td><td>${esc(v.accreditationNumber)}</td></tr>` : '<tr><td colspan="2">No records found!</td></tr>'}</tbody></table>`;
+    if (t === 'docs') pane.innerHTML = '<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead><tbody><tr><td colspan="3">No records found!</td></tr></tbody></table>';
+    if (t === 'partners') {
+      const rows = await loadPartnerships();
+      pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Company</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
+        <tbody>${rows.length ? rows.map(p => `<tr><td>${esc(p.companyName)}</td><td>${esc(fmtDMY(p.requestedAt))}</td><td>${esc(PARTNER_STATUS[p.status] || p.status)}</td>
+          <td>${esc(p.respondedAt ? fmtDMY(p.respondedAt) : '')}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>`;
+    }
+  };
+  el.querySelectorAll('[data-cv-tab]').forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.cvTab); });
+  $('#cvSave', el).onclick = async () => {
+    const err = $('#cvErr', el), b = $('#cvSave', el), val = id => $(id, el).value.trim();
+    err.hidden = true; b.disabled = true;
+    try {
+      await api.saveConfigVerifier({ number: val('#cvNumber'), name: val('#cvName'), address: val('#cvAddress'), city: val('#cvCity'),
+        country: val('#cvCountry'), principalPlaceOfBusiness: val('#cvPpb'), logo });
+      m.close(); onSaved();
+    } catch (e) { err.textContent = (e && e.message) || 'The verifier could not be saved.'; err.hidden = false; b.disabled = false; }
+  };
+  $('#cvNumber', el).focus();
+}
+function renderVerifierPartnerships(body) {
   const draw = async () => {
     const rows = (await loadPartnerships()).slice().sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1));
-    const body = $('#vcBody'); if (!body) return;
+    if (!body.isConnected) return;
     const pending = rows.filter(r => r.status === 'Pending').length;
     $('#vcBand').innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
     body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Company</th><th>Registered by</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
@@ -7929,7 +8024,7 @@ let CURRENT_ME = null;
 function applyUser(me) {
   const role = WS_ROLE[me.workspace] || 'company';
   state.role = role;
-  ROLES[role].who = me.organizationName || me.userName;
+  ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   ROLES[role].sub = WS_LABEL[me.workspace] || '';
   if (role === 'company') ROLES.company.home = '#private/myfleet'; // gerçek veri burada
 }

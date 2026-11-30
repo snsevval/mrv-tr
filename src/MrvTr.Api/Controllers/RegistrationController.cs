@@ -130,6 +130,11 @@ public class RegistrationController(
         if (!created.Succeeded)
             return UnprocessableEntity(new { message = string.Join(" ", created.Errors.Select(e => e.Description)) });
 
+        await userManager.AddClaimsAsync(user, [
+            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "address", reg.Address),
+            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "city", reg.City),
+            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "country", reg.Country),
+        ]);
         reg.ActivatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

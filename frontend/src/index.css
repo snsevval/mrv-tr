@@ -2079,3 +2079,9 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 #lgEnter:disabled { opacity: .5; cursor: default; }
 .login-demo { margin: 22px auto 0; width: 358px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .login-demo .btn { text-align: left; }
+
+/* Config > Verifiers: logo önizleme (THETIS "Add a new Verifier") */
+#cvLogoBox { align-items: center; gap: 12px; }
+.cv-logo-name { flex: 1; font-size: 12.5px; }
+.cv-logo-img { max-width: 140px; max-height: 48px; object-fit: contain; }
+.cfg-vgrid td:nth-child(3) { max-width: none; overflow: visible; white-space: normal; text-overflow: clip; min-width: 220px; }

@@ -25,6 +25,9 @@ public class Organization
     /// <summary>Doğrulayıcı: akreditasyon numarası.</summary>
     public string? AccreditationNumber { get; set; }
 
+    /// <summary>Doğrulayıcı logosu (THETIS "Upload verifier logo"; üretilen belgelerde kullanılır) — data:image/... URL.</summary>
+    public string? Logo { get; set; }
+
     /// <summary>Sistem yönetimi onayı — onaylanmamış kurum iş işlemi yapamaz (rapor YG-001/002).</summary>
     public bool IsApproved { get; set; }
 }

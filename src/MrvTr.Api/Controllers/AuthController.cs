@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using MrvTr.Infrastructure.Identity;
@@ -68,8 +69,15 @@ public class AuthController(
     private async Task<object> BuildMe(ApplicationUser user)
     {
         var org = await db.Organizations.FindAsync(user.OrganizationId);
+        // kullanıcının kendi şehir / ülkesi (Config özeti) — profil claim'leri
+        var profile = await db.UserClaims.Where(c => c.UserId == user.Id
+                && (c.ClaimType == ConfigController.ClaimPrefix + "city" || c.ClaimType == ConfigController.ClaimPrefix + "country"))
+            .Select(c => new { c.ClaimType, c.ClaimValue }).ToListAsync();
+        string? P(string k) => profile.FirstOrDefault(c => c.ClaimType == ConfigController.ClaimPrefix + k)?.ClaimValue;
         return new
         {
+            city = P("city"),
+            country = P("country"),
             userId = user.Id,
             userName = user.UserName,
             fullName = user.FullName,
@@ -80,8 +88,10 @@ public class AuthController(
             orgRole = user.Role.ToString(),
             // THETIS mesaj panosu: doğrulayıcı kurum künyesi (principal place of business / NAB / akreditasyon) girilmemiş
             detailsPending = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici
-                && (string.IsNullOrWhiteSpace(org.PrincipalPlaceOfBusiness) || string.IsNullOrWhiteSpace(org.Nab)
-                    || string.IsNullOrWhiteSpace(org.AccreditationNumber)),
+                && string.IsNullOrWhiteSpace(org.PrincipalPlaceOfBusiness),
+            // künye girildi ama akreditasyon yok → "Accreditation has not yet been configured"
+            accreditationPending = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici
+                && (string.IsNullOrWhiteSpace(org.Nab) || string.IsNullOrWhiteSpace(org.AccreditationNumber)),
         };
     }
 }

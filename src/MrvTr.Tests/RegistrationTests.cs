@@ -41,5 +41,24 @@ public class RegistrationTests(PostgresApiFactory factory) : IClassFixture<Postg
         Assert.Equal("Dogrulayici", me.GetProperty("workspace").GetString());
         // yeni doğrulayıcının kurum künyesi henüz girilmedi → My Fleet uyarısı
         Assert.True(me.GetProperty("detailsPending").GetBoolean());
+        Assert.Equal("Lisboa", me.GetProperty("city").GetString());
+
+        // Config > Verifiers: künye yok → boş liste; zorunlu alan eksik → 422; kaydet → uyarı kalkar, akreditasyon bilgisi kalır
+        var empty = JsonDocument.Parse(await c.GetStringAsync("/api/config/verifiers")).RootElement;
+        Assert.Equal(0, empty.GetProperty("verifiers").GetArrayLength());
+        var bad = await c.PutAsJsonAsync("/api/config/verifiers", new { name = "VH Veritas Portugal", address = "Av. da Liberdade 423", city = "Lisboa", country = "Portugal" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+        var badLogo = await c.PutAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
+            city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal", logo = "data:text/html;base64,PGI+" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badLogo.StatusCode);
+        (await c.PutAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
+            city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal", logo = "data:image/png;base64,iVBORw0KGgo=" })).EnsureSuccessStatusCode();
+        var list = JsonDocument.Parse(await c.GetStringAsync("/api/config/verifiers")).RootElement.GetProperty("verifiers");
+        Assert.Equal("VH Veritas Portugal", list[0].GetProperty("name").GetString());
+        Assert.Equal("451", list[0].GetProperty("number").GetString());
+        Assert.False(list[0].GetProperty("accredited").GetBoolean());
+        var me2 = JsonDocument.Parse(await c.GetStringAsync("/api/auth/me")).RootElement;
+        Assert.False(me2.GetProperty("detailsPending").GetBoolean());
+        Assert.True(me2.GetProperty("accreditationPending").GetBoolean());
     }
 }
