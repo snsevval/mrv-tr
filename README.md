@@ -1,7 +1,6 @@
 # MRV-TR — Gemi Kaynaklı Sera Gazı Emisyonları İzleme/Raporlama/Doğrulama Platformu
 
-Türkiye için önerilen MRV-TR yazılım platformunun gerçek sistem geliştirmesi.
-Kaynak tasarım: **MRV-TR_v4.2** (TÜBİTAK MAM, 113 sayfa) — Böl.16–19 önerilen sistem.
+ MRV-TR yazılım platformunun
 
 ## Teknoloji
 - **ASP.NET Core (C#)** — modüler monolit (Domain / Application / Infrastructure / Web)
