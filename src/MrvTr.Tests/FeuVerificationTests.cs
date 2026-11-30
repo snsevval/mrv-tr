@@ -25,6 +25,16 @@ public class FeuVerificationTests(PostgresApiFactory factory) : IClassFixture<Po
         var sirket = await Login("sirket");
         var dogrulayici = await Login("dogrulayici");
         var verifierId = J(await dogrulayici.GetStringAsync("/api/auth/me")).GetProperty("organizationId").GetString();
+        // THETIS: doğrulayıcı gemiye atanmadan önce ortaklık kurulmuş olmalı
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity,
+            (await sirket.PostAsJsonAsync("/api/fleet/ships/9126742/assign-verifier", new { verifierId, regime = "FuelEu" })).StatusCode);
+        var preq = await sirket.PostAsJsonAsync("/api/partnerships", new
+        {
+            companyRef = "feu-1", companyNumber = "1", companyName = "Örnek Denizcilik", companyCountry = "Türkiye",
+            verifierNumber = "343", verifierName = "Örnek Doğrulama Kuruluşu", verifierCountry = "Türkiye", accreditation = "x", verifierId,
+        });
+        preq.EnsureSuccessStatusCode();
+        (await dogrulayici.PostAsync($"/api/partnerships/{J(await preq.Content.ReadAsStringAsync()).GetProperty("id").GetString()}/accept", null)).EnsureSuccessStatusCode();
         (await sirket.PostAsJsonAsync("/api/fleet/ships/9126742/assign-verifier", new { verifierId, regime = "FuelEu" })).EnsureSuccessStatusCode();
         var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "FuelEu", period = 2025 });
         create.EnsureSuccessStatusCode();

@@ -2214,7 +2214,11 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .cfg-warn-dialog .modal-foot .btn { min-width: 64px; }
 /* THETIS Email Notifications (şirket + bayrak devleti videoları): dar Type sütunu */
 .cfg-ngrid-narrow { table-layout: fixed; }
+/* THETIS 7.0.1 Config › Companies: "Ships in My Fleet" iki alt sütun · gemi › Verifier bölümleri arası boşluk */
+.cfg-cogrid th.grp { border-bottom: 1px solid #b9c9d0; }
+.ship-verifier .sv-title ~ .sv-title { margin-top: 26px; }
 .cfg-ngrid-narrow th:first-child { width: 44px; }
 .cfg-ngrid-narrow th:nth-child(2) { width: 125px; }
 /* Config pencereleri (Add/Edit User, Add Company…): THETIS'teki gibi üste yakın; Save/Close her ekran boyunda görünür */
 .overlay:has(> .cfg-dialog) { padding-block: 20px; }
+.cfg-pgrid td:last-child { white-space: normal; overflow: visible; text-overflow: clip; }

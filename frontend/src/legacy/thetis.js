@@ -1163,6 +1163,9 @@ async function renderShipTab(imo, tab) {
 
 /* ===================== Config (THETIS C03 Config Company): Users + Companies ===================== */
 const CFG_NATURES = ['Charter', 'ISM Company', 'Manager', 'Other', 'Shipowner'];
+const EU_MEMBER_STATES = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia', 'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece',
+  'Hungary', 'Ireland', 'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland', 'Portugal', 'Romania', 'Slovakia', 'Slovenia',
+  'Spain', 'Sweden'];
 const CFG_PREFILL = ['ISM Company', 'Shipowner'];   // THETIS ana veritabanından ön-doldurma yalnız bunlarda
 const CFG_COUNTRIES = ['Türkiye', 'Malta', 'Portugal', 'Greece', 'Cyprus', 'Germany', 'Netherlands', 'Italy', 'Spain', 'France',
   'Belgium', 'Denmark', 'Norway', 'United Kingdom', 'Liberia', 'Marshall Islands', 'Panama', 'Singapore', 'Hong Kong', 'Bahamas'];
@@ -1279,12 +1282,18 @@ function renderConfig(tab) {
     return;
   }
   if (isVer) return cfgVerifiersTab(body);
-  body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Nature</th><th>Country</th>
-      <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
+  // THETIS 7.0.1: IMO number · Name · Country · Established partnerships · Ships in My Fleet (MRV/ETS | FEU) · Attributed to
+  const shipsOf = (c, scope) => SHIPS.filter(sh => sh.inFleet !== false && (sh._scopeCompanies || []).some(x => x.mine && x.scope === scope && x.company === c.name)).length;
+  const attrHelp = 'Member State to which the company is attributed for the purpose of the EU MRV/ETS (EU Member State of the company registration)';
+  body.innerHTML = `<table class="grid cfg-grid cfg-cogrid"><thead>
+      <tr><th rowspan="2"></th><th rowspan="2">IMO number</th><th rowspan="2">Name ↑</th><th rowspan="2">Country</th><th rowspan="2">Established partnerships</th>
+        <th colspan="2" class="grp">Ships in My Fleet</th><th rowspan="2">Attributed to <span class="as-help" title="${esc(attrHelp)}" aria-label="${esc(attrHelp)}">?</span></th></tr>
+      <tr><th>MRV/ETS</th><th>FEU</th></tr></thead>
     <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
       <td><button class="btn split" data-cfg-co="${esc(c.id)}">Actions<i></i></button></td><td>${esc(c.number)}</td><td>${esc(c.name)}</td>
-      <td>${esc(c.nature)}</td><td>${esc(c.country)}</td><td>${esc(cfgPartnersOf(c).filter(p => p.status === 'Established').length)}</td><td>${esc(c.ships || 0)}</td></tr>`).join('')
-      : '<tr><td colspan="7">No records found!</td></tr>'}</tbody></table>
+      <td>${esc(c.country)}</td><td>${esc(cfgPartnersOf(c).filter(p => p.status === 'Established').length)}</td>
+      <td>${shipsOf(c, 'MrvEts')}</td><td>${shipsOf(c, 'FuelEu')}</td><td>${EU_MEMBER_STATES.includes(c.country) ? `MRV - ${esc(c.country)}` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="8">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(companies.length ? 1 : 0, companies.length ? 1 : 0, !companies.length)}<span class="cfg-count">${companies.length
       ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
     <div class="pagebtns"><button class="btn" id="cfgAddCo">Add Company</button></div>`;
@@ -1664,12 +1673,21 @@ async function cfgPartnershipDetails(id, onChange) {
 async function cfgDrawPartners(el, c) {
   const box = $('[data-cc-pane="partners"]', el);
   await loadPartnerships();
+  let auth = [];
+  try { auth = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* yok */ }
   if (!box.isConnected) return;
+  const accText = r => {
+    const v = auth.find(x => x.id === r.verifierId);
+    if (!v) return esc(r.accreditation || '');
+    const word = v.accreditation === 'Pending' ? 'Pending' : 'Accredited';
+    return [(v.regimes || []).some(x => x === 'Mrv' || x === 'Ets') && `${word} for MRV/ETS`, (v.regimes || []).includes('FuelEu') && `${word} for FEU`]
+      .filter(Boolean).map(esc).join('<br>') || esc(r.accreditation || '');
+  };
   const rows = cfgPartnersOf(c);
   box.innerHTML = `<table class="grid cfg-grid cfg-pgrid"><thead><tr><th></th><th>Number</th><th>Name</th><th>Country</th><th>Partnership</th><th>Accreditation status</th></tr></thead>
     <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-cc-prow="${i}">Actions<i></i></button></td>
       <td>${esc(r.number)}</td><td class="cfg-ellipsis" title="${esc(r.name)}">${esc(r.name)}</td><td>${esc(r.country)}</td>
-      <td>${esc(PARTNER_STATUS[r.status] || r.status)}</td><td>${esc(r.accreditation)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
+      <td>${esc(PARTNER_STATUS[r.status] || r.status)}</td><td>${accText(r)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
     <div class="pager">${pagerHtml(rows.length ? 1 : 0, rows.length ? 1 : 0, !rows.length)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a>
       <span class="cfg-count">${rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display'}</span></div>
     <div class="pagebtns"><button type="button" class="btn" id="ccAddVerifier">Add verifier</button></div>`;
@@ -2258,6 +2276,7 @@ async function renderShipVerifier(imo, box, s) {
   const asg = s._assignments || [];
   let verifiers = [];
   try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) { /* liste boş kalsın */ }
+  await loadPartnerships();
   if (!box.isConnected) return;
   const current = regime => {
     const a = asg.find(x => x.regime === regime);
@@ -2272,7 +2291,10 @@ async function renderShipVerifier(imo, box, s) {
 }
 
 function openShipVerifierEdit(imo, s, regime, verifiers, cur) {
-  const list = verifiers.filter(v => (v.regimes || []).includes(regime));
+  // THETIS: ortaklık kurulmuş (Established) ve seçilen kapsamda akredite doğrulayıcılar
+  const partners = new Set((PARTNERSHIPS || []).filter(p => p.status === 'Established' && p.verifierId).map(p => p.verifierId));
+  const accredited = v => regime === 'FuelEu' ? (v.regimes || []).includes('FuelEu') : (v.regimes || []).some(r => r === 'Mrv' || r === 'Ets');
+  const list = verifiers.filter(v => partners.has(v.id) && accredited(v));
   const label = v => `${v.number ? `${v.number} - ` : ''}${v.name}`;
   const help = 'Select the accredited verifier responsible for the verification of the ship';
   const initial = cur.assignment ? cur.assignment.verifierId : '';

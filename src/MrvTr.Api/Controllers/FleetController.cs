@@ -384,6 +384,12 @@ public partial class FleetController : ControllerBase
         if (!authorized)
             return UnprocessableEntity(new { message = "Bu kuruluş seçilen rejimde yetkili değil." });
 
+        // THETIS: listede yalnız şirketin ortaklık kurduğu (Established) doğrulayıcılar vardır
+        bool partner = await db.VerifierPartnerships.AnyAsync(p => p.CompanyId == org!.Id && p.Status == PartnershipStatus.Established
+            && (p.VerifierId == verifier.Id || p.VerifierId == verifier.ParentOrganizationId));
+        if (!partner)
+            return UnprocessableEntity(new { message = "To assign a verifier to a ship, a partnership with the verifier has to be established." });
+
         bool exists = await db.VerifierAssignments.AnyAsync(a =>
             a.ShipId == period.ShipId && a.Regime == req.Regime
             && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
