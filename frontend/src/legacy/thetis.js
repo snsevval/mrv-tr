@@ -1202,8 +1202,8 @@ function renderConfig(tab) {
   $('#view').innerHTML = `${band}
   <section class="detail cfg">
     <div class="cfg-summary">
-      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', own ? me.city || '' : companies[0]?.city || '')}
-      ${field('Entity', cfgEntity())}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', own ? me.country || '' : companies[0]?.country || '')}
+      ${field('Name', me.fullName || me.userName || '')}${field('Status', 'Active')}${field('City', me.city || companies[0]?.city || '')}
+      ${field('Entity', cfgEntity())}${field('Email', me.email || `${me.userName || 'user'}@mrv.local`)}${field('Country', me.country || companies[0]?.country || '')}
     </div>
     <div class="tabs">${TABS.map(([k, l]) =>
       `<button data-cfg-tab="${k}"${k === tab ? ' class="active"' : ''}>${l}</button>`).join('')}</div>
@@ -2200,7 +2200,7 @@ function openCfgCompany(existing, startTab = 'details') {
       contact: { name: v('ccCName'), title: v('ccCTitle'), jobTitle: v('ccCJob'), address: v('ccCAddr'), phone: v('ccCPhone'), email: v('ccCEmail') } };
     const i = list.findIndex(x => x.id === rec.id);
     if (i >= 0) list[i] = rec; else list.push(rec);
-    cfgSave(list); m.close(); toast('Company saved'); renderConfig('companies');
+    cfgSave(list); m.close(); renderConfig('companies');
   };
 }
 
