@@ -1197,6 +1197,19 @@ function renderConfig(tab) {
 
 // Config > Users > Add / Edit User (THETIS): Details + Email Notifications (Filter, tümünü seç, Type, Rational↑)
 // Add: bildirim seçilmediyse uyarı → Close → kaydedilir. Edit: doğrudan kaydedilir.
+// Doğrulayıcı kullanıcısının seçebileceği e-posta bildirimleri (THETIS "Email Notifications", Verifier)
+const CFG_NOTIFICATIONS_VERIFIER = [
+  'Any relevant information which System admin may want to share like programed unavailability of the system',
+  'Logged company has deleted partnership with verifier',
+  'Verifier is informed that Company re-establishes a partnership with a verifier',
+  'Verifier is informed that Company requests a partnership to a verifier',
+  'Verifier is informed that Company revokes a partnership with a verifier',
+  'Verifier is informed that Company selects "Delete" in the MP',
+  'Verifier is informed that Company selects "Revalidate" in the MP',
+  'Verifier is informed that Company selects "Revise plan" in the MP',
+  'Verifier is informed that Company selects "Submit to Verifier" in the MP',
+];
+const cfgNotifications = () => CURRENT_ME?.workspace === 'Dogrulayici' ? CFG_NOTIFICATIONS_VERIFIER : CFG_NOTIFICATIONS;
 const CFG_NOTIFICATIONS = [
   'Any relevant information which System admin may want to share like programed unavailability of the system',
   'Company is informed that Verifier accepts a partnership request from a company',
@@ -1252,7 +1265,7 @@ function openCfgUser(onSaved, user) {
   const el = m.el;
   const v = id => ($('#' + id, el)?.value || '').trim();
   // Email Notifications tablosu
-  const order = CFG_NOTIFICATIONS.map((t, i) => ({ i, t })).sort((a, b) => a.t.localeCompare(b.t));
+  const order = cfgNotifications().map((t, i) => ({ i, t })).sort((a, b) => a.t.localeCompare(b.t));
   let visible = order;
   const drawN = () => {
     $('#cuNRows', el).innerHTML = visible.length ? visible.map(n => `<tr${selected.has(n.i) ? ' class="sel"' : ''}>
@@ -1278,7 +1291,8 @@ function openCfgUser(onSaved, user) {
   });
   $('#cuClose', el).onclick = m.close;
   const err = $('#cuErr', el);
-  const fail = msg => { err.textContent = msg; err.hidden = false; };
+  // hata Details sekmesindeki alanlarla ilgili → Details'e geç ki mesaj görünsün
+  const fail = msg => { $('[data-cu-tab="details"]', el).click(); err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
   const payload = () => ({ fullName: v('cuName'), password: $('#cuPass', el).value || undefined, email: v('cuEmail'),
     telephone: v('cuPhone'), address: v('cuAddr'), city: v('cuCity'), country: v('cuCountry'), website: v('cuWeb') || undefined,
     expiryDate: v('cuExpiry') || undefined, notifications: [...selected].sort((a, b) => a - b) });
