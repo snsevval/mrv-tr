@@ -1861,6 +1861,26 @@ function cfgDrawVerifierDocs(pane, v) {
   });
 }
 
+// ---- Sistem yöneticisi: Flag State hesapları — yetkili makamlara danışarak yasal yetkiyi onaylar ----
+async function renderAdminFlagStates() {
+  $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Flag State accounts</h2><div id="admFs"><p role="status">Loading…</p></div></section>';
+  let list;
+  try { list = (await api.adminFlagStates()).flagStates || []; }
+  catch (e) { $('#admFs').innerHTML = `<p role="alert">${esc((e && e.message) || 'The flag state accounts could not be loaded.')}</p>`; return; }
+  const box = $('#admFs'); if (!box) return;
+  box.innerHTML = `<table class="grid cfg-grid adm-fs"><thead><tr><th>Flag State</th><th>Name</th><th>Username</th><th>Email</th><th>Telephone</th><th>City</th><th>Activated on</th><th>Status</th><th></th></tr></thead>
+    <tbody>${list.length ? list.map((f, i) => `<tr><td>${esc(f.country || '')}</td><td>${esc(f.user || f.name)}</td><td>${esc(f.userName || '')}</td>
+      <td>${esc(f.email || '')}</td><td>${esc(f.telephone || '')}</td><td>${esc(f.city || '')}</td><td>${accStamp(f.activatedAt)}</td>
+      <td>${f.confirmed ? 'Confirmed' : 'Pending confirmation'}</td>
+      <td>${f.confirmed ? '' : `<button type="button" class="btn" data-fs="${i}">Confirm mandate</button>`}</td></tr>`).join('')
+      : '<tr><td colspan="9">No records found!</td></tr>'}</tbody></table>`;
+  box.querySelectorAll('[data-fs]').forEach(b => b.onclick = async () => {
+    const f = list[Number(b.dataset.fs)];
+    try { await api.confirmFlagState(f.id); toast(`${f.user || f.name}: legal mandate confirmed. The user has been informed by email.`); renderAdminFlagStates(); }
+    catch (e) { toast((e && e.message) || 'The account could not be confirmed.'); }
+  });
+}
+
 // ---- Sistem yöneticisi: akreditasyon onayı (NAB'a danışarak durum belirler) ----
 async function renderAdminAccreditations() {
   $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Verifier accreditations</h2><div id="admAcc"><p role="status">Loading…</p></div></section>';
@@ -5910,9 +5930,12 @@ function renderRegistrationForm() {
       const r = await api.register({ name: v('#rgName'), email: v('#rgEmail'), retypeEmail: v('#rgEmail2'),
         registeringAs: document.querySelector('input[name="rgAs"]:checked')?.value || '', telephone: v('#rgPhone'),
         address: v('#rgAddress'), city: v('#rgCity'), country: v('#rgCountry'), notRobot: $('#rgRobot').checked, website: $('#rgWebsite').value });
+      // THETIS başarı sayfası metni (V01 / Flag State kayıt videoları)
       $('#view').innerHTML = `<section class="public-page reg-page">
-          <div class="reg-done">${esc(r.message)}<br>If you do not get any email, please contact EMSA trough the email
-            <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+          <div class="reg-done">You have successfully created an account in THETIS-MRV.<br>
+            Please check your email for more instruction on how to Activate your account.<br>
+            In case the account is not activated within 24 hours, the registration will be automatically discarded.<br>
+            If you do not get any email, please contact EMSA trough the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
           ${r.activationLink ? `<p class="reg-dev">No mail server is configured yet — <a href="${esc(r.activationLink)}">open the activation link</a>.</p>` : ''}
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
@@ -6135,6 +6158,7 @@ function renderVerifier(sub) {
 // Four user roles from the project document (Tablo 2.3 / 2.4): Company, Verifier, Flag State, Authority.
 const NAV_SVG = {
   accreditations: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21l4.5-2.5 4.5 2.5-1.5-7.5"/></svg>',
+  flagstates: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   myfleet: '<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>',
   mycompanies: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 14.5h18M8 10v9"/></svg>',
   compliance: '<svg viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6.5h6zM19 7l-3 6.5h6zM2 13.5a3 3 0 0 0 6 0M16 13.5a3 3 0 0 0 6 0"/></svg>',
@@ -6150,7 +6174,7 @@ const NAV_SVG = {
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
-  accreditations: 'Accreditations', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
+  accreditations: 'Accreditations', flagstates: 'Flag States', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
   calculator: 'Calculator', quality: 'Data Quality', mplans: 'İzleme Planları', ereports: 'Emisyon Raporları',
 };
@@ -6161,7 +6185,7 @@ const ROLES = {
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag State, ver 12.1.2',
                nav: ['flagfleet', 'support'], home: '#private/flagfleet' },
-  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'support'], home: '#private/accreditations' },
+  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
                nav: ['oversight', 'mplans', 'ereports', 'config', 'support'], home: '#private/oversight' },
 };
@@ -8711,7 +8735,7 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { accreditations: renderAdminAccreditations, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');

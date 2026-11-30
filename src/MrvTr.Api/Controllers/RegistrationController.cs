@@ -22,8 +22,15 @@ public class RegistrationController(
     UserManager<ApplicationUser> userManager,
     IWebHostEnvironment env,
     IConfiguration config,
+    MrvTr.Api.Services.EmailSender mail,
     ILogger<RegistrationController> log) : ControllerBase
 {
+    private const string HelpDesk = "If you need any further support please contact THETIS MRV Help Desk through the email "
+        + "<a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a>";
+    private const string NoReply = "This is an automatic email and replies will not be received.";
+
+    private string PublicUrl => (config["App:PublicUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
+    private static string H(string v) => System.Net.WebUtility.HtmlEncode(v);
     public record RegisterRequest(string? Name, string? Email, string? RetypeEmail, string? RegisteringAs, string? Telephone,
         string? Address, string? City, string? Country, bool NotRobot = false, string? Website = null);
     public record ActivateRequest(string? Token, string? Username, string? Password, string? RetypePassword);
@@ -82,11 +89,18 @@ public class RegistrationController(
 
         var link = $"/#public/activate/{raw}";
         log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email}: {Link} (valid 24 hours)", email, link);
+        // THETIS "[THETIS-MRV] Activation link for THETIS MRV registration" (Flag State için onay uyarısı kalın)
+        await mail.SendAsync(email, "[THETIS-MRV] Activation link for THETIS MRV registration",
+            "<p>You have received this email because you have registered in the THETIS MRV. In case you have not done so, please ignore this message.</p>"
+            + $"<p>To activate your account, please click <a href=\"{H(PublicUrl + link)}\">here</a> and define your password.</p>"
+            + "<p>In case the account is not activated within 24 hours, the registration will be automatically discarded and this link will no longer work.</p>"
+            + (role == OrganizationType.YetkiliIdare ? "<p><b>Please, be aware that Flag state accounts will be confirmed by the System Administrator before they can be used.</b></p>" : "")
+            + $"<p>{HelpDesk}<br>{NoReply}</p>", token);
         return Created("", new
         {
-            message = "Your user account has been created. Please check your email and follow the link provided to activate your account.",
+            message = "You have successfully created an account in THETIS-MRV.",
             // e-posta sunucusu (Email:Smtp:Host) yapılandırılana kadar bağlantı ekranda gösterilir
-            activationLink = env.IsDevelopment() || string.IsNullOrEmpty(config["Email:Smtp:Host"]) ? link : null,
+            activationLink = env.IsDevelopment() || !mail.Configured ? link : null,
         });
     }
 
@@ -116,7 +130,9 @@ public class RegistrationController(
         var org = new Organization
         {
             Type = reg.RegisteringAs, Name = reg.Name, Address = reg.Address, City = reg.City, Country = reg.Country,
-            IsApproved = false,   // kurum bilgileri (şirket / doğrulayıcı / akreditasyon) ayrıca kaydedilir
+            // kurum bilgileri (şirket / doğrulayıcı / akreditasyon) ayrıca kaydedilir;
+            // Flag State: sistem yöneticisi yasal yetkiyi onaylayana kadar giriş yapılamaz
+            IsApproved = false,
         };
         db.Organizations.Add(org);
         await db.SaveChangesAsync(ct);
@@ -138,7 +154,14 @@ public class RegistrationController(
         reg.ActivatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        log.LogInformation("[THETIS-MRV] Welcome email → {Email}: account activated, user {User} can now log in", reg.Email, username);
+        log.LogInformation("[THETIS-MRV] Welcome email → {Email}: account activated, user {User}", reg.Email, username);
+        // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
+        await mail.SendAsync(reg.Email, "[THETIS-MRV] Activation confirmation for THETIS MRV",
+            reg.RegisteringAs == OrganizationType.YetkiliIdare
+                ? $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in THETIS MRV as representative of a Flag state.</p>"
+                  + $"<p>System Administrator has been notified to confirm your legal mandate as representative of {H(reg.Country)}'s flag(s) and you will be informed to this email address during the next days. "
+                  + $"Only after confirmation, you will be granted access to the system. {HelpDesk}</p><p>{NoReply}</p>"
+                : $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in THETIS MRV. You can now log in to the system.</p><p>{HelpDesk}</p><p>{NoReply}</p>", ct);
         return Ok(new { message = "Your password has been recorded and your account is now activated." });
     }
 

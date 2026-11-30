@@ -17,6 +17,7 @@ builder.Services.AddOpenApi();
 
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddScoped<MrvTr.Api.Services.EmailSender>();
 
 // Çerez tabanlı kimlik: API olduğumuz için redirect yerine 401/403 döneriz
 builder.Services.ConfigureApplicationCookie(options =>

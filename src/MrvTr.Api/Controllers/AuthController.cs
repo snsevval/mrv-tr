@@ -62,6 +62,14 @@ public class AuthController(
         if (!result.Succeeded)
             return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
 
+        // THETIS: Flag State hesabı, sistem yöneticisi yasal yetkiyi onaylayana kadar kullanılamaz
+        var account = await db.Organizations.FindAsync(user.OrganizationId);
+        if (account is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare, IsApproved: false })
+        {
+            await signInManager.SignOutAsync();
+            return StatusCode(403, new { message = "Your Flag State account has not yet been confirmed by the System Administrator. You will be informed by email once your legal mandate is confirmed." });
+        }
+
         // Last Login (Config > Users listesi için)
         var now = new System.Security.Claims.Claim(ConfigController.LastLoginClaim, DateTime.UtcNow.ToString("o"));
         var last = claims.FirstOrDefault(c => c.Type == ConfigController.LastLoginClaim);

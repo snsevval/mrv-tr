@@ -1,0 +1,39 @@
+using System.Net;
+using System.Net.Mail;
+
+namespace MrvTr.Api.Services;
+
+/// <summary>
+/// THETIS-MRV e-postaları ("[THETIS-MRV] Activation link…", "Activation confirmation…", …).
+/// Email:Smtp:Host yapılandırılmışsa SMTP ile gönderilir; yoksa içerik loglanır (geliştirme / kurulum öncesi).
+/// Yapılandırma: Email:Smtp:Host, Port (587), User, Password, EnableSsl (true), From (no-reply adresi).
+/// </summary>
+public class EmailSender(IConfiguration config, ILogger<EmailSender> log)
+{
+    public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
+
+    public async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
+    {
+        if (!Configured)
+        {
+            log.LogInformation("[THETIS-MRV] e-posta (SMTP yapılandırılmadı, gönderilmedi) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
+            return;
+        }
+        try
+        {
+            using var client = new SmtpClient(config["Email:Smtp:Host"], int.TryParse(config["Email:Smtp:Port"], out var p) ? p : 587)
+            {
+                EnableSsl = !string.Equals(config["Email:Smtp:EnableSsl"], "false", StringComparison.OrdinalIgnoreCase),
+            };
+            if (!string.IsNullOrEmpty(config["Email:Smtp:User"]))
+                client.Credentials = new NetworkCredential(config["Email:Smtp:User"], config["Email:Smtp:Password"]);
+            using var msg = new MailMessage(config["Email:Smtp:From"] ?? "no-reply@mrv-tr.local", to, subject, htmlBody) { IsBodyHtml = true };
+            await client.SendMailAsync(msg, token);
+        }
+        catch (Exception ex) when (ex is SmtpException or InvalidOperationException)
+        {
+            // e-posta hatası kaydı engellemez; loglanır
+            log.LogError(ex, "[THETIS-MRV] e-posta gönderilemedi → {To} · {Subject}", to, subject);
+        }
+    }
+}

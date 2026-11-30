@@ -2154,3 +2154,13 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
   #er-detail-tabs button { flex: 0 1 auto; white-space: normal; max-width: 132px; }
 }
 .cfg-band .band-chk { margin: 0 10px 0 0; vertical-align: -2px; }
+
+/* THETIS Registration Disclaimer: kaydırmalı küçük kutu, "I Agree" hemen altında */
+.disclaimer { max-width: 600px; height: 215px; overflow-y: auto; margin: 26px auto 0; padding: 14px 22px 14px 26px; }
+.reg-home { text-decoration: underline; }
+.disclaimer h4 { font-size: 12.5px; }
+.disclaimer p { margin-left: 16px; font-size: 12.5px; }
+header.top nav.main a span sub { font-size: .7em; vertical-align: -0.25em; line-height: 0; }
+.adm-fs { table-layout: auto; }
+table.grid.adm-fs td { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; }
+table.grid.adm-fs td:last-child { white-space: nowrap; }
