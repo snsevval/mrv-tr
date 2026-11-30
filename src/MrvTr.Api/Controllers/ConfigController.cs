@@ -11,11 +11,11 @@ namespace MrvTr.Api.Controllers;
 
 public record AddUserRequest(
     string UserName, string FullName, string Password, string Email, string Telephone,
-    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications = null);
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications = null, string[]? Flags = null);
 
 public record UpdateUserRequest(
     string FullName, string? Password, string Email, string Telephone,
-    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications);
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications, string[]? Flags = null);
 
 /// <summary>
 /// Config > Users (THETIS): kendi kaydolmuş (kurum yöneticisi) kullanıcı, kurumu adına çalışacak
@@ -32,6 +32,28 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     public const string NotificationsClaim = ClaimPrefix + "notifications";
     public const string CreatedAtClaim = ClaimPrefix + "createdAt";
     public const string MustChangePasswordClaim = ClaimPrefix + "mustChangePassword";
+    // THETIS Flag State: oluşturulan kullanıcının izleyebileceği bayraklar ("|" ile) · kayıtlı kullanıcının onay kaydı ("ad|zaman")
+    public const string FlagsClaim = ClaimPrefix + "flags";
+    public const string ConfirmedByClaim = ClaimPrefix + "confirmedBy";
+
+    private async Task<Organization?> FlagOrg(ApplicationUser me)
+    {
+        var org = await db.Organizations.FindAsync(me.OrganizationId);
+        return org is { Type: OrganizationType.YetkiliIdare } && !string.IsNullOrWhiteSpace(org.Country) ? org : null;
+    }
+
+    /// <summary>Bayrak devleti kullanıcısının bayrakları: oluşturulan kullanıcıya atananlar, kayıtlı kullanıcıya ülkenin tümü.</summary>
+    public static string[] UserFlags(string? country, string? flagsClaim, bool created) =>
+        created ? (flagsClaim ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries) : MrvTr.Api.Services.FlagRegistry.For(country);
+
+    private static (string[]? flags, string? error) CheckFlags(Organization org, string[]? requested)
+    {
+        var allowed = MrvTr.Api.Services.FlagRegistry.For(org.Country);
+        var flags = (requested ?? []).Select(f => f.Trim()).Where(f => f != "").Distinct().ToArray();
+        if (flags.Length == 0) return (null, "Please fill in the mandatory fields: Flags");
+        if (flags.Any(f => !allowed.Contains(f))) return (null, "You can only appoint flags of your country.");
+        return (flags, null);
+    }
 
     // ---- Config > Verifiers (THETIS "Add a new Verifier"): doğrulayıcı kurum künyesi ----
     public record VerifierDetailsRequest(string? Number, string? Name, string? Address, string? City, string? Country,
@@ -153,9 +175,15 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
             .Where(c => ids.Contains(c.UserId) && c.ClaimType!.StartsWith(ClaimPrefix)).ToListAsync();
         string? Claim(string id, string type) => claims.FirstOrDefault(c => c.UserId == id && c.ClaimType == type)?.ClaimValue;
         var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var flagOrg = await FlagOrg(me);
+        // kayıtlı (self register) kullanıcının oluşturulma tarihi = hesabın aktive edildiği an
+        var emails = users.Select(u => u.Email).ToList();
+        var activated = await db.UserRegistrations.AsNoTracking().Where(r => r.ActivatedAt != null && emails.Contains(r.Email))
+            .Select(r => new { r.Email, r.ActivatedAt }).ToListAsync();
         return Ok(new
         {
             canManage = me.Role == OrgRole.KurumYoneticisi && Claim(me.Id, ClaimPrefix + "createdBy") is null,
+            availableFlags = flagOrg is null ? null : MrvTr.Api.Services.FlagRegistry.For(flagOrg.Country),
             users = users.Select(u =>
             {
                 var expiry = Claim(u.Id, ExpiryClaim);
@@ -165,11 +193,13 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
                     lastLogin = Claim(u.Id, LastLoginClaim), expiryDate = expiry,
                     status = expiry is not null && string.CompareOrdinal(expiry, today) < 0 ? "Inactive" : "Active",
                     created = Claim(u.Id, ClaimPrefix + "createdBy") is not null,
-                    createdAt = Claim(u.Id, CreatedAtClaim), telephone = u.PhoneNumber,
+                    createdAt = Claim(u.Id, CreatedAtClaim) ?? activated.FirstOrDefault(r => r.Email == u.Email)?.ActivatedAt?.ToString("o"), telephone = u.PhoneNumber,
                     address = Claim(u.Id, ClaimPrefix + "address"), city = Claim(u.Id, ClaimPrefix + "city"),
                     country = Claim(u.Id, ClaimPrefix + "country"), website = Claim(u.Id, ClaimPrefix + "website"),
                     notifications = (Claim(u.Id, NotificationsClaim) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse),
                     editable = u.Id == me.Id || (me.Role == OrgRole.KurumYoneticisi && Claim(me.Id, ClaimPrefix + "createdBy") is null),
+                    flags = flagOrg is null ? null : UserFlags(flagOrg.Country, Claim(u.Id, FlagsClaim), Claim(u.Id, ClaimPrefix + "createdBy") is not null),
+                    confirmedBy = Claim(u.Id, ConfirmedByClaim)?.Split('|') is [var by, var at] ? new { by, at } : null,
                 };
             }),
         });
@@ -191,6 +221,14 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         if (missing.Count > 0) return BadRequest(new { message = "Please fill in the mandatory fields: " + string.Join(", ", missing) });
         if (await userManager.FindByNameAsync(req.UserName.Trim()) is not null)
             return Conflict(new { message = "This username is already in use." });
+        // THETIS Flag State: ülke sabit (kayıtlı kullanıcınınki); Flags * zorunlu — kullanıcı My Fleet'te yalnız bu bayrakları görür
+        var flagOrg = await FlagOrg(me);
+        string[]? flags = null;
+        if (flagOrg is not null)
+        {
+            (flags, var flagError) = CheckFlags(flagOrg, req.Flags);
+            if (flagError is not null) return BadRequest(new { message = flagError });
+        }
 
         var user = new ApplicationUser
         {
@@ -204,9 +242,10 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         var claims = new List<Claim>
         {
             new(ClaimPrefix + "createdBy", me.Id), new(ClaimPrefix + "address", req.Address.Trim()),
-            new(ClaimPrefix + "city", req.City.Trim()), new(ClaimPrefix + "country", req.Country.Trim()),
+            new(ClaimPrefix + "city", req.City.Trim()), new(ClaimPrefix + "country", flagOrg?.Country ?? req.Country.Trim()),
             new(MustChangePasswordClaim, "true"),
         };
+        if (flags is not null) claims.Add(new(FlagsClaim, string.Join('|', flags)));
         if (!string.IsNullOrWhiteSpace(req.Website)) claims.Add(new(ClaimPrefix + "website", req.Website.Trim()));
         if (req.ExpiryDate is { } expiry) claims.Add(new(ExpiryClaim, expiry.ToString("yyyy-MM-dd")));
         claims.Add(new(CreatedAtClaim, DateTime.UtcNow.ToString("o")));
@@ -244,6 +283,14 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
 
         var existing = await userManager.GetClaimsAsync(user);
         bool selfRegistered = !existing.Any(c => c.Type == ClaimPrefix + "createdBy");
+        var flagOrg = await FlagOrg(me);
+        string[]? flags = null;
+        // bayrakları yalnız kayıtlı kullanıcı, oluşturduğu kullanıcılar için değiştirir (kayıtlı kullanıcı ülkenin tüm bayraklarını temsil eder)
+        if (flagOrg is not null && !selfRegistered && admin)
+        {
+            (flags, var flagError) = CheckFlags(flagOrg, req.Flags);
+            if (flagError is not null) return BadRequest(new { message = flagError });
+        }
         async Task Set(string type, string? value)
         {
             var old = existing.FirstOrDefault(c => c.Type == type);
@@ -251,7 +298,8 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
             if (!string.IsNullOrWhiteSpace(value)) await userManager.AddClaimAsync(user, new Claim(type, value.Trim()));
         }
         await Set(ClaimPrefix + "address", req.Address); await Set(ClaimPrefix + "city", req.City);
-        await Set(ClaimPrefix + "country", req.Country); await Set(ClaimPrefix + "website", req.Website);
+        await Set(ClaimPrefix + "country", flagOrg?.Country ?? req.Country); await Set(ClaimPrefix + "website", req.Website);
+        if (flags is not null) await Set(FlagsClaim, string.Join('|', flags));
         if (!selfRegistered) await Set(ExpiryClaim, req.ExpiryDate?.ToString("yyyy-MM-dd"));
         await Set(NotificationsClaim, req.Notifications is { Length: > 0 } n ? string.Join(',', n) : null);
         return Ok(new { user.Id, saved = true });

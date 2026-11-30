@@ -75,6 +75,10 @@ public class RegistrationController(
             return UnprocessableEntity(new { message = "One or more fields are too long." });
         if (await userManager.FindByEmailAsync(email) is not null)
             return Conflict(new { message = "A user account with this email already exists." });
+        // THETIS: her ülke için yalnız bir kayıtlı (self register) Flag State kullanıcısı; diğerlerini o kullanıcı oluşturur
+        var country = T(req.Country);
+        if (role == OrganizationType.YetkiliIdare && await db.Organizations.AnyAsync(o => o.Type == OrganizationType.YetkiliIdare && o.Country == country, token))
+            return Conflict(new { message = $"A Flag State account for {country} is already registered. Only one self registered account is allowed per country; please contact your country's self registered user to create an account for you." });
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         // aynı e-postanın bekleyen eski kayıtları geçersiz olur

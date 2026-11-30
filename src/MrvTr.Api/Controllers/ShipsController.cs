@@ -36,6 +36,14 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
         // (rapor YG-006/014/016: "dönem/atama bitince yetki kalkar, geçmiş korunur").
         // Yarı-açık aralık [StartDate, EndDate): EndDate = bugün ise bugünden itibaren erişim yok.
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // THETIS Flag State: kayıtlı kullanıcı ülkenin tüm bayraklarını, oluşturulan kullanıcı yalnız atanan bayrakları görür
+        string[] flags = [];
+        if (org.Type == OrganizationType.YetkiliIdare && !string.IsNullOrWhiteSpace(org.Country))
+        {
+            var claims = await userManager.GetClaimsAsync(user);
+            flags = ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,
+                claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));
+        }
 
         IQueryable<Ship> query = org.Type switch
         {
@@ -57,7 +65,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             // THETIS Flag State (kayıtla gelen, ülkesi belli bayrak devleti hesabı): bayrağını taşıyan gemiler.
             // Filoyu bayrak devleti değil, gemiye bayrak tanımlayan şirketler kurar.
             OrganizationType.YetkiliIdare when !string.IsNullOrWhiteSpace(org.Country) =>
-                db.Ships.Where(s => s.Flag == org.Country),
+                db.Ships.Where(s => s.Flag != null && flags.Contains(s.Flag)),
             OrganizationType.YetkiliIdare =>
                 db.Ships.Where(_ => false),
 

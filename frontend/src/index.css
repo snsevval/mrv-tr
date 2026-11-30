@@ -2181,3 +2181,18 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
   .search.five .grid { gap: 5px 12px; }
   .search.five .f { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 }
+
+/* THETIS F03 Flag State: Config › Users filtre (Username/Name · Status/Flags), Flag sütunu, Flags çoklu seçim */
+.cfg-filter.cfg-filter-flag { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cfg-grid-flag td.cfg-flags { white-space: normal; line-height: 1.25; }
+.cfg-uconf { margin: 0 0 8px 216px; font-size: 13.5px; color: #1d2b36; }
+.cu-flags { position: relative; }
+.cu-flags-btn { width: 100%; height: 34px; padding: 5px 28px 5px 8px; border: 1px solid var(--input-border); border-radius: 3px; text-align: left;
+  font: inherit; font-size: 14px; color: #1d2b36; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23505f6a' stroke-width='1.3'/%3E%3C/svg%3E") no-repeat right 9px center; }
+.cu-flags-btn:disabled { cursor: default; background-color: #f4f6f8; }
+.cu-flags-list { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid var(--input-border); box-shadow: 0 3px 8px rgba(0,0,0,.15); }
+.cu-flags-list label { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: #1d2b36; cursor: pointer; }
+.cu-flags-list label:hover { background: #eef4f8; }
+@media (max-width: 640px) { .cfg-uconf { margin-left: 0; } .cfg-filter.cfg-filter-flag { grid-template-columns: 1fr; } }
+.cfg-uconf b { font-weight: 700; }

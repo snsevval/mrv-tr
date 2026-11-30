@@ -1190,7 +1190,7 @@ function renderConfig(tab) {
   const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
   if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
   const isFlag = state.role === 'flagstate', own = isVer || isFlag;   // kendi şehir/ülkesi (şirket kaydı yok)
-  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : isFlag ? [['users', 'Users']] : [['users', 'Users'], ['companies', 'Companies']];
+  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : isFlag ? [['users', 'Users'], ['flag', 'Flag']] : [['users', 'Users'], ['companies', 'Companies']];
   tab = tab || state.cfgTab || 'users';
   if (!TABS.some(([k]) => k === tab)) tab = 'users';
   state.cfgTab = tab;
@@ -1215,35 +1215,41 @@ function renderConfig(tab) {
   const body = $('#cfgBody');
   if (tab === 'users') {
     // Kullanıcılar sunucudan (kurumun tüm kullanıcıları); Add User → gerçek giriş yapabilen "created user"
-    let users = [], canManage = false, shownUsers = [];
+    let users = [], canManage = false, shownUsers = [], availableFlags = [];
     const fmtLogin = v => v ? `${fmtDMY(v)}<br>${new Date(v).toTimeString().slice(0, 5)}` : '';
     const draw = rows => {
       shownUsers = rows;
       $('#cfgUserRows', body).innerHTML = rows.length ? rows.map((u, i) => `<tr><td><button class="btn split" data-cfg-user="${i}">Actions<i></i></button></td>
-        <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td class="cfg-ellipsis" title="${esc(u.email)}">${esc(u.email)}</td><td>${fmtLogin(u.lastLogin)}</td>
+        <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td class="cfg-ellipsis" title="${esc(u.email)}">${esc(u.email)}</td>${
+          isFlag ? `<td class="cfg-flags" title="${esc((u.flags || []).join(', '))}">${(u.flags || []).map(esc).join('<br>')}</td>` : ''}<td>${fmtLogin(u.lastLogin)}</td>
         <td>${esc(fmtDMY(u.expiryDate) || '')}</td><td>${esc(u.status)}</td></tr>`).join('')
-        : '<tr><td colspan="7">No records found!</td></tr>';
+        : `<tr><td colspan="${isFlag ? 8 : 7}">No records found!</td></tr>`;
       $('#cfgUserCount', body).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';
     };
-    body.innerHTML = `<form class="cfg-filter" id="cfgUserFilter">
-        <label>Name<input name="name"></label><label>Username<input name="userName"></label>
-        <label>Status<select name="status"><option>Active</option><option>Inactive</option><option value="">All</option></select></label>
+    const statusSel = '<label>Status<select name="status"><option>Active</option><option>Inactive</option><option value="">All</option></select></label>';
+    body.innerHTML = `<form class="cfg-filter${isFlag ? ' cfg-filter-flag' : ''}" id="cfgUserFilter">
+        ${isFlag ? `<label>Username<input name="userName"></label>${statusSel}<label>Name<input name="name"></label>
+          <label>Flags<select name="flag" id="cfgUserFlagSel"><option value="">Select</option></select></label>`
+          : `<label>Name<input name="name"></label><label>Username<input name="userName"></label>${statusSel}`}
         <div class="cfg-filter-btns"><button class="btn" type="submit">Search</button><button class="btn" type="reset">Reset</button></div></form>
-      <table class="grid cfg-grid"><thead><tr><th></th><th>Username</th><th>Name ↑</th><th>Email</th><th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
-        <tbody id="cfgUserRows"><tr><td colspan="7">Loading…</td></tr></tbody></table>
+      <table class="grid cfg-grid${isFlag ? ' cfg-grid-flag' : ''}"><thead><tr><th></th><th>Username</th><th>Name ↑</th><th>Email</th>${isFlag ? '<th>Flag</th>' : ''}<th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
+        <tbody id="cfgUserRows"><tr><td colspan="${isFlag ? 8 : 7}">Loading…</td></tr></tbody></table>
       <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="cfg-count" id="cfgUserCount"></span></div>
       <div class="pagebtns"><button class="btn" id="cfgAddUser" disabled>Add User</button></div>`;
     const f = $('#cfgUserFilter', body);
     const apply = () => {
       const q = Object.fromEntries(new FormData(f));
       draw(users.filter(u => (!q.name || (u.name || '').toLowerCase().includes(q.name.toLowerCase())) &&
-        (!q.userName || (u.userName || '').toLowerCase().includes(q.userName.toLowerCase())) && (!q.status || u.status === q.status))
+        (!q.userName || (u.userName || '').toLowerCase().includes(q.userName.toLowerCase())) && (!q.status || u.status === q.status)
+        && (!q.flag || (u.flags || []).includes(q.flag)))
         .sort((a, b) => (a.name || '').localeCompare(b.name || '')));
     };
     const load = async () => {
-      try { ({ users, canManage } = await api.configUsers()); }
+      try { ({ users, canManage } = await api.configUsers().then(r => { availableFlags = r.availableFlags || []; return r; })); }
       catch (e) { users = [{ userName: me.userName || '', name: me.fullName || '', email: me.email || '', status: 'Active' }]; }
       if (!body.isConnected) return;
+      const fs = $('#cfgUserFlagSel', body);
+      if (fs) fs.innerHTML = '<option value="">Select</option>' + availableFlags.map(f => `<option>${esc(f)}</option>`).join('');
       $('#cfgAddUser', body).disabled = !canManage;
       apply();
     };
@@ -1254,9 +1260,23 @@ function renderConfig(tab) {
       const b = e.target.closest('[data-cfg-user]'); if (!b) return; e.stopPropagation();
       const u = shownUsers[Number(b.dataset.cfgUser)];
       if (!u) return;
-      popup(b, `<div class="item${u.editable === false ? ' disabled' : ''}" data-go="edit">Edit</div>`, () => { if (u.editable !== false) openCfgUser(load, u); });
+      popup(b, `<div class="item${u.editable === false ? ' disabled' : ''}" data-go="edit">Edit</div>`, () => { if (u.editable !== false) openCfgUser(load, u, availableFlags, canManage); });
     };
-    $('#cfgAddUser', body).onclick = () => openCfgUser(load);
+    $('#cfgAddUser', body).onclick = () => openCfgUser(load, null, availableFlags, canManage);
+    return;
+  }
+  if (tab === 'flag') {
+    // THETIS Flag State › Flag: ülkenin bayrakları ve bu bayraklara atanmış kullanıcılar
+    body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Flag ↑</th><th>Users</th></tr></thead>
+      <tbody id="cfgFlagRows"><tr><td colspan="2">Loading…</td></tr></tbody></table>
+      <div class="pager">${pagerHtml(1, 1)}<span class="cfg-count" id="cfgFlagCount"></span></div>`;
+    api.configUsers().then(r => {
+      if (!body.isConnected) return;
+      const list = r.availableFlags || [];
+      $('#cfgFlagRows', body).innerHTML = list.length ? list.map(f => `<tr><td>${esc(f)}</td><td>${r.users.filter(u => (u.flags || []).includes(f))
+        .map(u => esc(u.name || u.userName)).join('<br>')}</td></tr>`).join('') : '<tr><td colspan="2">No records found!</td></tr>';
+      $('#cfgFlagCount', body).textContent = list.length ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display';
+    }).catch(e => { if (body.isConnected) $('#cfgFlagRows', body).innerHTML = `<tr><td colspan="2">${esc(e.message || 'The flags could not be loaded.')}</td></tr>`; });
     return;
   }
   if (isVer) return cfgVerifiersTab(body);
@@ -1307,10 +1327,15 @@ const CFG_NOTIFICATIONS = [
   'One year after a MP has been set as verified and company does not acknowledge no changes or does not submit a new version',
   'System Admin changes the active accreditation status from Accredited',
 ];
-function openCfgUser(onSaved, user) {
+function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
   const edit = Boolean(user);
   const u = user || {};
   const self = edit && !u.created;
+  const isFlag = state.role === 'flagstate';
+  // kayıtlı kullanıcı ülkenin tüm bayraklarını temsil eder; oluşturulan kullanıcının bayraklarını yalnız kayıtlı kullanıcı değiştirir
+  const flagsLocked = self || !canManage;
+  const flagSel = new Set(u.flags || []);
+  const flagsText = () => [...flagSel].join(', ');
   const fmtTs = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
   const row = (id, label, req, input, side = '') => `<div class="cfg-urow"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div><div class="cfg-uside">${side}</div></div>`;
   const ro = (label, value, side = '') => `<div class="cfg-urow"><label>${label}</label><div class="cfg-uro">${esc(value)}</div><div class="cfg-uside">${side}</div></div>`;
@@ -1336,7 +1361,12 @@ function openCfgUser(onSaved, user) {
         ${row('cuWeb', 'Website', false, `<input id="cuWeb" value="${val(u.website)}">`)}
         ${row('cuAddr', 'Address', true, `<textarea id="cuAddr" rows="3">${val(u.address)}</textarea>`)}
         ${row('cuCity', 'City', true, `<input id="cuCity" value="${val(u.city)}">`)}
-        ${row('cuCountry', 'Country', true, `<select id="cuCountry"><option value=""></option>${CFG_COUNTRIES.map(n =>
+        ${isFlag ? `${self && u.confirmedBy ? `<p class="cfg-uconf"><b>${esc(u.name)}</b> has been confirmed to be <b>${esc(CURRENT_ME?.country || '')}</b> representative by ${
+            esc(u.confirmedBy.by)} on ${esc(`${fmtDMY(u.confirmedBy.at)} ${new Date(u.confirmedBy.at).toTimeString().slice(0, 5)}`)}</p>` : ''}
+          ${ro('Country', CURRENT_ME?.country || '')}
+          ${row('cuFlagsBtn', 'Flags', true, `<div class="cu-flags"><button type="button" class="cu-flags-btn" id="cuFlagsBtn"${flagsLocked ? ' disabled' : ''}>${esc(flagsText())}</button>
+            <div class="cu-flags-list" id="cuFlagsList" hidden>${availableFlags.map(f => `<label><input type="checkbox" data-cu-flag="${esc(f)}"${flagSel.has(f) ? ' checked' : ''}> ${esc(f)}</label>`).join('')}</div></div>`)}`
+        : row('cuCountry', 'Country', true, `<select id="cuCountry"><option value=""></option>${CFG_COUNTRIES.map(n =>
           `<option${n === u.country ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
       </div>
       <div data-cu-pane="notif" hidden>
@@ -1376,12 +1406,23 @@ function openCfgUser(onSaved, user) {
     el.querySelectorAll('[data-cu-pane]').forEach(p => { p.hidden = p.dataset.cuPane !== b.dataset.cuTab; });
   });
   $('#cuClose', el).onclick = m.close;
+  if (isFlag && !flagsLocked) {
+    const list = $('#cuFlagsList', el), btn = $('#cuFlagsBtn', el);
+    btn.onclick = e => { e.stopPropagation(); list.hidden = !list.hidden; };
+    list.onclick = e => e.stopPropagation();
+    list.onchange = e => {
+      const c = e.target.closest('[data-cu-flag]'); if (!c) return;
+      c.checked ? flagSel.add(c.dataset.cuFlag) : flagSel.delete(c.dataset.cuFlag);
+      btn.textContent = flagsText();
+    };
+    el.addEventListener('click', () => { list.hidden = true; });
+  }
   const err = $('#cuErr', el);
   // hata Details sekmesindeki alanlarla ilgili → Details'e geç ki mesaj görünsün
   const fail = msg => { $('[data-cu-tab="details"]', el).click(); err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
   const payload = () => ({ fullName: v('cuName'), password: $('#cuPass', el).value || undefined, email: v('cuEmail'),
-    telephone: v('cuPhone'), address: v('cuAddr'), city: v('cuCity'), country: v('cuCountry'), website: v('cuWeb') || undefined,
-    expiryDate: v('cuExpiry') || undefined, notifications: [...selected].sort((a, b) => a - b) });
+    telephone: v('cuPhone'), address: v('cuAddr'), city: v('cuCity'), country: isFlag ? CURRENT_ME?.country || '' : v('cuCountry'), website: v('cuWeb') || undefined,
+    expiryDate: v('cuExpiry') || undefined, notifications: [...selected].sort((a, b) => a - b), ...(isFlag && !flagsLocked ? { flags: [...flagSel] } : {}) });
   const save = async () => {
     try {
       if (edit) await api.updateConfigUser(u.id, payload());
@@ -1392,8 +1433,9 @@ function openCfgUser(onSaved, user) {
   $('#cuSave', el).onclick = () => {
     err.hidden = true;
     const need = [...(edit ? [] : [['cuUser', 'Username'], ['cuPass', 'Password'], ['cuPass2', 'Retype password']]), ['cuName', 'Name'],
-      ['cuEmail', 'Email'], ['cuPhone', 'Telephone'], ['cuAddr', 'Address'], ['cuCity', 'City'], ['cuCountry', 'Country']];
+      ['cuEmail', 'Email'], ['cuPhone', 'Telephone'], ['cuAddr', 'Address'], ['cuCity', 'City'], ...(isFlag ? [] : [['cuCountry', 'Country']])];
     const miss = need.filter(([id]) => !v(id)).map(([, l]) => l);
+    if (isFlag && !flagsLocked && !flagSel.size) miss.push('Flags');
     if (miss.length) return fail('Please fill in the mandatory fields: ' + miss.join(', '));
     if ($('#cuPass', el).value !== $('#cuPass2', el).value) return fail('Passwords do not match.');
     if (edit || selected.size) return save();

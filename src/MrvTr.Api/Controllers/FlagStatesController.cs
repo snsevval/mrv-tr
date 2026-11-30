@@ -60,6 +60,10 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
         if (org.IsApproved) return Ok(new { confirmed = true });
         org.IsApproved = true;
         await db.SaveChangesAsync();
+        var admin = await userManager.GetUserAsync(User);
+        foreach (var u in await db.Users.Where(x => x.OrganizationId == id).ToListAsync())
+            await userManager.AddClaimAsync(u, new System.Security.Claims.Claim(ConfigController.ConfirmedByClaim,
+                $"{admin?.FullName ?? admin?.UserName ?? "System Administrator"}|{DateTime.UtcNow:o}"));
         foreach (var u in await db.Users.Where(x => x.OrganizationId == id && x.Email != null).ToListAsync())
             await mail.SendAsync(u.Email!, "[THETIS-MRV] Flag state account confirmed",
                 $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>"

@@ -201,6 +201,9 @@ export interface ConfigUser {
   website?: string
   notifications?: number[]
   editable?: boolean
+  // THETIS Flag State: kullanıcının bayrakları · kayıtlı kullanıcının sistem yöneticisi onayı
+  flags?: string[] | null
+  confirmedBy?: { by: string; at: string } | null
 }
 
 export interface ShipLookup {
@@ -640,8 +643,8 @@ export const api = {
   },
   // Add ship: IMO ile ara → gemi bilgisi + önceki şirketin doğrulanmış kısmi raporları
   // Config > Users (THETIS): kurum kullanıcıları + "created user" ekleme
-  async configUsers(): Promise<{ canManage: boolean; users: ConfigUser[] }> {
-    return ok<{ canManage: boolean; users: ConfigUser[] }>(await fetch('/api/config/users', opts))
+  async configUsers(): Promise<{ canManage: boolean; users: ConfigUser[]; availableFlags?: string[] | null }> {
+    return ok<{ canManage: boolean; users: ConfigUser[]; availableFlags?: string[] | null }>(await fetch('/api/config/users', opts))
   },
   async addConfigUser(user: Record<string, unknown>): Promise<void> {
     await ok(await fetch('/api/config/users', jsonPost(user)))
