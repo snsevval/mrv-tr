@@ -1315,7 +1315,10 @@ const CFG_NOTIFICATIONS_VERIFIER = [
   'Verifier is informed that Company selects "Revise plan" in the MP',
   'Verifier is informed that Company selects "Submit to Verifier" in the MP',
 ];
-const cfgNotifications = () => CURRENT_ME?.workspace === 'Dogrulayici' ? CFG_NOTIFICATIONS_VERIFIER : CFG_NOTIFICATIONS;
+const cfgNotifications = () => state.role === 'flagstate' ? CFG_NOTIFICATIONS_FLAG : CURRENT_ME?.workspace === 'Dogrulayici' ? CFG_NOTIFICATIONS_VERIFIER : CFG_NOTIFICATIONS;
+// THETIS F04 (Flag State e-posta bildirimleri): şimdilik tek mesaj, Type "Info"
+const CFG_NOTIFICATIONS_FLAG = ['Any relevant information which System admin may want to share like programed unavailability of the system'];
+const cfgNotificationType = () => state.role === 'flagstate' ? 'Info' : '';
 const CFG_NOTIFICATIONS = [
   'Any relevant information which System admin may want to share like programed unavailability of the system',
   'Company is informed that Verifier accepts a partnership request from a company',
@@ -1371,7 +1374,7 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
       </div>
       <div data-cu-pane="notif" hidden>
         <div class="cfg-nfilter"><label for="cuNFilter">Filter</label><input id="cuNFilter"><button type="button" class="btn" id="cuNSearch">Search</button></div>
-        <table class="grid cfg-ngrid"><thead><tr><th><input type="checkbox" id="cuNAll" aria-label="Select all"></th><th>Type</th><th>Rational ↑</th></tr></thead>
+        <table class="grid cfg-ngrid${isFlag ? ' cfg-ngrid-flag' : ''}"><thead><tr><th><input type="checkbox" id="cuNAll" aria-label="Select all"></th><th>Type</th><th>Rational ↑</th></tr></thead>
           <tbody id="cuNRows"></tbody></table>
         <div class="pager">${pagerHtml(1, 1)}<span class="cfg-count" id="cuNCount"></span></div>
       </div>
@@ -1385,7 +1388,7 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
   let visible = order;
   const drawN = () => {
     $('#cuNRows', el).innerHTML = visible.length ? visible.map(n => `<tr${selected.has(n.i) ? ' class="sel"' : ''}>
-      <td><input type="checkbox" data-cu-notif="${n.i}"${selected.has(n.i) ? ' checked' : ''}></td><td></td>
+      <td><input type="checkbox" data-cu-notif="${n.i}"${selected.has(n.i) ? ' checked' : ''}></td><td>${cfgNotificationType()}</td>
       <td class="cfg-ellipsis" title="${esc(n.t)}">${esc(n.t)}</td></tr>`).join('') : '<tr><td colspan="3">No records found!</td></tr>';
     $('#cuNAll', el).checked = visible.length > 0 && visible.every(n => selected.has(n.i));
     $('#cuNCount', el).textContent = visible.length ? `Displaying 1 - ${visible.length} of ${visible.length}` : 'No data to display';

@@ -2206,3 +2206,7 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .cfg-warn-msg p { margin: 0; font-size: 12.5px; line-height: 1.2; color: #1d2b36; }
 .cfg-warn-dialog .modal-foot { justify-content: center; padding: 10px; border-top: 0; }
 .cfg-warn-dialog .modal-foot .btn { min-width: 64px; }
+/* THETIS F04 Flag State Email Notifications: dar Type sütunu */
+.cfg-ngrid-flag { table-layout: fixed; }
+.cfg-ngrid-flag th:first-child { width: 44px; }
+.cfg-ngrid-flag th:nth-child(2) { width: 125px; }
