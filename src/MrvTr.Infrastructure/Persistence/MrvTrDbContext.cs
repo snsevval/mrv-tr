@@ -56,6 +56,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Country).HasMaxLength(100);
             e.Property(x => x.PrincipalPlaceOfBusiness).HasMaxLength(200);
             e.Property(x => x.Logo).HasMaxLength(400_000);
+            e.HasOne(x => x.ParentOrganization).WithMany().HasForeignKey(x => x.ParentOrganizationId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Nab).HasMaxLength(200);
             e.Property(x => x.AccreditationNumber).HasMaxLength(100);
         });

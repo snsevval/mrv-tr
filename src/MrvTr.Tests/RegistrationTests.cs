@@ -46,17 +46,29 @@ public class RegistrationTests(PostgresApiFactory factory) : IClassFixture<Postg
         // Config > Verifiers: künye yok → boş liste; zorunlu alan eksik → 422; kaydet → uyarı kalkar, akreditasyon bilgisi kalır
         var empty = JsonDocument.Parse(await c.GetStringAsync("/api/config/verifiers")).RootElement;
         Assert.Equal(0, empty.GetProperty("verifiers").GetArrayLength());
-        var bad = await c.PutAsJsonAsync("/api/config/verifiers", new { name = "VH Veritas Portugal", address = "Av. da Liberdade 423", city = "Lisboa", country = "Portugal" });
+        var bad = await c.PostAsJsonAsync("/api/config/verifiers", new { name = "VH Veritas Portugal", address = "Av. da Liberdade 423", city = "Lisboa", country = "Portugal" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
-        var badLogo = await c.PutAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
+        var badLogo = await c.PostAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
             city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal", logo = "data:text/html;base64,PGI+" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badLogo.StatusCode);
-        (await c.PutAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
-            city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal", logo = "data:image/png;base64,iVBORw0KGgo=" })).EnsureSuccessStatusCode();
+        var add = await c.PostAsJsonAsync("/api/config/verifiers", new { number = "451", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
+            city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal", logo = "data:image/png;base64,iVBORw0KGgo=" });
+        add.EnsureSuccessStatusCode();
+        var firstId = JsonDocument.Parse(await add.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+        // bir hesap birden fazla doğrulayıcı kurumu tanımlayabilir (THETIS)
+        (await c.PostAsJsonAsync("/api/config/verifiers", new { name = "VH Veritas Spain", address = "Gran Via 1",
+            city = "Madrid", country = "Spain", principalPlaceOfBusiness = "Spain" })).EnsureSuccessStatusCode();
         var list = JsonDocument.Parse(await c.GetStringAsync("/api/config/verifiers")).RootElement.GetProperty("verifiers");
+        Assert.Equal(2, list.GetArrayLength());
         Assert.Equal("VH Veritas Portugal", list[0].GetProperty("name").GetString());
         Assert.Equal("451", list[0].GetProperty("number").GetString());
         Assert.False(list[0].GetProperty("accredited").GetBoolean());
+        (await c.PutAsJsonAsync($"/api/config/verifiers/{firstId}", new { number = "452", name = "VH Veritas Portugal", address = "Av. da Liberdade 423",
+            city = "Lisboa", country = "Portugal", principalPlaceOfBusiness = "Portugal" })).EnsureSuccessStatusCode();
+        list = JsonDocument.Parse(await c.GetStringAsync("/api/config/verifiers")).RootElement.GetProperty("verifiers");
+        Assert.Equal("452", list[0].GetProperty("number").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync($"/api/config/verifiers/{Guid.NewGuid()}", new { name = "x", address = "x",
+            city = "x", country = "x", principalPlaceOfBusiness = "x" })).StatusCode);
         var me2 = JsonDocument.Parse(await c.GetStringAsync("/api/auth/me")).RootElement;
         Assert.False(me2.GetProperty("detailsPending").GetBoolean());
         Assert.True(me2.GetProperty("accreditationPending").GetBoolean());

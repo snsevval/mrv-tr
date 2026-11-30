@@ -25,6 +25,14 @@ public class Organization
     /// <summary>Doğrulayıcı: akreditasyon numarası.</summary>
     public string? AccreditationNumber { get; set; }
 
+    /// <summary>
+    /// THETIS Config > Verifiers: bir doğrulayıcı hesabı (kayıtla açılan kurum) birden fazla doğrulayıcı kurumu tanımlayabilir.
+    /// Eklenen her doğrulayıcı kurumu, hesabın kurumuna bağlı ayrı bir Organization'dır; hesabın kullanıcıları
+    /// bu kurumların atamalarına / ortaklıklarına erişir.
+    /// </summary>
+    public Guid? ParentOrganizationId { get; set; }
+    public Organization? ParentOrganization { get; set; }
+
     /// <summary>Doğrulayıcı logosu (THETIS "Upload verifier logo"; üretilen belgelerde kullanılır) — data:image/... URL.</summary>
     public string? Logo { get; set; }
 

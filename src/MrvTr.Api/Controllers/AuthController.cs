@@ -74,6 +74,12 @@ public class AuthController(
                 && (c.ClaimType == ConfigController.ClaimPrefix + "city" || c.ClaimType == ConfigController.ClaimPrefix + "country"))
             .Select(c => new { c.ClaimType, c.ClaimValue }).ToListAsync();
         string? P(string k) => profile.FirstOrDefault(c => c.ClaimType == ConfigController.ClaimPrefix + k)?.ClaimValue;
+        var isVerifier = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici;
+        var verifierCompanies = isVerifier
+            ? await ConfigController.VerifierCompanies(db, org!.Id)
+                .Select(o => o.Nab != null && o.Nab != "" && o.AccreditationNumber != null && o.AccreditationNumber != "")
+                .ToListAsync()
+            : new List<bool>();
         return new
         {
             city = P("city"),
@@ -87,11 +93,9 @@ public class AuthController(
             workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
             orgRole = user.Role.ToString(),
             // THETIS mesaj panosu: doğrulayıcı kurum künyesi (principal place of business / NAB / akreditasyon) girilmemiş
-            detailsPending = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici
-                && string.IsNullOrWhiteSpace(org.PrincipalPlaceOfBusiness),
-            // künye girildi ama akreditasyon yok → "Accreditation has not yet been configured"
-            accreditationPending = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici
-                && (string.IsNullOrWhiteSpace(org.Nab) || string.IsNullOrWhiteSpace(org.AccreditationNumber)),
+            // THETIS mesaj panosu: hiç doğrulayıcı kurumu tanımlanmadı → Warning; tanımlı kurumda akreditasyon yok → Info
+            detailsPending = isVerifier && verifierCompanies.Count == 0,
+            accreditationPending = isVerifier && verifierCompanies.Any(accredited => !accredited),
         };
     }
 }

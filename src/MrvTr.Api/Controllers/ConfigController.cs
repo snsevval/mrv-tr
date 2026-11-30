@@ -36,43 +36,54 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     public record VerifierDetailsRequest(string? Number, string? Name, string? Address, string? City, string? Country,
         string? PrincipalPlaceOfBusiness, string? Logo);
 
+    /// <summary>Hesabın doğrulayıcı kurumları: künyesi girilmiş hesap kurumu (eski / tohum) + hesaba bağlı eklenen kurumlar.</summary>
+    internal static IQueryable<Organization> VerifierCompanies(MrvTrDbContext db, Guid accountId) =>
+        db.Organizations.Where(o => o.Type == OrganizationType.Dogrulayici && (o.ParentOrganizationId == accountId
+            || (o.Id == accountId && o.PrincipalPlaceOfBusiness != null && o.PrincipalPlaceOfBusiness != "")));
+
+    private async Task<(ApplicationUser? me, Organization? org, IActionResult? error)> VerifierAccountAsync(bool edit)
+    {
+        var me = await userManager.GetUserAsync(User);
+        if (me is null) return (null, null, Unauthorized());
+        var org = await db.Organizations.FindAsync(me.OrganizationId);
+        if (org is null || org.Type != OrganizationType.Dogrulayici || (edit && me.Role != OrgRole.KurumYoneticisi)) return (me, org, Forbid());
+        return (me, org, null);
+    }
+
     [HttpGet("verifiers")]
     public async Task<IActionResult> Verifiers()
     {
-        var me = await userManager.GetUserAsync(User);
-        if (me is null) return Unauthorized();
-        var org = await db.Organizations.FindAsync(me.OrganizationId);
-        if (org is null || org.Type != OrganizationType.Dogrulayici) return Forbid();
-        var canEdit = me.Role == OrgRole.KurumYoneticisi;
-        if (string.IsNullOrWhiteSpace(org.PrincipalPlaceOfBusiness))
-            return Ok(new { canEdit, verifiers = Array.Empty<object>() });
+        var (me, org, error) = await VerifierAccountAsync(false);
+        if (error is not null) return error;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var partners = await db.VerifierPartnerships.CountAsync(p => p.VerifierId == org.Id && p.Status == PartnershipStatus.Established);
-        var ships = await db.VerifierAssignments
-            .Where(a => a.VerifierId == org.Id && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
-            .Select(a => a.ShipId).Distinct().CountAsync();
-        var registeredBy = await db.Users.Where(u => u.OrganizationId == org.Id && u.Role == OrgRole.KurumYoneticisi)
+        var registeredBy = await db.Users.Where(u => u.OrganizationId == org!.Id && u.Role == OrgRole.KurumYoneticisi)
             .OrderBy(u => u.UserName).Select(u => u.FullName).FirstOrDefaultAsync();
-        var accredited = !string.IsNullOrWhiteSpace(org.Nab) && !string.IsNullOrWhiteSpace(org.AccreditationNumber);
+        var list = await VerifierCompanies(db, org!.Id).OrderBy(o => o.Name).Select(o => new
+        {
+            id = o.Id, number = o.ImoCompanyNumber, name = o.Name, address = o.Address, city = o.City, country = o.Country,
+            principalPlaceOfBusiness = o.PrincipalPlaceOfBusiness, logo = o.Logo, nab = o.Nab, accNo = o.AccreditationNumber,
+            companiesPartnerships = db.VerifierPartnerships.Count(p => p.VerifierId == o.Id && p.Status == PartnershipStatus.Established),
+            shipsUnderAssessment = db.VerifierAssignments.Where(a => a.VerifierId == o.Id && a.StartDate <= today
+                && (a.EndDate == null || a.EndDate > today)).Select(a => a.ShipId).Distinct().Count(),
+        }).ToListAsync();
         return Ok(new
         {
-            canEdit,
-            verifiers = new[] { new {
-                id = org.Id, number = org.ImoCompanyNumber, name = org.Name, address = org.Address, city = org.City, country = org.Country,
-                principalPlaceOfBusiness = org.PrincipalPlaceOfBusiness, logo = org.Logo, registeredBy,
-                accreditationBody = accredited ? org.Nab : null, accreditationNumber = accredited ? org.AccreditationNumber : null,
-                companiesPartnerships = partners, shipsUnderAssessment = ships, accredited,
-            } },
+            canEdit = me!.Role == OrgRole.KurumYoneticisi,
+            verifiers = list.Select(v =>
+            {
+                var accredited = !string.IsNullOrWhiteSpace(v.nab) && !string.IsNullOrWhiteSpace(v.accNo);
+                return new
+                {
+                    v.id, v.number, v.name, v.address, v.city, v.country, v.principalPlaceOfBusiness, v.logo, registeredBy,
+                    accreditationBody = accredited ? v.nab : null, accreditationNumber = accredited ? v.accNo : null,
+                    v.companiesPartnerships, v.shipsUnderAssessment, accredited,
+                };
+            }),
         });
     }
 
-    [HttpPut("verifiers")]
-    public async Task<IActionResult> SaveVerifier(VerifierDetailsRequest req)
+    private IActionResult? ValidateVerifier(VerifierDetailsRequest req)
     {
-        var me = await userManager.GetUserAsync(User);
-        if (me is null) return Unauthorized();
-        var org = await db.Organizations.FindAsync(me.OrganizationId);
-        if (org is null || org.Type != OrganizationType.Dogrulayici || me.Role != OrgRole.KurumYoneticisi) return Forbid();
         string T(string? v) => (v ?? "").Trim();
         var missing = new List<string>();
         if (T(req.Name) == "") missing.Add("Name");
@@ -85,16 +96,45 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         if (T(req.Number).Length > 20 || T(req.Name).Length > 200 || T(req.Address).Length > 500 || T(req.City).Length > 200
             || T(req.Country).Length > 100 || T(req.PrincipalPlaceOfBusiness).Length > 200)
             return UnprocessableEntity(new { message = "One or more fields are too long." });
-        var logo = string.IsNullOrEmpty(req.Logo) ? null : req.Logo;
-        if (logo is not null && (logo.Length > 400_000
-            || !System.Text.RegularExpressions.Regex.IsMatch(logo, "^data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/=]+$")))
+        if (!string.IsNullOrEmpty(req.Logo) && (req.Logo.Length > 400_000
+            || !System.Text.RegularExpressions.Regex.IsMatch(req.Logo, "^data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/=]+$")))
             return UnprocessableEntity(new { message = "The logo must be a PNG, JPEG or GIF image of at most 280 KB." });
+        return null;
+    }
 
-        org.ImoCompanyNumber = T(req.Number) == "" ? null : T(req.Number);
-        org.Name = T(req.Name); org.Address = T(req.Address); org.City = T(req.City); org.Country = T(req.Country);
-        org.PrincipalPlaceOfBusiness = T(req.PrincipalPlaceOfBusiness); org.Logo = logo;
+    private static void ApplyVerifier(Organization o, VerifierDetailsRequest req)
+    {
+        string T(string? v) => (v ?? "").Trim();
+        o.ImoCompanyNumber = T(req.Number) == "" ? null : T(req.Number);
+        o.Name = T(req.Name); o.Address = T(req.Address); o.City = T(req.City); o.Country = T(req.Country);
+        o.PrincipalPlaceOfBusiness = T(req.PrincipalPlaceOfBusiness); o.Logo = string.IsNullOrEmpty(req.Logo) ? null : req.Logo;
+    }
+
+    // Add Verifier → hesaba bağlı yeni doğrulayıcı kurumu (bir hesap birden fazla tanımlayabilir)
+    [HttpPost("verifiers")]
+    public async Task<IActionResult> AddVerifier(VerifierDetailsRequest req)
+    {
+        var (_, org, error) = await VerifierAccountAsync(true);
+        if (error is not null) return error;
+        if (ValidateVerifier(req) is { } bad) return bad;
+        var v = new Organization { Type = OrganizationType.Dogrulayici, ParentOrganizationId = org!.Id, IsApproved = false };
+        ApplyVerifier(v, req);
+        db.Organizations.Add(v);
         await db.SaveChangesAsync();
-        return Ok(new { message = "The verifier details have been saved." });
+        return Ok(new { id = v.Id, message = "The verifier has been saved." });
+    }
+
+    [HttpPut("verifiers/{id:guid}")]
+    public async Task<IActionResult> SaveVerifier(Guid id, VerifierDetailsRequest req)
+    {
+        var (_, org, error) = await VerifierAccountAsync(true);
+        if (error is not null) return error;
+        var v = await VerifierCompanies(db, org!.Id).FirstOrDefaultAsync(o => o.Id == id);
+        if (v is null) return NotFound();
+        if (ValidateVerifier(req) is { } bad) return bad;
+        ApplyVerifier(v, req);
+        await db.SaveChangesAsync();
+        return Ok(new { id = v.Id, message = "The verifier has been saved." });
     }
 
     [HttpGet("users")]

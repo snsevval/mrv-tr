@@ -46,7 +46,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
 
             OrganizationType.Dogrulayici =>
                 db.VerifierAssignments
-                    .Where(a => a.VerifierId == org.Id
+                    .Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
                         && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
                     .Select(a => a.Ship).Distinct(),
 
@@ -69,8 +69,8 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             // THETIS doğrulayıcı My Fleet: filoyu şirketler kurar (atama); satırda atanan kapsamlar + kapsamı üstlenen şirket
             var ids = ships.Select(s => s.Id).ToList();
             var asg = await db.VerifierAssignments
-                .Where(a => a.VerifierId == org.Id && ids.Contains(a.ShipId) && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
-                .Select(a => new { a.ShipId, a.Regime }).ToListAsync();
+                .Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id) && ids.Contains(a.ShipId) && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
+                .Select(a => new { a.ShipId, a.Regime, verifierName = a.Verifier.Name }).ToListAsync();
             var holders = await db.ResponsibilityPeriods
                 .Where(rp => ids.Contains(rp.ShipId) && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
                 .Select(rp => new { rp.ShipId, rp.Scope, company = rp.Company.Name }).ToListAsync();
@@ -81,6 +81,8 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                 {
                     s.Id, s.Imo, s.Name, s.ShipType, s.Flag,
                     scopes = scopes.Select(x => x.ToString()),
+                    // hesabın hangi doğrulayıcı kurumu atanmış (Verifier sütunu)
+                    assignments = asg.Where(a => a.ShipId == s.Id).Select(a => new { regime = a.Regime.ToString(), a.verifierName }),
                     scopeCompanies = holders.Where(h => h.ShipId == s.Id && scopes.Contains(h.Scope))
                         .Select(h => new { scope = h.Scope.ToString(), h.company, mine = false }),
                 };

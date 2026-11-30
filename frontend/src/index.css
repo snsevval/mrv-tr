@@ -2085,3 +2085,6 @@ body.pub-bare #pubHeader nav.main, body.pub-bare #pubHeader .userbox, body.pub-b
 .cv-logo-name { flex: 1; font-size: 12.5px; }
 .cv-logo-img { max-width: 140px; max-height: 48px; object-fit: contain; }
 .cfg-vgrid td:nth-child(3) { max-width: none; overflow: visible; white-space: normal; text-overflow: clip; min-width: 220px; }
+.cfg-dialog [data-cv-pane] .cfg-grid { table-layout: fixed; min-width: 0; }
+.cfg-dialog [data-cv-pane] .cfg-grid th:first-child, .cfg-dialog [data-cv-pane] .cfg-grid td:first-child { width: 120px; }
+.cfg-dialog [data-cv-pane] .cfg-grid th { white-space: normal; }

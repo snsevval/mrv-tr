@@ -46,7 +46,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
 
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
         db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
-            && (verifierId == null || a.VerifierId == verifierId)
+            && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
             && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
 
     private static MonitoringPlanEvent Event(MonitoringPlan plan, MonitoringPlanStatus from, MonitoringPlanStatus to,
@@ -665,7 +665,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                 return q.Where(p => p.CompanyId == org.Id);
             case OrganizationType.Dogrulayici:
                 // yalnız atandığı gemi+rejim; THETIS: taslağı da görüntüler ama Assessed / Submit to Company pasiftir
-                var assigned = db.VerifierAssignments.Where(a => a.VerifierId == org.Id
+                var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
                     && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
                 return q.Where(p => assigned.Any(a => a.ShipId == p.ShipId && a.Regime == p.Regime));
             case OrganizationType.YetkiliIdare:

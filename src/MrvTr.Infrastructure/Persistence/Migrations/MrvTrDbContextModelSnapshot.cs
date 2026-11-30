@@ -751,6 +751,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("ParentOrganizationId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PrincipalPlaceOfBusiness")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -759,6 +762,8 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentOrganizationId");
 
                     b.ToTable("Organizations");
                 });
@@ -1464,6 +1469,16 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("MonitoringPlan");
+                });
+
+            modelBuilder.Entity("MrvTr.Domain.Organization", b =>
+                {
+                    b.HasOne("MrvTr.Domain.Organization", "ParentOrganization")
+                        .WithMany()
+                        .HasForeignKey("ParentOrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ParentOrganization");
                 });
 
             modelBuilder.Entity("MrvTr.Domain.Reporting.EmissionReport", b =>

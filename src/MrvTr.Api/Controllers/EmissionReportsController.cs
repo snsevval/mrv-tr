@@ -44,7 +44,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
 
     private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) =>
         db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
-            && (verifierId == null || a.VerifierId == verifierId)
+            && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
             && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
 
     // Report creation and deletion of a source annual record use the same transaction lock.
@@ -532,7 +532,7 @@ public class EmissionReportsController(MrvTrDbContext db, UserManager<Applicatio
             case OrganizationType.Sirket:
                 return q.Where(r => r.CompanyId == org.Id);
             case OrganizationType.Dogrulayici:
-                var assigned = db.VerifierAssignments.Where(a => a.VerifierId == org.Id
+                var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
                     && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
                 return q.Where(r => r.Status != EmissionReportStatus.Taslak
                     && assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));

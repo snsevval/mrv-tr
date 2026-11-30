@@ -61,7 +61,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return org.Type switch
         {
             OrganizationType.Sirket => q.Where(p => p.CompanyId == org.Id),
-            OrganizationType.Dogrulayici => q.Where(p => p.VerifierId == org.Id),
+            OrganizationType.Dogrulayici => q.Where(p => p.VerifierId == org.Id || p.Verifier!.ParentOrganizationId == org.Id),
             _ => q.Where(_ => false),
         };
     }
@@ -121,7 +121,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
         if (org.Type != OrganizationType.Dogrulayici || me.Role == OrgRole.SaltOkuyucu) return Forbid();
-        var p = await db.VerifierPartnerships.Include(x => x.Company).FirstOrDefaultAsync(x => x.Id == id && x.VerifierId == org.Id);
+        var p = await db.VerifierPartnerships.Include(x => x.Company).FirstOrDefaultAsync(x => x.Id == id && (x.VerifierId == org.Id || x.Verifier!.ParentOrganizationId == org.Id));
         if (p is null) return NotFound();
         if (p.Status != PartnershipStatus.Pending) return Conflict(new { message = "Only pending requests can be answered." });
         p.Status = accept ? PartnershipStatus.Established : PartnershipStatus.Rejected;

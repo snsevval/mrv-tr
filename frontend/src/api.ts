@@ -457,8 +457,9 @@ export const api = {
   async configVerifiers(): Promise<{ canEdit: boolean; verifiers: ConfigVerifier[] }> {
     return ok<{ canEdit: boolean; verifiers: ConfigVerifier[] }>(await fetch('/api/config/verifiers', opts))
   },
-  async saveConfigVerifier(v: Record<string, unknown>): Promise<void> {
-    await ok(await fetch('/api/config/verifiers', { ...jsonPost(v), method: 'PUT' }))
+  async saveConfigVerifier(v: Record<string, unknown>, id?: string): Promise<void> {
+    await ok(await fetch(id ? `/api/config/verifiers/${encodeURIComponent(id)}` : '/api/config/verifiers',
+      id ? { ...jsonPost(v), method: 'PUT' } : jsonPost(v)))
   },
   async me(): Promise<Me | null> {
     const r = await fetch('/api/auth/me', opts)

@@ -1104,7 +1104,7 @@ function cfgSave(list) { try { localStorage.setItem(cfgKey(), JSON.stringify(lis
 function renderConfig(tab) {
   const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
   if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
-  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers'], ['partnerships', 'Companies partnerships']] : [['users', 'Users'], ['companies', 'Companies']];
+  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : [['users', 'Users'], ['companies', 'Companies']];
   tab = tab || state.cfgTab || 'users';
   if (!TABS.some(([k]) => k === tab)) tab = 'users';
   state.cfgTab = tab;
@@ -1124,6 +1124,7 @@ function renderConfig(tab) {
     <div id="cfgBody"></div>
   </section>`;
   $('#view').querySelectorAll('[data-cfg-tab]').forEach(b => b.onclick = () => renderConfig(b.dataset.cfgTab));
+  if (isVer) loadPartnerships().then(verifierPendingBand);
   if (companies.length && PARTNERSHIPS) fillPartnerBand();
   const body = $('#cfgBody');
   if (tab === 'users') {
@@ -1172,7 +1173,7 @@ function renderConfig(tab) {
     $('#cfgAddUser', body).onclick = () => openCfgUser(load);
     return;
   }
-  if (isVer) return tab === 'verifiers' ? cfgVerifiersTab(body) : renderVerifierPartnerships(body);
+  if (isVer) return cfgVerifiersTab(body);
   body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Number</th><th>Name ↑</th><th>Nature</th><th>Country</th>
       <th>Verifiers partnerships</th><th>Ships in myFleet</th></tr></thead>
     <tbody>${companies.length ? companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr>
@@ -1553,9 +1554,7 @@ async function cfgVerifiersTab(body) {
       ? `Displaying 1 - ${list.length} of ${list.length}` : 'No data to display'}</span></div>
     ${r.canEdit ? '<div class="pagebtns"><button class="btn" id="cfgAddVer">Add Verifier</button></div>' : ''}`;
   const saved = async () => { const me = await api.me(); if (me) CURRENT_ME = me; renderConfig('verifiers'); };
-  if ($('#cfgAddVer', body)) $('#cfgAddVer', body).onclick = () => list.length
-    ? toast('The verifier company of your organisation is already configured. Use Actions › Edit to change it.')
-    : openCfgVerifier(null, saved);
+  if ($('#cfgAddVer', body)) $('#cfgAddVer', body).onclick = () => openCfgVerifier(null, saved);
   body.onclick = e => {
     const b = e.target.closest('[data-cfg-ver]'); if (!b) return; e.stopPropagation();
     const v = list[Number(b.dataset.cfgVer)];
@@ -1612,12 +1611,7 @@ function openCfgVerifier(existing, onSaved) {
     if (t === 'accr') pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Accreditation body</th><th>Accreditation number</th></tr></thead>
       <tbody>${v.accredited ? `<tr><td>${esc(v.accreditationBody)}</td><td>${esc(v.accreditationNumber)}</td></tr>` : '<tr><td colspan="2">No records found!</td></tr>'}</tbody></table>`;
     if (t === 'docs') pane.innerHTML = '<table class="grid cfg-grid"><thead><tr><th>Document</th><th>Upload date</th><th>Uploaded by</th></tr></thead><tbody><tr><td colspan="3">No records found!</td></tr></tbody></table>';
-    if (t === 'partners') {
-      const rows = await loadPartnerships();
-      pane.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Company</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
-        <tbody>${rows.length ? rows.map(p => `<tr><td>${esc(p.companyName)}</td><td>${esc(fmtDMY(p.requestedAt))}</td><td>${esc(PARTNER_STATUS[p.status] || p.status)}</td>
-          <td>${esc(p.respondedAt ? fmtDMY(p.respondedAt) : '')}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>`;
-    }
+    if (t === 'partners') renderVerifierPartnerships(pane, v.id);
   };
   el.querySelectorAll('[data-cv-tab]').forEach(b => b.onclick = () => { if (!b.disabled) showTab(b.dataset.cvTab); });
   $('#cvSave', el).onclick = async () => {
@@ -1625,18 +1619,26 @@ function openCfgVerifier(existing, onSaved) {
     err.hidden = true; b.disabled = true;
     try {
       await api.saveConfigVerifier({ number: val('#cvNumber'), name: val('#cvName'), address: val('#cvAddress'), city: val('#cvCity'),
-        country: val('#cvCountry'), principalPlaceOfBusiness: val('#cvPpb'), logo });
+        country: val('#cvCountry'), principalPlaceOfBusiness: val('#cvPpb'), logo }, existing ? v.id : undefined);
       m.close(); onSaved();
     } catch (e) { err.textContent = (e && e.message) || 'The verifier could not be saved.'; err.hidden = false; b.disabled = false; }
   };
   $('#cvNumber', el).focus();
 }
-function renderVerifierPartnerships(body) {
+// Config: şirketlerden gelen bekleyen ortaklık istekleri (hesabın tüm doğrulayıcı kurumları)
+function verifierPendingBand(all) {
+  const band = $('#vcBand'); if (!band) return;
+  const pending = (all || []).filter(r => r.status === 'Pending').length;
+  band.innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
+}
+// Doğrulayıcı kurumu penceresi › Companies partnerships: o kurumun ortaklıkları (View / Accept / Reject)
+function renderVerifierPartnerships(body, verifierId) {
   const draw = async () => {
-    const rows = (await loadPartnerships()).slice().sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1));
+    const all = await loadPartnerships();
+    verifierPendingBand(all);
+    const rows = all.filter(r => !verifierId || r.verifierId === verifierId)
+      .sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1));
     if (!body.isConnected) return;
-    const pending = rows.filter(r => r.status === 'Pending').length;
-    $('#vcBand').innerHTML = pending ? `<div class="cfg-band info"><b>ℹ Info!</b> You have ${pending} pending partnership request${pending > 1 ? 's' : ''} from companies.</div>` : '';
     body.innerHTML = `<table class="grid cfg-grid"><thead><tr><th></th><th>Company</th><th>Registered by</th><th>Requested on</th><th>Partnership</th><th>Answered on</th></tr></thead>
       <tbody>${rows.length ? rows.map((r, i) => `<tr><td><button type="button" class="btn split" data-vc="${i}">Actions<i></i></button></td>
         <td>${esc(r.companyName)}</td><td>${esc(r.companyOrg || '')}</td><td>${esc(fmtDMY(r.requestedAt))}</td><td>${esc(PARTNER_STATUS[r.status] || r.status)}</td>
@@ -8057,7 +8059,8 @@ async function loadRealShips(me) {
     } else if (me.workspace === 'Dogrulayici') {
       // THETIS: doğrulayıcı filosunu şirketler kurar — yalnız atandığı gemiler (kapsam + şirket)
       const r = await api.ships();
-      list = r.ships.map((s, i) => mapRealShip(s, i, me, (s.scopes || []).map(sc => ({ regime: sc === 'FuelEu' ? 'FuelEu' : 'Mrv', verifierName: me.organizationName })), ''));
+      // hesabın hangi doğrulayıcı kurumu atandıysa Verifier sütununda o görünür
+      list = r.ships.map((s, i) => mapRealShip(s, i, me, (s.assignments || []).map(a => ({ regime: a.regime === 'FuelEu' ? 'FuelEu' : 'Mrv', verifierName: a.verifierName })), ''));
       FORMER_SHIPS = [];
     } else {
       const r = await api.ships();
