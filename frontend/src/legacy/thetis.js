@@ -856,16 +856,24 @@ async function fleetDownloadVr(s, doc) {
   } catch (e) { toast((e && e.message) || 'The document could not be downloaded.'); }
 }
 function openVerifierShipActions(btn, s, sub, off) {
+  // THETIS 10.2.2 (doğrulayıcı): satır türüne göre Ship › · <rejim> Monitoring Plan › · <rapor> › Edit · Download ›
   const hasMrv = fleetHasScope(s, 'MrvEts'), hasFeu = fleetHasScope(s, 'FuelEu');
   const plans = s._mpPlans || {};
-  const item = (ok, label, go) => ok ? `<div class="item">${label} <span>›</span>${sub([[go, 'View']])}</div>` : off(label);
-  popup(btn, `${item(hasMrv && plans.Mrv, 'MRV Monitoring Plan', 'mp-view')}
-    ${item(hasMrv && s._er, 'MRV Emission Report', 'er-view')}
-    ${item(hasFeu && plans.FuelEu, 'FEU Monitoring Plan', 'feu-view')}
-    ${item(hasFeu && s._feu, 'FEU Report', 'feu-rp-view')}
-    ${s._er?.vrVersion ? `<div class="item">Download <span>›</span>${sub([['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus]])}</div>` : off('Download')}`, go => {
-    if (go === 'dl-vr' || go === 'dl-doc') return fleetDownloadVr(s, go === 'dl-doc');
-    if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
+  const item = (ok, label, go, verb = 'Edit') => ok ? `<div class="item">${label} <span>›</span>${sub([[go, verb]])}</div>` : off(label);
+  const rows = [`<div class="item">Ship <span>›</span>${sub([['ship-view', 'View']])}</div>`];
+  if (s._feu) rows.push(item(hasFeu && plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'), item(true, 'FEU Report', 'feu-rp-view'));
+  else if (s._er) rows.push(item(hasMrv && plans.Mrv, 'MRV Monitoring Plan', 'mp-view'), item(true, 'MRV Emission Report', 'er-view'));
+  else {
+    if (hasMrv) rows.push(item(plans.Mrv, 'MRV Monitoring Plan', 'mp-view'));
+    if (hasFeu) rows.push(item(plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'));
+  }
+  const rep = s._feu || s._er;
+  rows.push(rep?.vrVersion ? `<div class="item">Download <span>›</span>${sub([['dl-vr', `Verification Report v${rep.vrVersion}`],
+    ...(s._er ? [['dl-doc', 'DoC', !s._er.docStatus]] : [])])}</div>` : off('Download'));
+  popup(btn, rows.join(''), go => {
+    if (go === 'dl-vr' || go === 'dl-doc') return fleetDownloadVr({ ...s, _er: rep }, go === 'dl-doc');
+    if (go === 'ship-view') location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/edit/ship`;
+    else if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
     else if (go === 'feu-view') location.hash = mpPath(s._imo, plans.FuelEu);
     else if (go === 'er-view') showShipEmissionReport(s._er.id);
     else if (go === 'feu-rp-view') showShipEmissionReport(s._feu.id);
@@ -1392,7 +1400,7 @@ const erSubmittedText = (name, r) => r.regime === 'FuelEu'
   ? `Ship ${esc(name)} FEU Report ${esc(r.period)} is Submitted to verifier` : `Ship ${esc(name)} Emission Report ${esc(r.period)} Submitted to verifier`;
 function verifierRequestBandHtml() {
   const hidden = k => { try { return localStorage.getItem(vrDismissKey(k)); } catch (e) { return null; } };
-  const band = (k, text) => `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> ${text}
+  const band = (k, text) => `<div class="cfg-band info cfg-band-x"><input type="checkbox" class="band-chk" aria-label="Select message"><b>ℹ Info!</b> ${text}
       <button type="button" class="cfg-band-close" data-vrdismiss="${esc(k)}" aria-label="Close">×</button></div>`;
   const partners = (PARTNERSHIPS || []).filter(p => p.status === 'Pending' && !hidden(p.id))
     .map(p => band(p.id, `Company ${esc(p.companyName)} has requested a partnership agreement to ${esc(p.name)}. Please follow-up as appropriate`));
@@ -7693,7 +7701,9 @@ async function renderEmissionReportDetail(id, tab) {
             <td class="act"><button type="button" class="actbtn split" data-er-ver="${v.version}">Actions<i></i></button></td>
             <td>${erDateTime(v.at)}</td><td>${v.version}</td><td>${esc(erDetailStatus(v.to))}</td>
             <td>${esc(v.user)}</td><td>${esc(entity(v.actorOrgType))}</td><td>${esc(v.actorOrgName || '')}</td><td>${esc(v.obs)}</td></tr>`).join('');
-        const canGen = canWrite && (isFeu || (report.editable ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status)));
+        // THETIS: şirket ve doğrulayıcı sürüm üretebilir (doğrulayıcı: taslak dışı rapor)
+        const canGen = (canWrite && (isFeu || (report.editable ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status))))
+          || (role === 'verifier' && CURRENT_ME?.orgRole !== 'SaltOkuyucu' && report.status !== 'Taslak');
         return `<div class="er-res"><table class="grid compact">
             <colgroup><col class="c-act"><col style="width:10%"><col style="width:8%"><col style="width:15%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col></colgroup>
             <thead>
@@ -7721,7 +7731,7 @@ async function renderEmissionReportDetail(id, tab) {
     const infoKey = `er:${report.id}:${report.revision ?? ''}`;
     let infoHidden = null; try { infoHidden = localStorage.getItem('vrNotice:' + infoKey); } catch (e) { /* yok */ }
     const infoBand = role === 'verifier' && report.status === 'Gonderildi' && !infoHidden
-      ? `<div class="cfg-band info cfg-band-x er-info-band"><b>ℹ Info!</b> ${erSubmittedText(report.shipName || ship?.name || '', report)}<button type="button" class="cfg-band-close" data-er-infox aria-label="Close">×</button></div>` : '';
+      ? `<div class="cfg-band info cfg-band-x er-info-band"><input type="checkbox" class="band-chk" aria-label="Select message"><b>ℹ Info!</b> ${erSubmittedText(report.shipName || ship?.name || '', report)}<button type="button" class="cfg-band-close" data-er-infox aria-label="Close">×</button></div>` : '';
     detail.innerHTML = `${infoBand}<div class="bar">
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${!ship ? ' disabled' : ''}>Ship</button>
