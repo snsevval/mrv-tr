@@ -1430,7 +1430,7 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
     try {
       if (edit) await api.updateConfigUser(u.id, payload());
       else await api.addConfigUser({ userName: v('cuUser'), ...payload() });
-      m.close(); toast(edit ? 'Changes saved' : 'User saved'); onSaved();
+      m.close(); onSaved();
     } catch (e) { fail(e.message || 'Could not save the user.'); }
   };
   $('#cuSave', el).onclick = () => {

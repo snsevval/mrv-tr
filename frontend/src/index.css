@@ -2210,3 +2210,5 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .cfg-ngrid-flag { table-layout: fixed; }
 .cfg-ngrid-flag th:first-child { width: 44px; }
 .cfg-ngrid-flag th:nth-child(2) { width: 125px; }
+/* Config pencereleri (Add/Edit User, Add Company…): THETIS'teki gibi üste yakın; Save/Close her ekran boyunda görünür */
+.overlay:has(> .cfg-dialog) { padding-block: 20px; }
