@@ -882,8 +882,9 @@ function openVerifierShipActions(btn, s, sub, off) {
   if (s._feu) rows.push(item(hasFeu && plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'), item(true, 'FEU Report', 'feu-rp-view'));
   else if (s._er) rows.push(item(hasMrv && plans.Mrv, 'MRV Monitoring Plan', 'mp-view'), item(true, 'MRV Emission Report', 'er-view'));
   else {
-    if (hasMrv) rows.push(item(plans.Mrv, 'MRV Monitoring Plan', 'mp-view'));
-    if (hasFeu) rows.push(item(plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'));
+    // gemi satırı: geminin son raporları da (MRV Emission Report / FEU Report › Edit)
+    if (hasMrv) rows.push(item(plans.Mrv, 'MRV Monitoring Plan', 'mp-view'), item((s._ers || [])[0], 'MRV Emission Report', 'er-view'));
+    if (hasFeu) rows.push(item(plans.FuelEu, 'FEU Monitoring Plan', 'feu-view'), item((s._feus || [])[0], 'FEU Report', 'feu-rp-view'));
   }
   const rep = s._feu || s._er;
   const mpFor = s._feu ? plans.FuelEu : s._er ? plans.Mrv : null;
@@ -900,8 +901,8 @@ function openVerifierShipActions(btn, s, sub, off) {
     if (go === 'ship-view') location.hash = `#private/myfleet/ship/${encodeURIComponent(s._imo)}/edit/ship`;
     else if (go === 'mp-view') location.hash = mpPath(s._imo, plans.Mrv);
     else if (go === 'feu-view') location.hash = mpPath(s._imo, plans.FuelEu);
-    else if (go === 'er-view') showShipEmissionReport(s._er.id);
-    else if (go === 'feu-rp-view') showShipEmissionReport(s._feu.id);
+    else if (go === 'er-view') showShipEmissionReport((s._er || s._ers[0]).id);
+    else if (go === 'feu-rp-view') showShipEmissionReport((s._feu || s._feus[0]).id);
   });
 }
 function openShipActions(btn, s) {
