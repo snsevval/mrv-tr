@@ -437,7 +437,8 @@ let showExample = false
 let spot: HTMLDivElement, card: HTMLDivElement, btn: HTMLButtonElement, list: HTMLDivElement
 
 const role = () => document.body.dataset.role || ''
-const isPrivate = () => !document.body.classList.contains('public') && !!role()
+// Giriş yapılmış alan: üst özel menü görünüyorsa (body sınıfına bağlı kalmadan)
+const isPrivate = () => !!role() && visible(document.getElementById('privHeader'))
 function save() { try { if (task) sessionStorage.setItem(KEY, JSON.stringify({ id: task.id, i: idx })); else sessionStorage.removeItem(KEY) } catch { /* yok */ } }
 
 function start(tk: Task, i = 0) { task = tk; idx = i; dir = 1; ctx = {}; lastSig = ''; showExample = false; list.hidden = true; save(); tick() }
@@ -508,6 +509,8 @@ function renderCard(step: Step, target: Target, ready: boolean) {
 }
 
 function tick() {
+  // rehber öğeleri sayfadan düşmüşse geri ekle (buton hiç kaybolmasın)
+  for (const el of [spot, card, list, btn]) if (!el.isConnected) document.body.append(el)
   btn.hidden = !isPrivate()
   if (!isPrivate()) { if (task) stop(); list.hidden = true; spot.hidden = true; return }
   if (!list.hidden) { placeSpot(null); return }
@@ -544,7 +547,10 @@ function openList() {
 }
 
 export function startGuide() {
-  if (document.getElementById('gdBtn')) return
+  // önceki bir kopyadan (sayfa güncellemesi) kalan rehber öğelerini temizle
+  const w = window as unknown as { __gdTimer?: number }
+  if (w.__gdTimer) clearInterval(w.__gdTimer)
+  for (const id of ['gdBtn', 'gdCard', 'gdList', 'gdSpot']) document.getElementById(id)?.remove()
   spot = Object.assign(document.createElement('div'), { id: 'gdSpot', hidden: true })
   card = Object.assign(document.createElement('div'), { id: 'gdCard', className: 'gd-glass', hidden: true })
   list = Object.assign(document.createElement('div'), { id: 'gdList', className: 'gd-glass', hidden: true })
@@ -576,7 +582,7 @@ export function startGuide() {
     const tk = saved && TASKS.find(x => x.id === saved.id)
     if (tk) { task = tk; idx = saved.i || 0 }
   } catch { /* yok */ }
-  window.setInterval(tick, 150)
+  w.__gdTimer = window.setInterval(() => { try { tick() } catch { /* bir sonraki turda tekrar dener */ } }, 150)
   addEventListener('resize', tick)
   addEventListener('scroll', tick, true)
 }
