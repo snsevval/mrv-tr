@@ -485,7 +485,6 @@ function renderCard(step: Step, target: Target) {
     ${step.example ? `<button class="gd-link" data-g="ex">${showExample ? 'Örneği gizle' : 'Örnek göster'}</button>${showExample ? `<div class="gd-ex">${step.example}<small>Yalnız örnektir, kendi değerlerini gir.</small></div>` : ''}` : ''}
     <div class="gd-foot">
       <button class="gd-btn" data-g="back"${idx ? '' : ' disabled'}>Geri</button>
-      <button class="gd-btn ghost" data-g="tasks">Görevler</button>
       ${step.next || !step.find ? `<button class="gd-btn primary" data-g="next">${idx === n - 1 ? 'Bitir' : 'İleri'}</button>` : '<button class="gd-btn ghost" data-g="next" title="Bu adımı atla">Atla</button>'}
     </div>`
 }
@@ -514,13 +513,24 @@ function tick() {
   placeCard(r, el)
 }
 
+// Numarasız görevlerin rozet simgeleri (SVG, emoji değil)
+const svg = (d: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const ICONS: Record<string, string> = {
+  intro: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
+  verify: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  oversight: svg('<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+}
 function openList() {
   const tasks = TASKS.filter(x => x.roles.includes(role()))
   list.innerHTML = `
     <div class="gd-top"><span>Rehber</span><button class="gd-x" data-g="lclose" aria-label="Kapat"></button></div>
     <h4>Ne yapmak istiyorsun?</h4>
     <p class="gd-text">Bir görev seç, adım adım göstereyim.${role() === 'company' ? ' Sıra önemli: izleme planı, sefer, liman, yıllık, rapor.' : ''}</p>
-    <ul class="gd-tasks">${tasks.map(x => `<li><button data-task="${x.id}"><b>${x.title}</b><small>${x.desc}</small></button></li>`).join('')}</ul>`
+    <ul class="gd-tasks">${tasks.map(x => {
+      const m = x.title.match(/^(\d+)\.\s*(.*)$/)
+      const badge = m ? m[1] : ICONS[x.id] || ''
+      return `<li class="${m ? '' : 'wide'}"><button data-task="${x.id}"><span class="gd-badge">${badge}</span><span class="gd-tt"><b>${m ? m[2] : x.title}</b><small>${x.desc}</small></span></button></li>`
+    }).join('')}</ul>`
   list.hidden = false
   tick()
 }
@@ -550,7 +560,6 @@ export function startGuide() {
     if (g === 'close') stop()
     else if (g === 'back') go(idx - 1)
     else if (g === 'next') go(idx + 1)
-    else if (g === 'tasks') { stop(); openList() }
     else if (g === 'ex') { showExample = !showExample; tick() }
   })
 
