@@ -50,6 +50,8 @@ const hash = () => decodeURIComponent(location.hash)
 const onShip = (tab?: string) => new RegExp(`^#private/myfleet/ship/[^/]+/edit/${tab ?? ''}`).test(hash())
 const onMp = () => /^#private\/myfleet\/ship\/[^/]+\/mrv-mp\//.test(hash())
 const mpTab = (tab: string) => !!page(`#view .mp-tabs [data-tab="${tab}"].active`)
+// Filo listesi (MY FLEET ana ekranı); başka sayfalardaki Actions menüleri sayılmaz
+const onFleet = () => /^#private\/myfleet\/?$/.test(hash())
 const onReport = () => /^#private\/ereports\/[^/]+/.test(hash())
 const tableRows = () => [...document.querySelectorAll('#view tbody tr')].filter(r => visible(r) && !/No records found/i.test(r.textContent || '')).length
 const dialogRows = () => { const o = topOverlay(); return o ? [...o.querySelectorAll('tbody tr')].filter(r => visible(r) && !/No records found/i.test(r.textContent || '')).length : 0 }
@@ -67,6 +69,7 @@ const first = (...xs: Target[]): Target => xs.find(Boolean) ?? null
 const isActive = (el: Element | null) => !!el && el.classList.contains('active')
 // Filodaki Actions sütunu (tüm satırların Actions butonları birlikte aydınlanır)
 function fleetActions(at: number): Target {
+  if (!onFleet()) return null
   const firstBtn = page('#view .actbtn', /Actions/)
   if (!firstBtn) return null
   const table = firstBtn.closest('table') || document
@@ -84,7 +87,7 @@ const openShipStep: Step = {
   title: 'Gemi sayfasını aç',
   text: 'Tüm kayıtlar gemi sayfasından girilir.',
   path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Çalışacağın geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>Ship ›</b> üzerine gel.', 'Yanda açılan <b>Edit</b>\'e tıkla.'],
-  find: () => first(hit(menuItem('ship-edit'), 3), hit(menuParent(/^Ship/), 2), fleetActions(1), navHit('myfleet', 0)),
+  find: () => onFleet() ? first(hit(menuItem('ship-edit'), 3), hit(menuParent(/^Ship/), 2), fleetActions(1)) : navHit('myfleet', 0),
   done: () => onShip(),
 }
 const shipTabStep = (tab: string, label: string, text: string): Step => ({
@@ -159,7 +162,7 @@ const openReportStep = (go: string, verb: string): Step => ({
   title: 'Raporu aç',
   text: 'Emisyon raporuna filodan ulaşılır.',
   path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>MRV Emission Report ›</b> üzerine gel.', `Yanda açılan <b>${verb}</b>'e tıkla.`],
-  find: () => first(hit(menuItem(go), 3), hit(menuParent(/^MRV Emission Report/), 2), fleetActions(1), navHit('myfleet', 0)),
+  find: () => onFleet() ? first(hit(menuItem(go), 3), hit(menuParent(/^MRV Emission Report/), 2), fleetActions(1)) : navHit('myfleet', 0),
   done: () => onReport(),
 })
 const confirmTransition = (o: { title: string; text: string; trigger: string; label: string; ok: string; disabled: string }): Step => ({
