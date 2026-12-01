@@ -65,6 +65,21 @@ function rowsNear(btn: Element | null): number {
   }
   return 0
 }
+// Penceredeki alanların hepsi dolu mu (alan yoksa: hayır)
+const filled = (ids: string[]) => ids.every(id => { const el = inDialog(id) as HTMLInputElement | null; return !!el && el.value.trim() !== '' })
+// Sefer/liman penceresinin ilk sekmesi: tüm alanlar dolana kadar İleri kapalı, otomatik geçmez
+const locationStep = (o: { title: string; text: string; example: string; path: string[]; first: string[]; all: string[] }): Step => ({
+  title: o.title, text: o.text, example: o.example, path: o.path, next: true,
+  find: c => {
+    if (present(o.all[0]) && inDialog(o.all[0])) {
+      c.ok = filled(o.all)
+      return hit(dialogBox(o.all[0]), c.ok ? 2 : filled(o.first) ? 1 : 0)
+    }
+    if (c.ok) return hit(dialogBox('#vfSave'), 2)
+    return hit(inDialog('[data-vt="voyage"]'), 0)
+  },
+  ready: c => !!c.ok,
+})
 const first = (...xs: Target[]): Target => xs.find(Boolean) ?? null
 const isActive = (el: Element | null) => !!el && el.classList.contains('active')
 // Filodaki Actions sütunu (tüm satırların Actions butonları birlikte aydınlanır)
@@ -269,14 +284,14 @@ const TASKS: Task[] = [
         find: () => hit(page('#view #shipTab [data-sv="add"]'), 0),
         done: () => present('#vfDepC'),
       },
-      {
+      locationStep({
         title: 'Kalkış ve varış',
         text: 'Sistem seferin AB kapsamında olup olmadığını limanlardan kendisi belirler.',
         example: 'Türkiye · Istanbul · 01-03-2025 08:00<br>Netherlands (EEA State) · Rotterdam · 09-03-2025 14:00',
-        path: ['Kalkış ülkesi, limanı ve tarih-saatini (ATD) gir.', 'Varış ülkesi, limanı ve tarih-saatini (ATA) gir. Doldurunca diğer sekmeler açılır.'],
-        find: () => hit(dialogBox('#vfDepC'), (inDialog('#vfDepC') as HTMLSelectElement | null)?.value ? 1 : 0),
-        done: () => present('#vfSave') && present('[data-vt="sea"]'),
-      },
+        path: ['Kalkış ülkesi, limanı, tarihi ve saatini (ATD) gir.', 'Varış ülkesi, limanı, tarihi ve saatini (ATA) gir.', "Tüm alanlar doldu: <b>İleri</b>'ye bas."],
+        first: ['#vfDepC', '#vfDepP', '#vfAtdD', '#vfAtdT'],
+        all: ['#vfDepC', '#vfDepP', '#vfAtdD', '#vfAtdT', '#vfArrC', '#vfArrP', '#vfAtaD', '#vfAtaT'],
+      }),
       vfTabStep('sea', 'Time at sea', 'Denizde geçen süre (saat).', 'Normal seyir ve demirde bekleme saatlerini gir, sonra <b>İleri</b>\'ye bas.', '#vfSeaR', 'Regular navigation 192 · At anchorage 6'),
       vfTabStep('dist', 'Distance travelled', 'Kat edilen mesafe (deniz mili).', 'Mesafeyi gir, sonra <b>İleri</b>\'ye bas.', '#vfDistR', 'Regular navigation 3050 · On laden voyage 3050'),
       vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b>\'ye bas.', '#vfCargo', 'Cargo 18000'),
@@ -297,13 +312,13 @@ const TASKS: Task[] = [
         find: () => hit(page('#view #shipTab [data-sv="add"]'), 0),
         done: () => present('#vfArrC'),
       },
-      {
+      locationStep({
         title: 'Liman ve tarihler', text: 'Hangi limanda, ne zaman vardı ve ne zaman ayrıldı.',
         example: 'Netherlands (EEA State) · Rotterdam · varış 09-03-2025 14:00 · ayrılış 11-03-2025 10:00',
-        path: ['Ülke ve limanı gir.', 'Varış (ATA) ve ayrılış (ATD) tarih-saatlerini gir. Doldurunca diğer sekmeler açılır.'],
-        find: () => hit(dialogBox('#vfArrC'), (inDialog('#vfArrP') as HTMLInputElement | null)?.value ? 1 : 0),
-        done: () => present('#vfSave') && present('[data-vt="co2"]'),
-      },
+        path: ['Ülke ve limanı gir.', 'Varış (ATA) ve ayrılış (ATD) tarihini ve saatini gir.', "Tüm alanlar doldu: <b>İleri</b>'ye bas."],
+        first: ['#vfArrC', '#vfArrP'],
+        all: ['#vfArrC', '#vfArrP', '#vfAtaD', '#vfAtaT', '#vfAtdD', '#vfAtdT'],
+      }),
       emissionRowsStep(true),
       saveRecordStep('Liman'),
       resultStep('Liman kaydı eklendi, emisyonu hesaplandı.<br>Sıradaki görev: <b>Yıllık emisyon oluştur</b>.'),
