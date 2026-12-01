@@ -90,7 +90,7 @@ const addRowsStep = (o: { title: string; text: string; example?: string; add: ()
   text: o.text,
   example: o.example,
   next: true,
-  path: [`<b>${o.addLabel}</b> butonuna tıkla.`, o.fill, 'Başka satır ekleyeceksen 1. adımı tekrarla, bitince <b>İleri</b>\'ye bas.'],
+  path: [`<b>${o.addLabel}</b> butonuna tıkla.`, o.fill, 'Başka satır ekleyeceksen aynı butona tekrar tıkla, bitince <b>İleri</b>\'ye bas.'],
   find: () => first(hit(dialogBox(o.dialog), 1), hit(o.add(), tableRows() ? 2 : 0)),
 })
 // Sefer/liman penceresindeki bir sekme: önce sekmeye tıklat, sonra alanları anlat
@@ -119,7 +119,7 @@ const emissionRowsStep = (port: boolean): Step => ({
     'Penceredeki <b>CO₂eq Emissions</b> sekmesine tıkla.',
     '<b>Add emissions</b>\'a tıkla.',
     `<b>Fuel type</b>: gemide gerçekten yaktığın yakıtı seç (izleme planındaki yakıtlarla aynı olmalı). Kaynak türü, adı ve miktarı (ton) yaz${port ? ', <b>Port activity</b> seç' : ''}, sonra <b>Save</b>.`,
-    'Başka yakıt varsa 2. adımı tekrarla, bitince <b>İleri</b>\'ye bas.',
+    'Başka yakıt varsa <b>Add emissions</b>\'a tekrar tıkla, bitince <b>İleri</b>\'ye bas.',
   ],
   find: () => {
     if (dialogOpen('#emFuel')) return hit(dialogBox('#emFuel'), 2)
@@ -473,7 +473,7 @@ function placeCard(r: DOMRect | null, el: Element | null) {
 function renderCard(step: Step, target: Target) {
   const n = task!.steps.length
   const at = target?.at
-  const path = step.path ? `<ol class="gd-path">${step.path.map((p, i) => `<li class="${at === undefined ? '' : i < at ? 'done' : i === at ? 'now' : ''}"><span class="gd-num">${i + 1}</span><span>${p}</span></li>`).join('')}</ol>` : ''
+  const path = step.path ? `<ol class="gd-path">${step.path.map((p, i) => `<li class="${at === undefined ? '' : i < at ? 'done' : i === at ? 'now' : ''}"><span class="gd-num"></span><span>${p}</span></li>`).join('')}</ol>` : ''
   const lost = step.find && !target && !step.next
     ? '<p class="gd-note">Bu adımın ekranı şu an açık değil. <b>Geri</b> ile önceki adıma dönebilirsin.</p>' : ''
   card.innerHTML = `

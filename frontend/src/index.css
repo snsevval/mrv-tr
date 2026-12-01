@@ -2274,7 +2274,8 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
   background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); color: #fff; }
 .gd-path li.now { color: #fff; background: linear-gradient(160deg, rgba(255,255,255,.26), rgba(255,255,255,.1)); border-color: rgba(255,255,255,.45);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 4px 16px rgba(0,0,0,.18); }
-.gd-path li.now .gd-num { background: #fff; color: #0a3550; border-color: #fff; }
+.gd-path li.now .gd-num { position: relative; background: rgba(255,255,255,.25); border-color: #fff; }
+.gd-path li.now .gd-num::after { content: ''; position: absolute; left: 5px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
 .gd-path li.done { color: rgba(235,245,252,.45); }
 .gd-path li.done .gd-num { position: relative; background: rgba(80,210,150,.85); border-color: rgba(160,255,210,.6); color: transparent; }
 .gd-path li.done .gd-num::after { content: ''; position: absolute; left: 7px; top: 4px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
