@@ -544,7 +544,8 @@ function openList() {
     <div class="gd-top"><span>Rehber</span><button class="gd-x" data-g="lclose" aria-label="Kapat"></button></div>
     <h4>Ne yapmak istiyorsun?</h4>
     <p class="gd-text">Bir görev seç, adım adım göstereyim.${role() === 'company' ? ' Sıra önemli: izleme planı, sefer, liman, yıllık, rapor.' : ''}</p>
-    <ul class="gd-tasks">${tasks.map(x => `<li class="${x.id === 'intro' || tasks.length < 3 ? 'wide' : ''}"><button data-task="${x.id}"><span class="gd-tt"><b>${x.title}</b><small>${x.desc}</small></span></button></li>`).join('')}</ul>`
+    <button class="gd-more" data-g="more" aria-label="Görevleri göster"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg></button>
+    <ul class="gd-tasks" hidden>${tasks.map((x, i) => `<li class="${x.id === 'intro' || tasks.length < 3 ? 'wide' : ''}" style="--i:${i}"><button data-task="${x.id}"><span class="gd-tt"><b>${x.title}</b><small>${x.desc}</small></span></button></li>`).join('')}</ul>`
   list.hidden = false
   tick()
 }
@@ -569,6 +570,8 @@ export function startGuide() {
     const el = (e.target as Element).closest('[data-task],[data-g]') as HTMLElement | null
     if (!el) return
     if (el.dataset.g === 'lclose') { list.hidden = true; tick(); return }
+    // aşağı ok: görev kutularını aç
+    if (el.dataset.g === 'more') { el.remove(); const ul = list.querySelector('.gd-tasks') as HTMLElement | null; if (ul) ul.hidden = false; return }
     const tk = TASKS.find(x => x.id === el.dataset.task)
     if (tk) start(tk)
   })
