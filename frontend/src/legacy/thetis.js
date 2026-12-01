@@ -6052,7 +6052,13 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       add: value => eq ? api.addPlanEquipment(planId, value) : api.addPlanEmissionSource(planId, value),
       edit: (rowId, value) => eq ? api.updatePlanEquipment(planId, rowId, value) : api.updatePlanEmissionSource(planId, rowId, value),
       remove: rowId => eq ? api.deletePlanEquipment(planId, rowId) : api.deletePlanEmissionSource(planId, rowId),
-      apply: result => { if (eq) plan.equipment = result.items; else plan.sources = result.items; return result.items; },
+      apply: result => {
+        // kaynak eklenince/silinince üstteki hata/uyarı bantları (ör. yakıt türleri uyumsuz) güncel kalsın
+        const before = JSON.stringify(mpContentMessages(mp, plan.sources, ship));
+        if (eq) plan.equipment = result.items; else plan.sources = result.items;
+        if (JSON.stringify(mpContentMessages(mp, plan.sources, ship)) !== before) setTimeout(rerender);
+        return result.items;
+      },
     });
   }
   if (tab === 'fuel-tanks') {
@@ -9232,6 +9238,7 @@ function applyUser(me) {
   // THETIS Flag State: kayıtla gelen (ülkesi belli) bayrak devleti hesabı; ülkesiz yetkili idare hesabı ayrı
   const role = me.workspace === 'YetkiliIdare' && me.country ? 'flagstate' : WS_ROLE[me.workspace] || 'company';
   state.role = role;
+  document.body.dataset.role = role;   // rehber (guide.ts) role göre görev listeler
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
   const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System admin' }[me.workspace];
@@ -9395,6 +9402,7 @@ function renderChangePassword(me) {
 }
 async function doLogout() {
   try { await api.logout(); } catch (e) {}
+  delete document.body.dataset.role;
   location.hash = '#public/eumrv';
   route();
 }

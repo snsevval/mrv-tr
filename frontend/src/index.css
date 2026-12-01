@@ -2230,3 +2230,36 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .pub-ship { margin-bottom: 10px; }
 .ship-ro .port-emissions-actions, .ship-ro .annual-emissions-actions, .ship-ro .annual-emissions-grid td:first-child > *,
 .ship-ro .port-emissions-grid th:first-child > *, .ship-ro .port-emissions-grid td:first-child > * { display: none; }
+
+/* ===== Rehber (guide.ts): adım adım kullanım turu ===== */
+#gdBtn { position: fixed; left: 16px; bottom: 16px; z-index: 2000; display: flex; align-items: center; gap: 6px; padding: 7px 13px 7px 8px; border: 0; border-radius: 18px; background: var(--hdr); color: #fff; font: inherit; font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#gdBtn span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: var(--hdr); font-weight: 700; }
+#gdBtn:hover { filter: brightness(1.15); }
+#gdBtn[hidden], #gdCard[hidden], #gdList[hidden], #gdRing[hidden] { display: none; }
+#gdRing { position: fixed; z-index: 1999; pointer-events: none; border: 3px solid #f5a623; border-radius: 5px; box-shadow: 0 0 0 4px rgba(245,166,35,.25); transition: left .15s, top .15s, width .15s, height .15s; animation: gdPulse 1.4s ease-in-out infinite; }
+@keyframes gdPulse { 50% { box-shadow: 0 0 0 9px rgba(245,166,35,.08); } }
+#gdCard, #gdList { position: fixed; left: 16px; bottom: 62px; z-index: 2001; width: 360px; max-width: calc(100vw - 32px); max-height: calc(100vh - 120px); overflow: auto; background: #fff; border: 1px solid #9fb6c1; border-radius: 4px; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 13px; line-height: 1.45; color: #1d2b36; }
+#gdCard.right { left: auto; right: 16px; }
+.gd-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--hdr); color: #fff; font-weight: 600; }
+.gd-head > span:first-child { flex: 1; }
+.gd-count { font-weight: 400; opacity: .8; font-size: 12px; }
+.gd-x { border: 0; background: none; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.gd-body { padding: 10px 12px; }
+.gd-body h4 { margin: 0 0 6px; font-size: 14px; }
+.gd-body p { margin: 0 0 8px; }
+.gd-hint { padding: 7px 9px; background: #fff7e6; border-left: 3px solid #f5a623; }
+.gd-note { color: #5a6b77; font-size: 12px; }
+.gd-link { border: 0; background: none; padding: 0; color: #0b6fa4; text-decoration: underline; cursor: pointer; font: inherit; }
+.gd-ex { margin-top: 6px; padding: 7px 9px; background: #f1f6f9; border: 1px dashed #9fb6c1; }
+.gd-ex small { display: block; margin-top: 4px; color: #5a6b77; }
+.gd-foot { display: flex; gap: 6px; padding: 8px 12px 10px; border-top: 1px solid #e3eaee; }
+.gd-foot .primary { margin-left: auto; }
+.gd-btn { padding: 5px 11px; border: 1px solid #9fb6c1; border-radius: 3px; background: #fff; font: inherit; cursor: pointer; }
+.gd-btn.primary { background: var(--hdr); border-color: var(--hdr); color: #fff; }
+.gd-btn:disabled { opacity: .45; cursor: default; }
+.gd-foot .gd-btn:last-child:not(.primary) { margin-left: auto; }
+.gd-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gd-tasks button { width: 100%; text-align: left; padding: 8px 10px; border: 1px solid #c9d7de; border-radius: 3px; background: #fff; font: inherit; cursor: pointer; }
+.gd-tasks button:hover { background: #f1f6f9; border-color: #9fb6c1; }
+.gd-tasks small { display: block; color: #5a6b77; margin-top: 2px; }
+@media print { #gdBtn, #gdCard, #gdList, #gdRing { display: none !important; } }
