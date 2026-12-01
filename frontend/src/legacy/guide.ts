@@ -16,6 +16,8 @@ interface Step {
   done?: (c: Ctx) => boolean
   skip?: () => boolean
   next?: boolean
+  // İleri yalnız bu true olunca açılır (adımdaki işlem yapılmadan geçilemesin)
+  ready?: (c: Ctx) => boolean
 }
 interface Task { id: string; roles: string[]; title: string; desc: string; steps: Step[] }
 
@@ -53,6 +55,14 @@ const tableRows = () => [...document.querySelectorAll('#view tbody tr')].filter(
 const dialogRows = () => { const o = topOverlay(); return o ? [...o.querySelectorAll('tbody tr')].filter(r => visible(r) && !/No records found/i.test(r.textContent || '')).length : 0 }
 const pageText = () => document.querySelector('#view')?.textContent || ''
 const hit = (el: Element | null, at?: number, note?: string): Target => (el ? { el, at, note } : null)
+// Ekle butonunun ait olduğu tablodaki dolu satır sayısı
+function rowsNear(btn: Element | null): number {
+  for (let el = btn?.parentElement; el && el.id !== 'view'; el = el.parentElement) {
+    const body = el.querySelector('tbody')
+    if (body) return [...body.querySelectorAll('tr')].filter(r => visible(r) && !r.classList.contains('empty') && !/No records found/i.test(r.textContent || '')).length
+  }
+  return 0
+}
 const first = (...xs: Target[]): Target => xs.find(Boolean) ?? null
 const isActive = (el: Element | null) => !!el && el.classList.contains('active')
 // Filodaki Actions sütunu (tüm satırların Actions butonları birlikte aydınlanır)
@@ -91,20 +101,24 @@ const addRowsStep = (o: { title: string; text: string; example?: string; add: ()
   example: o.example,
   next: true,
   path: [`<b>${o.addLabel}</b> butonuna tıkla.`, o.fill, 'Başka satır ekleyeceksen aynı butona tekrar tıkla, bitince <b>İleri</b>\'ye bas.'],
-  find: () => first(hit(dialogBox(o.dialog), 1), hit(o.add(), tableRows() ? 2 : 0)),
+  find: () => first(hit(dialogBox(o.dialog), 1), hit(o.add(), rowsNear(o.add()) ? 2 : 0)),
+  ready: () => !present(o.dialog) && rowsNear(o.add()) > 0,
 })
 // Sefer/liman penceresindeki bir sekme: önce sekmeye tıklat, sonra alanları anlat
-const vfTabStep = (tab: string, label: string, text: string, fill: string, example?: string): Step => ({
+const vfTabStep = (tab: string, label: string, text: string, fill: string, input: string, example?: string): Step => ({
   title: label,
   text,
   example,
   next: true,
   path: [`Penceredeki <b>${label}</b> sekmesine tıkla.`, fill],
-  find: () => {
+  find: c => {
     const btn = inDialog(`[data-vt="${tab}"]`)
     if (btn && !isActive(btn)) return hit(btn, 0)
+    const el = inDialog(input) as HTMLInputElement | null
+    if (el) c.filled = el.value.trim() !== ''
     return hit(dialogBox('#vfSave'), 1)
   },
+  ready: c => !!c.filled,
 })
 const emissionRowsStep = (port: boolean): Step => ({
   title: 'Yakılan yakıtlar',
@@ -121,8 +135,10 @@ const emissionRowsStep = (port: boolean): Step => ({
     `<b>Fuel type</b>: gemide gerçekten yaktığın yakıtı seç (izleme planındaki yakıtlarla aynı olmalı). Kaynak türü, adı ve miktarı (ton) yaz${port ? ', <b>Port activity</b> seç' : ''}, sonra <b>Save</b>.`,
     'Başka yakıt varsa <b>Add emissions</b>\'a tekrar tıkla, bitince <b>İleri</b>\'ye bas.',
   ],
-  find: () => {
+  ready: c => !present('#emFuel') && Number(c.rows) > 0,
+  find: c => {
     if (dialogOpen('#emFuel')) return hit(dialogBox('#emFuel'), 2)
+    if (isActive(inDialog('[data-vt="co2"]'))) c.rows = dialogRows()
     const tab = inDialog('[data-vt="co2"]')
     if (tab && !isActive(tab)) return hit(tab, 0)
     return hit(inDialog('#vfAddEm'), dialogRows() ? 3 : 1)
@@ -258,9 +274,9 @@ const TASKS: Task[] = [
         find: () => hit(dialogBox('#vfDepC'), (inDialog('#vfDepC') as HTMLSelectElement | null)?.value ? 1 : 0),
         done: () => present('#vfSave') && present('[data-vt="sea"]'),
       },
-      vfTabStep('sea', 'Time at sea', 'Denizde geçen süre (saat).', 'Normal seyir ve demirde bekleme saatlerini gir, sonra <b>İleri</b>\'ye bas.', 'Regular navigation 192 · At anchorage 6'),
-      vfTabStep('dist', 'Distance travelled', 'Kat edilen mesafe (deniz mili).', 'Mesafeyi gir, sonra <b>İleri</b>\'ye bas.', 'Regular navigation 3050 · On laden voyage 3050'),
-      vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b>\'ye bas.', 'Cargo 18000'),
+      vfTabStep('sea', 'Time at sea', 'Denizde geçen süre (saat).', 'Normal seyir ve demirde bekleme saatlerini gir, sonra <b>İleri</b>\'ye bas.', '#vfSeaR', 'Regular navigation 192 · At anchorage 6'),
+      vfTabStep('dist', 'Distance travelled', 'Kat edilen mesafe (deniz mili).', 'Mesafeyi gir, sonra <b>İleri</b>\'ye bas.', '#vfDistR', 'Regular navigation 3050 · On laden voyage 3050'),
+      vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b>\'ye bas.', '#vfCargo', 'Cargo 18000'),
       emissionRowsStep(false),
       saveRecordStep('Sefer'),
       resultStep('Sefer tabloya eklendi. MRV, ETS ve DCS emisyonlarını sistem kendisi hesapladı.<br>Sıradaki görev: <b>3. Liman emisyonu gir</b>.'),
@@ -349,8 +365,10 @@ const TASKS: Task[] = [
           const tab = page('#view [data-er-tab="equipment"]')
           if (tab && !isActive(tab)) return hit(tab, 0)
           if (/Tables loaded from the monitoring plan/.test(pageText())) c.loaded = true
-          return hit(page('#view [data-monitoring-import]'), c.loaded || tableRows() ? 3 : 1)
+          if (tableRows()) c.loaded = true
+          return hit(page('#view [data-monitoring-import]'), c.loaded ? 3 : 1)
         },
+        ready: c => !!c.loaded,
       },
       confirmTransition({
         title: 'Doğrulayıcıya gönder',
@@ -470,7 +488,7 @@ function placeCard(r: DOMRect | null, el: Element | null) {
   card.style.top = `${Math.round(pos[1])}px`
 }
 
-function renderCard(step: Step, target: Target) {
+function renderCard(step: Step, target: Target, ready: boolean) {
   const n = task!.steps.length
   const at = target?.at
   const path = step.path ? `<ol class="gd-path">${step.path.map((p, i) => `<li class="${at === undefined ? '' : i < at ? 'done' : i === at ? 'now' : ''}"><span class="gd-num"></span><span>${p}</span></li>`).join('')}</ol>` : ''
@@ -485,7 +503,7 @@ function renderCard(step: Step, target: Target) {
     ${step.example ? `<button class="gd-link" data-g="ex">${showExample ? 'Örneği gizle' : 'Örnek göster'}</button>${showExample ? `<div class="gd-ex">${step.example}<small>Yalnız örnektir, kendi değerlerini gir.</small></div>` : ''}` : ''}
     <div class="gd-foot">
       <button class="gd-btn" data-g="back"${idx ? '' : ' disabled'}>Geri</button>
-      ${step.next || !step.find ? `<button class="gd-btn primary" data-g="next">${idx === n - 1 ? 'Bitir' : 'İleri'}</button>` : '<button class="gd-btn ghost" data-g="next" title="Bu adımı atla">Atla</button>'}
+      ${step.next || !step.find ? `<button class="gd-btn primary" data-g="next"${ready ? '' : ' disabled title="Önce bu adımı tamamla"'}>${idx === n - 1 ? 'Bitir' : 'İleri'}</button>` : ''}
     </div>`
 }
 
@@ -500,8 +518,9 @@ function tick() {
   const target = step.find ? step.find(ctx) : null
   if (step.done && step.done(ctx)) { go(idx + 1); return }
   card.hidden = false
-  const sig = `${task.id}|${idx}|${target?.at}|${target?.note}|${!!target}|${showExample}`
-  if (sig !== lastSig) { renderCard(step, target); lastSig = sig }
+  const ready = !step.ready || step.ready(ctx)
+  const sig = `${task.id}|${idx}|${target?.at}|${target?.note}|${!!target}|${showExample}|${ready}`
+  if (sig !== lastSig) { renderCard(step, target, ready); lastSig = sig }
   const el = target?.el && visible(target.el) ? target.el : null
   const r = el ? (target!.rect ? target!.rect() : el.getBoundingClientRect()) : null
   if (el && el !== lastEl) {
@@ -559,7 +578,7 @@ export function startGuide() {
     const g = ((e.target as Element).closest('[data-g]') as HTMLElement | null)?.dataset.g
     if (g === 'close') stop()
     else if (g === 'back') go(idx - 1)
-    else if (g === 'next') go(idx + 1)
+    else if (g === 'next') { const st = task?.steps[idx]; if (!st?.ready || st.ready(ctx)) go(idx + 1) }
     else if (g === 'ex') { showExample = !showExample; tick() }
   })
 
