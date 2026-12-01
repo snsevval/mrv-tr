@@ -202,7 +202,7 @@ const TASKS: Task[] = [
   },
   {
     id: 'mp', roles: ['company'],
-    title: '1. İzleme planı oluştur', desc: 'Ölçüm ekipmanı, yakıtlar ve emisyon kaynakları',
+    title: 'İzleme planı oluştur', desc: 'Ölçüm ekipmanı, yakıtlar ve emisyon kaynakları',
     steps: [
       openShipStep,
       {
@@ -251,12 +251,12 @@ const TASKS: Task[] = [
         add: () => page('#view [data-monitoring-add]'), addLabel: 'Add CO₂ emission source', dialog: '#srcType',
         fill: 'Kaynak türü ve adını yaz. <b>Potential fuel types</b> listesinden yalnız Fuel types sekmesinde eklediklerini seç. Yöntemi ve ekipmanı seç, <b>Save</b>.',
       }),
-      { title: 'Plan hazır', text: 'İzleme planı tamam. Sayfanın üstünde kırmızı bir hata varsa ilgili sekmeye dönüp düzelt.<br>Sıradaki görev: <b>2. Sefer emisyonu gir</b>.', next: true },
+      { title: 'Plan hazır', text: 'İzleme planı tamam. Sayfanın üstünde kırmızı bir hata varsa ilgili sekmeye dönüp düzelt.<br>Sıradaki görev: <b>Sefer emisyonu gir</b>.', next: true },
     ],
   },
   {
     id: 'voyage', roles: ['company'],
-    title: '2. Sefer emisyonu gir', desc: 'Nereden nereye, ne kadar yakıt',
+    title: 'Sefer emisyonu gir', desc: 'Nereden nereye, ne kadar yakıt',
     steps: [
       openShipStep,
       shipTabStep('voyage', 'Voyage emissions', 'Geminin her seferi ayrı bir kayıttır.'),
@@ -279,12 +279,12 @@ const TASKS: Task[] = [
       vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b>\'ye bas.', '#vfCargo', 'Cargo 18000'),
       emissionRowsStep(false),
       saveRecordStep('Sefer'),
-      resultStep('Sefer tabloya eklendi. MRV, ETS ve DCS emisyonlarını sistem kendisi hesapladı.<br>Sıradaki görev: <b>3. Liman emisyonu gir</b>.'),
+      resultStep('Sefer tabloya eklendi. MRV, ETS ve DCS emisyonlarını sistem kendisi hesapladı.<br>Sıradaki görev: <b>Liman emisyonu gir</b>.'),
     ],
   },
   {
     id: 'port', roles: ['company'],
-    title: '3. Liman emisyonu gir', desc: 'Limanda beklerken yakılan yakıt',
+    title: 'Liman emisyonu gir', desc: 'Limanda beklerken yakılan yakıt',
     steps: [
       openShipStep,
       shipTabStep('port', 'Port emissions', 'Gemi limanda beklerken de yakıt yakar. Bu emisyon seferden ayrı girilir.'),
@@ -303,12 +303,12 @@ const TASKS: Task[] = [
       },
       emissionRowsStep(true),
       saveRecordStep('Liman'),
-      resultStep('Liman kaydı eklendi, emisyonu hesaplandı.<br>Sıradaki görev: <b>4. Yıllık emisyon oluştur</b>.'),
+      resultStep('Liman kaydı eklendi, emisyonu hesaplandı.<br>Sıradaki görev: <b>Yıllık emisyon oluştur</b>.'),
     ],
   },
   {
     id: 'annual', roles: ['company'],
-    title: '4. Yıllık emisyon oluştur', desc: 'Sefer ve liman kayıtlarının yıllık toplamı',
+    title: 'Yıllık emisyon oluştur', desc: 'Sefer ve liman kayıtlarının yıllık toplamı',
     steps: [
       openShipStep,
       shipTabStep('annual', 'Annual emissions', 'Yılın tüm sefer ve liman kayıtları burada tek bir yıllık toplamda birleşir. Rapor bu toplamdan oluşur.'),
@@ -332,12 +332,12 @@ const TASKS: Task[] = [
         },
         done: c => !!c.auto && !present('#afSave'),
       },
-      resultStep('Yıllık toplam oluştu.<br>Sıradaki görev: <b>5. Emisyon raporu oluştur ve gönder</b>.'),
+      resultStep('Yıllık toplam oluştu.<br>Sıradaki görev: <b>Emisyon raporu oluştur ve gönder</b>.'),
     ],
   },
   {
     id: 'report', roles: ['company'],
-    title: '5. Emisyon raporu oluştur ve gönder', desc: 'Raporu hazırla, doğrulayıcıya gönder',
+    title: 'Emisyon raporu oluştur ve gönder', desc: 'Raporu hazırla, doğrulayıcıya gönder',
     steps: [
       openShipStep,
       {
@@ -376,12 +376,12 @@ const TASKS: Task[] = [
         trigger: 'Gonder', label: 'Submit to Verifier', ok: '#erSubOk',
         disabled: 'Bu buton şu an kapalı: rapor zaten gönderilmiş ya da gemiye doğrulayıcı atanmamış.',
       }),
-      { title: 'Gönderildi', text: 'Rapor <b>Submitted to Verifier</b> durumunda. Doğrulayıcı onayladığında <b>6. Raporu Komisyona sun</b> görevine geç.', next: true, find: summary },
+      { title: 'Gönderildi', text: 'Rapor <b>Submitted to Verifier</b> durumunda. Doğrulayıcı onayladığında <b>Raporu Komisyona sun</b> görevine geç.', next: true, find: summary },
     ],
   },
   {
     id: 'commission', roles: ['company'],
-    title: '6. Raporu Komisyona sun', desc: 'Doğrulanmış raporu yetkili idareye gönder',
+    title: 'Raporu Komisyona sun', desc: 'Doğrulanmış raporu yetkili idareye gönder',
     steps: [
       openReportStep('er-edit', 'Edit'),
       { title: 'Doğrulama sonucu', text: 'Rapor durumu <b>Verified as Satisfactory</b> olmalı. Değilse doğrulayıcının onayını bekle.', next: true, find: summary },
@@ -532,24 +532,13 @@ function tick() {
   placeCard(r, el)
 }
 
-// Numarasız görevlerin rozet simgeleri (SVG, emoji değil)
-const svg = (d: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
-const ICONS: Record<string, string> = {
-  intro: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
-  verify: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  oversight: svg('<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>'),
-}
 function openList() {
   const tasks = TASKS.filter(x => x.roles.includes(role()))
   list.innerHTML = `
     <div class="gd-top"><span>Rehber</span><button class="gd-x" data-g="lclose" aria-label="Kapat"></button></div>
     <h4>Ne yapmak istiyorsun?</h4>
     <p class="gd-text">Bir görev seç, adım adım göstereyim.${role() === 'company' ? ' Sıra önemli: izleme planı, sefer, liman, yıllık, rapor.' : ''}</p>
-    <ul class="gd-tasks">${tasks.map(x => {
-      const m = x.title.match(/^(\d+)\.\s*(.*)$/)
-      const badge = m ? m[1] : ICONS[x.id] || ''
-      return `<li class="${m ? '' : 'wide'}"><button data-task="${x.id}"><span class="gd-badge">${badge}</span><span class="gd-tt"><b>${m ? m[2] : x.title}</b><small>${x.desc}</small></span></button></li>`
-    }).join('')}</ul>`
+    <ul class="gd-tasks">${tasks.map(x => `<li class="${x.id === 'intro' || tasks.length < 3 ? 'wide' : ''}"><button data-task="${x.id}"><span class="gd-tt"><b>${x.title}</b><small>${x.desc}</small></span></button></li>`).join('')}</ul>`
   list.hidden = false
   tick()
 }
