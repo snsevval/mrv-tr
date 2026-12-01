@@ -83,17 +83,26 @@ const locationStep = (o: { title: string; text: string; example: string; path: s
 const first = (...xs: Target[]): Target => xs.find(Boolean) ?? null
 const isActive = (el: Element | null) => !!el && el.classList.contains('active')
 // Filodaki Actions sütunu (tüm satırların Actions butonları birlikte aydınlanır)
-function fleetActions(at: number): Target {
+function fleetActions(at: number, reportsOnly = false): Target {
   if (!onFleet()) return null
   const firstBtn = page('#view .actbtn', /Actions/)
   if (!firstBtn) return null
-  const table = firstBtn.closest('table') || document
+  const table = firstBtn.closest('table')
+  if (!table) return null
+  // Rapor görevlerinde yalnız rapor satırları (Reporting Period dolu); gemi satırında rapor Edit/View yok
+  const col = [...table.querySelectorAll('thead th')].findIndex(th => /Reporting\s*Period/i.test(th.textContent || ''))
+  const btns = [...table.querySelectorAll('tbody tr')].filter(tr => {
+    if (!visible(tr) || !tr.querySelector('.actbtn')) return false
+    if (!reportsOnly || col < 0) return true
+    return ((tr.children[col] as HTMLElement | undefined)?.textContent || '').trim() !== ''
+  }).map(tr => tr.querySelector('.actbtn') as HTMLElement)
+  if (!btns.length) return reportsOnly ? { el: table, at, note: 'Filoda henüz emisyon raporu olan bir satır yok.' } : null
   const rect = () => {
-    const rs = [...table.querySelectorAll('.actbtn')].filter(visible).map(b => b.getBoundingClientRect())
+    const rs = btns.filter(visible).map(x => x.getBoundingClientRect())
     const l = Math.min(...rs.map(r => r.left)), tp = Math.min(...rs.map(r => r.top))
     return new DOMRect(l, tp, Math.max(...rs.map(r => r.right)) - l, Math.max(...rs.map(r => r.bottom)) - tp)
   }
-  return { el: firstBtn, at, rect }
+  return { el: btns[0], at, rect }
 }
 const navHit = (key: string, at: number) => hit(page(`#privNav a[data-nav="${key}"]`), at)
 
@@ -176,8 +185,8 @@ const resultStep = (text: string): Step => ({
 const openReportStep = (go: string, verb: string): Step => ({
   title: 'Raporu aç',
   text: 'Emisyon raporuna filodan ulaşılır.',
-  path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>MRV Emission Report ›</b> üzerine gel.', `Yanda açılan <b>${verb}</b>'e tıkla.`],
-  find: () => onFleet() ? first(hit(menuItem(go), 3), hit(menuParent(/^MRV Emission Report/), 2), fleetActions(1)) : navHit('myfleet', 0),
+  path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Raporun olduğu satırdaki (<b>Reporting Period</b> dolu) <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>MRV Emission Report ›</b> üzerine gel.', `Yanda açılan <b>${verb}</b>'e tıkla.`],
+  find: () => onFleet() ? first(hit(menuItem(go), 3), hit(menuParent(/^MRV Emission Report/), 2), fleetActions(1, true)) : navHit('myfleet', 0),
   done: () => onReport(),
 })
 const confirmTransition = (o: { title: string; text: string; trigger: string; label: string; ok: string; disabled: string }): Step => ({
