@@ -681,6 +681,11 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var lastVr = (await db.VerificationReports.AsNoTracking().Where(v => reportIds.Contains(v.ReportId)).ToListAsync())
             .GroupBy(v => v.ReportId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.Version).First());
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // H41: son revizyon açılış anı (DoC bundan önce üretildiyse geçersiz)
+        var revisedAt = (await db.EmissionReportEvents.AsNoTracking()
+                .Where(e => reportIds.Contains(e.EmissionReportId) && !e.Rejected && RevisionTriggers.Contains(e.Trigger))
+                .GroupBy(e => e.EmissionReportId).Select(g => new { g.Key, at = g.Max(e => e.At) }).ToListAsync())
+            .ToDictionary(x => x.Key, x => x.at);
         var reports = plans.Select(p =>
         {
             var record = p.regime == nameof(Regime.Mrv)
@@ -694,7 +699,8 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 partialTo = partial ? range!.Value.Item2 : p.PartialTo,
                 vrStatus = lastVr.TryGetValue(p.Id, out var vr) ? vr.Status.ToString() : null,
                 vrVersion = vr?.Version,
-                docStatus = vr is { Status: VerificationReportStatus.Satisfactory, DocIssueDate: not null } ? (vr.DocExpiryDate >= today ? "Valid" : "Expired") : null,
+                docStatus = DocStatusFor(vr, vr is not null && VerifiedStatuses.Contains(Enum.Parse<EmissionReportStatus>(p.status))
+                    && !(revisedAt.TryGetValue(p.Id, out var rev) && rev > vr.CreatedAt), today),
                 docIssueDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
                 docExpiryDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocExpiryDate : null,
             };

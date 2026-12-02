@@ -59,4 +59,41 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Contains("overlaps", J(await overlap.Content.ReadAsStringAsync()).GetProperty("message").GetString());
         Assert.Equal(HttpStatusCode.Created, (await diger.PostAsJsonAsync("/api/fleet/ships", Reg(today))).StatusCode);
     }
+
+    /// <summary>H41: revizyon açılınca eski DoC geçerliliğini yitirir; yeniden doğrulamada yeni VR/DoC geçerli olur.</summary>
+    [Fact]
+    public async Task H41_old_doc_is_invalid_after_revision_and_reverification()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2025 });
+        Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        async Task Verify()
+        {
+            (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
+            (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
+            (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports", new
+            {
+                mpNotInThetis = true, vrDate = today, vrSignatory = "Doğrulayıcı Yöneticisi", docIssueDate = today,
+                verificationStatement = "Free from material misstatements.",
+            })).EnsureSuccessStatusCode();
+        }
+        string?[] Docs(JsonElement r) => r.GetProperty("versions").EnumerateArray().OrderBy(v => v.GetProperty("version").GetInt32())
+            .Select(v => v.GetProperty("docStatus").GetString()).ToArray();
+        string? ListDoc() => J(sirket.GetStringAsync("/api/emission-reports").Result).GetProperty("reports").EnumerateArray()
+            .First(r => r.GetProperty("id").GetString() == id).GetProperty("docStatus").GetString();
+
+        await Verify();
+        Assert.Equal(new[] { "Valid" }, Docs(J(await sirket.GetStringAsync($"/api/emission-reports/{id}/verification-reports"))));
+        (await Tr(sirket, id, "IdareyeSun")).EnsureSuccessStatusCode();
+        (await Tr(sirket, id, "YenidenDuzenle")).EnsureSuccessStatusCode();
+        Assert.Equal(new[] { "Invalid" }, Docs(J(await sirket.GetStringAsync($"/api/emission-reports/{id}/verification-reports"))));
+        Assert.Equal("Invalid", ListDoc());
+
+        await Verify();
+        Assert.Equal(new[] { "Invalid", "Valid" }, Docs(J(await sirket.GetStringAsync($"/api/emission-reports/{id}/verification-reports"))));
+        Assert.Equal("Valid", ListDoc());
+    }
 }

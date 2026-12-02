@@ -902,7 +902,7 @@ async function fleetDownloadVr(s, doc) {
   try {
     const info = await api.verificationReports(s._er.id);
     const v = (info.versions || [])[0];
-    if (!v || (doc && !v.docStatus)) { toast(doc ? 'No DoC is available for this report.' : 'No verification report is available.'); return; }
+    if (!v || (doc && (!v.docStatus || v.docStatus === 'Invalid'))) { toast(doc ? 'No DoC is available for this report.' : 'No verification report is available.'); return; }
     vrPrint(info, v, doc ? 'doc' : 'vr');
   } catch (e) { toast((e && e.message) || 'The document could not be downloaded.'); }
 }
@@ -982,7 +982,7 @@ function openVerifierShipActions(btn, s, sub, off) {
   const mpFor = s._feu ? plans.FuelEu : s._er ? plans.Mrv : null;
   const dl = [...(mpFor ? [['dl-mpv', s._feu ? 'FuelEU Monitoring Plan' : 'Monitoring Plan']] : []),
     ...(rep ? [['dl-rep', s._feu ? 'FEU Report' : 'Emission Report']] : []),
-    ...(rep?.vrVersion ? [['dl-vr', `Verification Report v${rep.vrVersion}`]] : []), ...(s._er?.vrVersion ? [['dl-doc', 'DoC', !s._er.docStatus]] : []),
+    ...(rep?.vrVersion ? [['dl-vr', `Verification Report v${rep.vrVersion}`]] : []), ...(s._er?.vrVersion ? [['dl-doc', 'DoC', !s._er.docStatus || s._er.docStatus === 'Invalid']] : []),
     ...(!rep ? [['dl-csv', 'Ship data (CSV)']] : [])];
   rows.push(`<div class="item">Download <span>›</span>${sub(dl)}</div>`);
   popup(btn, rows.join(''), go => {
@@ -1026,7 +1026,7 @@ function openShipActions(btn, s) {
     ${blocked || !hasFeu ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
     ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)'],
-      ...(s._er?.vrVersion ? [['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus]] : [])])}</div>`}`,
+      ...(s._er?.vrVersion ? [['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus || s._er.docStatus === 'Invalid']] : [])])}</div>`}`,
   async (go, it) => {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
     if (go === 'mrv-assign') return openAssignVerifier(s);
@@ -1169,7 +1169,7 @@ function renderShipEdit(imo, tab) {
     const plans = s._mpPlans || {}, er = (s._ers || [])[0];
     const items = [...(plans.Mrv ? [['mrv-mp', 'MRV Monitoring Plan']] : []), ...(plans.FuelEu ? [['feu-mp', 'FEU Monitoring Plan']] : []),
       ...(er ? [['er', `Emission Report ${er.period}`]] : []), ...(er?.vrVersion ? [['vr', `Verification Report v${er.vrVersion}`]] : []),
-      ...(er?.docStatus ? [['doc', 'DoC']] : []), ['csv', 'Ship data (CSV)']];
+      ...(er?.docStatus && er.docStatus !== 'Invalid' ? [['doc', 'DoC']] : []), ['csv', 'Ship data (CSV)']];
     popup(e.currentTarget, items.map(([g, l]) => `<div class="item" data-go="${g}">${esc(l)}</div>`).join(''), go => {
       if (go === 'mrv-mp') location.hash = mpPath(s._imo, plans.Mrv, 'mp-revision');
       else if (go === 'feu-mp') location.hash = mpPath(s._imo, plans.FuelEu, 'mp-revision');
@@ -6746,7 +6746,7 @@ async function renderRealOversight() {
       <h2 class="wsec-title" style="margin-top:14px">Oversight</h2>
       <div class="stat-row">
         ${stat(ships.size, 'Ships monitored')}${stat(plans.length, 'Monitoring plans submitted')}
-        ${stat(reports.length, 'Emission reports verified')}${stat(reports.filter(r => r.docStatus).length, 'DoCs issued')}${stat(awaiting.length, 'Reports awaiting acceptance')}
+        ${stat(reports.length, 'Emission reports verified')}${stat(reports.filter(r => r.docStatus && r.docStatus !== 'Invalid').length, 'DoCs issued')}${stat(awaiting.length, 'Reports awaiting acceptance')}
       </div>
       <h3 class="wsec-title">Monitoring plans — submitted to the administering authority</h3>
       ${grid(['IMO', 'Name', 'Regime', 'Version', 'MP Status'], plans.map(p => `<tr><td class="act"><button class="actbtn" data-ov-mp="${esc(p.id)}" data-imo="${esc(p.imo)}">View</button></td>

@@ -19,10 +19,32 @@ public partial class EmissionReportsController
 
     private const string ErDocVersionNote = "ER document version generated";
 
-    private static object VrDto(VerificationReport v)
+    /// <summary>
+    /// H41: DoC yalnız raporun GÜNCEL doğrulamasına ait en son VR için geçerlidir. Rapor revizyona açıldıysa ya da
+    /// sonradan yeni VR üretildiyse önceki DoC "Invalid" olur (geçerli görünmez).
+    /// </summary>
+    internal static string? DocStatusFor(VerificationReport? v, bool current, DateOnly today) =>
+        v is { Status: VerificationReportStatus.Satisfactory, DocIssueDate: not null }
+            ? !current ? "Invalid" : v.DocExpiryDate >= today ? "Valid" : "Expired"
+            : null;
+
+    private static readonly string[] RevisionTriggers = [nameof(ErTrigger.YenidenDuzenle), nameof(ErTrigger.DuzeltmeIste)];
+    private static readonly EmissionReportStatus[] VerifiedStatuses =
+        [EmissionReportStatus.Dogrulandi, EmissionReportStatus.IdareyeSunuldu, EmissionReportStatus.IdariKararVerildi];
+
+    /// <summary>Bu VR raporun güncel doğrulamasına mı ait? (en son sürüm + sonrasında revizyon açılmamış + rapor doğrulanmış durumda)</summary>
+    private async Task<bool> IsCurrentVrAsync(VerificationReport v)
+    {
+        var report = await db.EmissionReports.AsNoTracking().FirstAsync(r => r.Id == v.ReportId);
+        var latest = await db.VerificationReports.Where(x => x.ReportId == v.ReportId).MaxAsync(x => (int?)x.Version) ?? v.Version;
+        var revisedAfter = await db.EmissionReportEvents.AnyAsync(e => e.EmissionReportId == v.ReportId && !e.Rejected
+            && RevisionTriggers.Contains(e.Trigger) && e.At > v.CreatedAt);
+        return v.Version == latest && !revisedAfter && VerifiedStatuses.Contains(report.Status);
+    }
+
+    private static object VrDto(VerificationReport v, bool current = true)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var hasDoc = v.Status == VerificationReportStatus.Satisfactory && v.DocIssueDate is not null;
         return new
         {
             v.Id, v.Version, v.CreatedAt, v.CreatedBy, v.EntityName, v.EditedAt, v.EditedBy,
@@ -31,7 +53,7 @@ public partial class EmissionReportsController
             v.DocIssueDate, v.DocExpiryDate, v.DocSignatory, v.Observations, v.LeadAuditor, v.Auditors,
             v.AllIssues, v.Procedures, v.Changes, v.VerificationStatement, v.Uncorrected, v.Recommendations,
             v.Misstatements, v.NonConformities,
-            docStatus = hasDoc ? (v.DocExpiryDate >= today ? "Valid" : "Expired") : null,
+            docStatus = DocStatusFor(v, current, today),
         };
     }
 
@@ -54,6 +76,8 @@ public partial class EmissionReportsController
             || !await Visible(db.EmissionReports, org).AnyAsync(r => r.Id == id)) return NotFound();
         var report = await db.EmissionReports.AsNoTracking().FirstAsync(r => r.Id == id);
         var list = await db.VerificationReports.Where(v => v.ReportId == id).OrderByDescending(v => v.Version).ToListAsync();
+        var versionDtos = new List<object>();   // H41: her VR için DoC geçerliliği (sıralı — tek DbContext)
+        foreach (var v in list) versionDtos.Add(VrDto(v, await IsCurrentVrAsync(v)));
 
         // "Generate VR document version" penceresi: MP referansları, imzacılar (doğrulayıcı hesabının kullanıcıları)
         var mpRefs = await db.MonitoringPlanDocumentVersions
@@ -79,7 +103,7 @@ public partial class EmissionReportsController
             mpReferences = mpRefs.Select(m => isFeu ? $"FuelEU MP v{m.planVersion}.{m.Number} / {m.At:dd-MM-yyyy}" : $"MP v{m.Number} / {m.At:dd-MM-yyyy}"),
             regime = report.Regime.ToString(),
             signatories,
-            versions = list.Select(VrDto),
+            versions = versionDtos,
             period = report.Period,
             ship = new { ship.Imo, ship.Name, ship.ShipType, ship.Flag },
             company = company is null ? null : new { company.Name, company.Address, company.City, company.Country, ppb = company.PrincipalPlaceOfBusiness, number = company.ImoCompanyNumber },
@@ -163,7 +187,7 @@ public partial class EmissionReportsController
         ApplyVr(v, req, report.Period, feu);
         db.VerificationReports.Add(v);
         await db.SaveChangesAsync();
-        return Ok(VrDto(v));
+        return Ok(VrDto(v, await IsCurrentVrAsync(v)));
     }
 
     [HttpPut("{id:guid}/verification-reports/{vrId:guid}")]
@@ -178,7 +202,7 @@ public partial class EmissionReportsController
         ApplyVr(v, req, report.Period, feuEdit);
         v.EditedAt = DateTime.UtcNow; v.EditedBy = who;
         await db.SaveChangesAsync();
-        return Ok(VrDto(v));
+        return Ok(VrDto(v, await IsCurrentVrAsync(v)));
     }
 
     [HttpDelete("{id:guid}/verification-reports/{vrId:guid}")]
