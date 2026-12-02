@@ -63,7 +63,7 @@ public partial class EmissionReportsController
         var signatories = org.Type == OrganizationType.Dogrulayici
             ? await db.Users.Where(u => u.OrganizationId == org.Id).OrderBy(u => u.FullName).Select(u => u.FullName ?? u.UserName!).ToListAsync()
             : [];
-        var canEdit = org.Type == OrganizationType.Dogrulayici && await AssignedVerifierAccredited(report.ShipId, report.Regime, org.Id);
+        var canEdit = org.Type == OrganizationType.Dogrulayici && await ReportVerifierAccredited(report, org.Id);
         // VR / DoC belgeleri için künye (gemi · şirket · doğrulayıcı + logo)
         var ship = await db.Ships.AsNoTracking().FirstAsync(s => s.Id == report.ShipId);
         var company = await db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == report.CompanyId);
@@ -95,7 +95,7 @@ public partial class EmissionReportsController
         if (org!.Type != OrganizationType.Dogrulayici || user!.Role == OrgRole.SaltOkuyucu) return (null, "", "", Forbid());
         var report = await Visible(db.EmissionReports, org).FirstOrDefaultAsync(r => r.Id == id);
         if (report is null) return (null, "", "", NotFound());
-        if (!await AssignedVerifierAccredited(report.ShipId, report.Regime, org.Id))
+        if (!await ReportVerifierAccredited(report, org.Id))
             return (null, "", "", StatusCode(403, new { message = "Verification reports can only be generated when the accreditation status is Accredited." }));
         var entity = await db.VerifierAssignments
             .Where(a => a.ShipId == report.ShipId && a.Regime == report.Regime

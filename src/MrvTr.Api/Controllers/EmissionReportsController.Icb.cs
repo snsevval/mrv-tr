@@ -31,7 +31,7 @@ public partial class EmissionReportsController
 
     private async Task<bool> CanVerifierGenerateIcb(EmissionReport report, Domain.Organization org) =>
         org.Type == OrganizationType.Dogrulayici && report.Regime == Regime.FuelEu
-        && await AssignedVerifierAccredited(report.ShipId, report.Regime, org.Id);
+        && await ReportVerifierAccredited(report, org.Id);
 
     [HttpGet("{id:guid}/icb")]
     public async Task<IActionResult> Icb(Guid id)

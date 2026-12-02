@@ -51,6 +51,39 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));
     }
 
+    // ---- B17: rapor işlemlerinde yetki raporun DÖNEMİNDEKİ ilişkiye göre (bugüne göre değil) ----
+    // Gemiyi bırakan şirket, sorumlu olduğu dönemin (kısmi) raporunu tamamlayabilir; o dönemde atanmış doğrulayıcı doğrulayabilir.
+    private static DateOnly ReportFrom(EmissionReport r) => r.PartialFrom ?? new DateOnly(r.Period, 1, 1);
+    private static DateOnly ReportTo(EmissionReport r) => r.PartialTo ?? new DateOnly(r.Period, 12, 31);
+
+    private Task<bool> HasReportResponsibility(EmissionReport r, Guid companyId)
+    {
+        DateOnly from = ReportFrom(r), to = ReportTo(r);
+        var scope = LegalScopes.Of(r.Regime);
+        var today = Today;   // bugün aktif sorumluluk YA DA raporun dönemiyle çakışan sorumluluk
+        return db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == r.ShipId && rp.CompanyId == companyId && rp.Scope == scope
+            && ((rp.StartDate <= to && (rp.EndDate == null || rp.EndDate > from))
+                || (rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))));
+    }
+
+    private Task<bool> HasReportAssignment(EmissionReport r, Guid? verifierId)
+    {
+        DateOnly from = ReportFrom(r), to = ReportTo(r);
+        return db.VerifierAssignments.AnyAsync(a => a.ShipId == r.ShipId && a.Regime == r.Regime
+            && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
+            && ((a.StartDate <= to && (a.EndDate == null || a.EndDate > from)) || (a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))));
+    }
+
+    private Task<bool> ReportVerifierAccredited(EmissionReport r, Guid accountId)
+    {
+        DateOnly from = ReportFrom(r), to = ReportTo(r);
+        return db.VerifierAssignments.AnyAsync(a => a.ShipId == r.ShipId && a.Regime == r.Regime
+            && (a.VerifierId == accountId || a.Verifier.ParentOrganizationId == accountId)
+            && ((a.StartDate <= to && (a.EndDate == null || a.EndDate > from)) || (a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)))
+            && db.VerifierAuthorizations.Any(va => va.VerifierId == a.VerifierId && va.Regime == r.Regime
+                && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today)));
+    }
+
     private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
         db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
@@ -294,9 +327,9 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
 
         var reports = db.EmissionReports.Where(r => r.Id == id && r.CompanyId == org.Id);
-        var target = await reports.Select(r => new { r.ShipId, r.Regime }).SingleOrDefaultAsync(token);
+        var target = await reports.AsNoTracking().SingleOrDefaultAsync(token);
         if (target is null) return NotFound();
-        if (!await HasActiveResponsibility(target.ShipId, org.Id, target.Regime)) return Forbid();
+        if (!await HasReportResponsibility(target, org.Id)) return Forbid();
 
         // The conditional delete also protects a draft which is submitted concurrently.
         // THETIS C18: "Company deletes" yalnız Draft ve Under Revision durumlarından
@@ -319,7 +352,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var allowed = org!.Type switch
         {
             OrganizationType.Sirket => report.CompanyId == org.Id,
-            OrganizationType.Dogrulayici => report.Status != EmissionReportStatus.Taslak && await HasActiveAssignment(report.ShipId, report.Regime, org.Id),
+            OrganizationType.Dogrulayici => report.Status != EmissionReportStatus.Taslak && await HasReportAssignment(report, org.Id),
             _ => false,
         };
         if (!allowed) return Forbid();
@@ -526,7 +559,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             SELECT * FROM "EmissionReports" WHERE "Id" = {id} AND "CompanyId" = {org.Id} FOR UPDATE
             """).FirstOrDefaultAsync(token);
         if (report is null) return NotFound();
-        if (!await HasActiveResponsibility(report.ShipId, org.Id, report.Regime)) return Forbid();
+        if (!await HasReportResponsibility(report, org.Id)) return Forbid();
         if (!report.IsEditable)
             return Conflict(new { message = "This emission report no longer allows equipment or emission source changes." });
 
@@ -564,8 +597,8 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var requiredType = EmissionReportWorkflow.ActorFor(trigger);
         bool authorized = org!.Type == requiredType && requiredType switch
         {
-            OrganizationType.Sirket => report.CompanyId == org.Id && await HasActiveResponsibility(report.ShipId, org.Id, report.Regime),
-            OrganizationType.Dogrulayici => await HasActiveAssignment(report.ShipId, report.Regime, org.Id),
+            OrganizationType.Sirket => report.CompanyId == org.Id && await HasReportResponsibility(report, org.Id),
+            OrganizationType.Dogrulayici => await HasReportAssignment(report, org.Id),
             // Yalnız idare (ülkesiz Yetkili İdare) idari işlem yapar; bayrak devleti raporları yalnız görüntüler
             OrganizationType.YetkiliIdare => string.IsNullOrWhiteSpace(org.Country),
             _ => false,
@@ -575,7 +608,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 req.Note ?? "Yetkisiz aktör.");
 
         if (trigger is ErTrigger.Dogrula or ErTrigger.OlumsuzSonucla
-            && !await AssignedVerifierAccredited(report.ShipId, report.Regime, org.Id))
+            && !await ReportVerifierAccredited(report, org.Id))
             return await RejectAndCommit(StatusCodes.Status403Forbidden,
                 "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Akreditasyon Accredited değil.");
 
@@ -586,7 +619,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 "The FuelEU Report cannot be verified as satisfactory while there are open verification findings.", req.Note ?? "Açık bulgu var.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
-        if (trigger == ErTrigger.Gonder && !await HasActiveAssignment(report.ShipId, report.Regime, null))
+        if (trigger == ErTrigger.Gonder && !await HasReportAssignment(report, null))
             return await RejectAndCommit(StatusCodes.Status409Conflict, "Önce bu rejim için yetkili doğrulayıcı atayın.",
                 req.Note ?? "Atanmış doğrulayıcı yok.");
 
@@ -688,12 +721,15 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             case OrganizationType.Dogrulayici:
                 // B18: akreditasyonu askıya alınmış / geri çekilmiş doğrulayıcı kurum atandığı gemileri artık görmez
                 // (THETIS: Pending akreditasyonla görüntüleme sürer; değerlendirme yalnız Accredited)
+                // B17: bugün aktif atama ya da raporun dönem yılını kapsayan atama (gemi bırakılsa da o dönemin raporu doğrulanır)
                 var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
-                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)
                     && !db.VerifierAccreditations.Any(ac => ac.VerifierId == a.VerifierId && ac.IsActive
                         && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)));
                 // THETIS: doğrulayıcı taslak raporu da takip edebilir (salt okunur; iş akışı butonları kapalı)
-                return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));
+                return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime
+                    && ((a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
+                        || (a.StartDate.Year <= r.Period && (a.EndDate == null || a.EndDate.Value.Year > r.Period
+                            || (a.EndDate.Value.Year == r.Period && a.EndDate.Value.DayOfYear > 1))))));
             case OrganizationType.YetkiliIdare:
                 q = q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
                     || r.Status == EmissionReportStatus.IdariKararVerildi);
@@ -738,7 +774,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             .Select(a => a.Verifier.Name).FirstOrDefaultAsync();
         var canEditEquipment = r.IsEditable && actor.Type == OrganizationType.Sirket &&
             r.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
-            await HasActiveResponsibility(r.ShipId, actor.Id, r.Regime);
+            await HasReportResponsibility(r, actor.Id);
         var canDelete = canEditEquipment && (r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi);
         var equipment = await db.MeasurementEquipment.AsNoTracking()
             .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
