@@ -1004,6 +1004,8 @@ function openVerifierShipActions(btn, s, sub, off) {
     else if (go === 'feu-rp-view') showShipEmissionReport((s._feu || s._feus[0]).id);
   });
 }
+// H34: rapor yalnız Taslak / Düzeltme istendi durumunda silinebilir (doğrulanmış raporda Delete pasif)
+const erDeletable = r => !r || !r.status || ['Taslak', 'DuzeltmeIstendi'].includes(r.status);
 function openShipActions(btn, s) {
   const sub = items => `<div class="menu sub">${items.map(([go, label, dis]) => dis
     ? `<div class="item disabled" aria-disabled="true">${label}</div>` : `<div class="item" data-go="${go}">${label}</div>`).join('')}</div>`;
@@ -1029,9 +1031,9 @@ function openShipActions(btn, s) {
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet', !hasMrv], ['ship-rm-feu', 'Remove from Fuel EU fleet', !hasFeu]])}</div>
     ${blocked || !hasMrv ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
-    ${blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete']] : [['er-create', 'Create']])}</div>`}
+    ${blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete', !erDeletable(s._er)]] : [['er-create', 'Create']])}</div>`}
     ${blocked || !hasFeu ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
-    ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete']] : [['feu-rp-create', 'Create']])}</div>`) : ''}
+    ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete', !erDeletable(s._feu)]] : [['feu-rp-create', 'Create']])}</div>`) : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)'],
       ...(s._er?.vrVersion ? [['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus || s._er.docStatus === 'Invalid']] : [])])}</div>`}`,
   async (go, it) => {
