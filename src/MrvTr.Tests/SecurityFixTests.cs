@@ -127,4 +127,33 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         // aynı kişi başvurusunu yenileyebilir (eski bağlantı geçersiz olur)
         Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/registration", Reg("gr1@flag.example"))).StatusCode);
     }
+
+    /// <summary>B18: akreditasyonu askıya alınan doğrulayıcı atandığı geminin raporunu görmez; yeniden Accredited olunca görür.</summary>
+    [Fact]
+    public async Task B18_suspended_verifier_loses_visibility()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var admin = await LoginAsync("sistem");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2022 });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+
+        var accId = J(await admin.GetStringAsync("/api/admin/accreditations")).GetProperty("accreditations").EnumerateArray()
+            .First(a => a.GetProperty("number").GetString() == "AB-0343-DOG").GetProperty("id").GetString();
+        try
+        {
+            (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Suspended" })).EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.NotFound, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+            Assert.DoesNotContain(J(await dogrulayici.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray(),
+                r => r.GetProperty("id").GetString() == id);
+        }
+        finally
+        {
+            (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Accredited" })).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+    }
 }

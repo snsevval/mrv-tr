@@ -575,8 +575,12 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             case OrganizationType.Sirket:
                 return q.Where(r => r.CompanyId == org.Id);
             case OrganizationType.Dogrulayici:
+                // B18: akreditasyonu askıya alınmış / geri çekilmiş doğrulayıcı kurum atandığı gemileri artık görmez
+                // (THETIS: Pending akreditasyonla görüntüleme sürer; değerlendirme yalnız Accredited)
                 var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
-                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
+                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)
+                    && !db.VerifierAccreditations.Any(ac => ac.VerifierId == a.VerifierId && ac.IsActive
+                        && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)));
                 // THETIS: doğrulayıcı taslak raporu da takip edebilir (salt okunur; iş akışı butonları kapalı)
                 return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));
             case OrganizationType.YetkiliIdare:

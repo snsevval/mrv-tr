@@ -688,8 +688,12 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                 return q.Where(p => p.CompanyId == org.Id);
             case OrganizationType.Dogrulayici:
                 // yalnız atandığı gemi+rejim; THETIS: taslağı da görüntüler ama Assessed / Submit to Company pasiftir
+                // B18: akreditasyonu askıya alınmış / geri çekilmiş doğrulayıcı kurum atandığı gemileri artık görmez
+                // (THETIS: Pending akreditasyonla görüntüleme sürer; değerlendirme yalnız Accredited)
                 var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
-                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
+                    && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)
+                    && !db.VerifierAccreditations.Any(ac => ac.VerifierId == a.VerifierId && ac.IsActive
+                        && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)));
                 return q.Where(p => assigned.Any(a => a.ShipId == p.ShipId && a.Regime == p.Regime));
             case OrganizationType.YetkiliIdare:
                 // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar); bayrak devleti yalnız kendi bayrağındaki gemiler
