@@ -100,4 +100,62 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         Assert.Equal(JsonValueKind.Null, updated.GetProperty("stale").ValueKind);
         (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger = "Gonder" })).EnsureSuccessStatusCode();
     }
+
+    /// <summary>B2, B8, B9, B10, B13, B5: CSV satırları sessizce dönüştürülmez; geçersiz satır açık hatayla reddedilir, dönem satırın tarihinden gelir.</summary>
+    [Fact]
+    public async Task Csv_upload_rejects_ambiguous_values_and_uses_row_dates()
+    {
+        var sirket = await LoginAsync("sirket");
+        const string imo = "9127459";
+        var csv = string.Join("\n",
+            "departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category;machine",
+            "TRIST;NLRTM;20-12-2017;22-12-2017;300;HFO;1,5;EU-EU;",            // geçerli: dd-MM-yyyy, ondalık virgül, ASCII kategori
+            "TRIST;NLRTM;01/02/2017;03/02/2017;300;HFO;2.5;EU–EU;",            // geçerli: dd/MM/yyyy = 1 Şubat
+            "TRIST;NLRTM;2017-13-40;2017-12-31;300;HFO;2;EU–EU;",             // B8: geçersiz tarih
+            "TRIST;NLRTM;;2017-12-31;300;HFO;2;EU–EU;",                        // B8: boş tarih ("bugün" olmamalı)
+            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;1.250;EU–EU;",          // B9: belirsiz sayı
+            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;2;Foo;",                // B10: bilinmeyen kategori
+            "TRIST;NLRTM;2017-03-01;2017-03-02;300;LNG;2;EU–EU;LNG Otto XYZ",  // B10: bilinmeyen makine
+            "TRIST;NLRTM;2017-03-05;2017-03-02;300;HFO;2;EU–EU;",              // B13: varış kalkıştan önce
+            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;-5;EU–EU;");            // B5: negatif kütle
+        var up = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages/upload", new { csv, etsYear = 0, iceClass = false });
+        Assert.True(up.IsSuccessStatusCode, await up.Content.ReadAsStringAsync());
+        var res = J(await up.Content.ReadAsStringAsync());
+        Assert.Equal(2, res.GetProperty("created").GetInt32());
+        Assert.Equal(7, res.GetProperty("failed").GetInt32());
+
+        var voyages = J(await sirket.GetStringAsync($"/api/fleet/ships/{imo}/voyages")).GetProperty("voyages").EnumerateArray()
+            .Where(v => v.GetProperty("departureDate").GetString()!.StartsWith("2017")).ToList();
+        Assert.Equal(new[] { "2017-02-01", "2017-12-20" }, voyages.Select(v => v.GetProperty("departureDate").GetString()).Order().ToArray());
+        // B2: dönem bugünün yılı değil seferin yılı
+        Assert.All(voyages, v => Assert.All(v.GetProperty("records").EnumerateArray(), r => Assert.Equal(2017, r.GetProperty("period").GetInt32())));
+    }
+
+    /// <summary>B5, B13, B2: elle girişte negatif kütle, ters tarih reddedilir; yıl verilmezse dönem seferin yılıdır.</summary>
+    [Fact]
+    public async Task Interactive_voyage_rejects_negative_mass_and_reversed_dates()
+    {
+        var sirket = await LoginAsync("sirket");
+        const string imo = "9308182";
+        object V(string dep, string arr, decimal mass, string category = "EU–EU") => new
+        {
+            departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = dep, arrivalDate = arr, distanceNm = 300, seaHours = 20,
+            etsYear = 0, iceClass = false, fuels = new[] { new { fuelKey = "HFO", mass, category } },
+        };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", -5))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-05", "2016-03-02", 5))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5, "Foo"))).StatusCode);
+        var ok = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5));
+        Assert.True(ok.StatusCode == HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+        Assert.All(J(await ok.Content.ReadAsStringAsync()).GetProperty("records").EnumerateArray(), r => Assert.Equal(2016, r.GetProperty("period").GetInt32()));
+        // liman: ATA (arrivalDate) ≤ ATD (departureDate); tersi reddedilir
+        object P(string ata, string atd) => new
+        {
+            departurePort = "Rotterdam", arrivalPort = "Rotterdam", departureDate = atd, arrivalDate = ata, etsYear = 0, iceClass = false,
+            portActivity = "At berth", portCountry = "NL", fuels = new[] { new { fuelKey = "MDO", mass = 2m, category = "Within port" } },
+        };
+        var port = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2016-04-01", "2016-04-03"));
+        Assert.True(port.StatusCode == HttpStatusCode.Created, await port.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2016-04-03", "2016-04-01"))).StatusCode);
+    }
 }

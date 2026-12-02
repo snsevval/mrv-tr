@@ -474,6 +474,61 @@ public partial class FleetController : ControllerBase
 
     private static string? OptionalText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    // ---- Veri girişi denetimleri (birleşik test raporu B2, B5, B8, B9, B10, B13): sessizce dönüştürmek yerine reddet ----
+    private static readonly string[] CsvDateFormats = ["yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy", "dd.MM.yyyy"];
+    private const decimal MaxFuelMass = 10_000_000m;
+
+    /// <summary>Tarih: yalnız açık biçimler (yyyy-MM-dd · dd-MM-yyyy · dd/MM/yyyy · dd.MM.yyyy); boş/geçersiz = hata (B8).</summary>
+    internal static bool TryCsvDate(string text, out DateOnly date) =>
+        DateOnly.TryParseExact(text.Trim(), CsvDateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    /// <summary>
+    /// Sayı: tek ondalık ayırıcı (nokta ya da virgül) kabul edilir; binlik ayırıcı ve belirsiz yazım reddedilir (B9).
+    /// "1,5" = 1.5 · "1.5" = 1.5 · "1250" = 1250 · "1.250" / "1,250" belirsiz (1250 mi 1.25 mi) → hata.
+    /// </summary>
+    internal static bool TryCsvNumber(string text, out decimal value, out string? error)
+    {
+        value = 0; error = null;
+        var s = text.Trim().Replace(" ", "");
+        if (s.Length == 0) { error = "değer boş"; return false; }
+        var seps = s.Count(ch => ch is '.' or ',');
+        if (seps > 1) { error = $"'{text}' binlik ayırıcı içeriyor; ayırıcısız yazın (ör. 1250 veya 1250,5)"; return false; }
+        if (seps == 1)
+        {
+            var at = s.IndexOfAny(['.', ',']);
+            var intPart = s[..at].TrimStart('-', '+');
+            if (s.Length - at - 1 == 3 && intPart.Length is >= 1 and <= 3)
+            { error = $"'{text}' belirsiz (binlik mi ondalık mı?); ör. 1250 veya 1.25 / 1,25 yazın"; return false; }
+            s = s.Replace(',', '.');
+        }
+        if (!decimal.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
+        { error = $"'{text}' geçerli bir sayı değil"; return false; }
+        return true;
+    }
+
+    /// <summary>Kategori: hesap çarpanı tanımlı olanlardan biri olmalı (B10). ASCII yazımlar (EU-EU, EU->non-EU) kabul edilir.</summary>
+    internal static string? CanonicalCategory(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var t = text.Trim().Replace("->", "→").Replace("—", "–");
+        if (t.Equals("EU-EU", StringComparison.OrdinalIgnoreCase)) t = "EU–EU";
+        return EmissionCalculator.CategoryFactor.Keys.FirstOrDefault(k => k.Equals(t, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Makine: metan kayması tanımlı olanlardan biri olmalı (B10); boş = "Not applicable".</summary>
+    internal static string? CanonicalMachine(string? text) => string.IsNullOrWhiteSpace(text) ? "Not applicable"
+        : EmissionCalculator.MachineSlip.Keys.FirstOrDefault(k => k.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Tarih sırası (B13): seferde varış kalkıştan önce olamaz; limanda (ATA→ATD) ayrılış varıştan önce olamaz.</summary>
+    internal static string? DateOrderError(bool isPort, DateOnly departure, string? depTime, DateOnly arrival, string? arrTime)
+    {
+        var dep = departure.ToDateTime(TimeOnly.TryParse(depTime ?? "", CultureInfo.InvariantCulture, out var dt) ? dt : TimeOnly.MinValue);
+        var arr = arrival.ToDateTime(TimeOnly.TryParse(arrTime ?? "", CultureInfo.InvariantCulture, out var at) ? at : TimeOnly.MinValue);
+        if (!isPort && arr < dep) return "Varış (ATA) kalkıştan (ATD) önce olamaz.";
+        if (isPort && dep < arr) return "Limandan ayrılış (ATD) limana varıştan (ATA) önce olamaz.";
+        return null;
+    }
+
     private static string? PortMetadataError(bool isPort, string? activity, string? country)
     {
         if (!isPort && (activity is not null || country is not null))
@@ -505,19 +560,29 @@ public partial class FleetController : ControllerBase
         if (PortMetadataError(isPort, portActivity, portCountry) is { } metadataError)
             return UnprocessableEntity(new { message = metadataError });
 
+        if (DateOrderError(isPort, req.DepartureDate, req.DepartureTime, req.ArrivalDate, req.ArrivalTime) is { } orderError)
+            return UnprocessableEntity(new { message = orderError });
+
         var fuels = new List<FuelEntry>(req.Fuels.Count);
         foreach (var f in req.Fuels)
         {
             if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
                 return UnprocessableEntity(new { message = $"Bilinmeyen yakıt türü: {f.FuelKey}" });
+            if (f.Mass is <= 0 or > MaxFuelMass)
+                return UnprocessableEntity(new { message = "Yakıt miktarı sıfırdan büyük olmalı." });
+            var fuelCategory = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : CanonicalCategory(f.Category);
+            if (fuelCategory is null)
+                return UnprocessableEntity(new { message = $"Bilinmeyen sefer kategorisi: {f.Category}" });
+            if (CanonicalMachine(f.Machine) is not { } fuelMachine)
+                return UnprocessableEntity(new { message = $"Bilinmeyen makine türü: {f.Machine}" });
             var activity = OptionalText(f.PortActivity) ?? portActivity;
             if (PortMetadataError(isPort, activity, null) is { } activityError)
                 return UnprocessableEntity(new { message = activityError });
             fuels.Add(new FuelEntry
             {
                 FuelKey = f.FuelKey, Mass = f.Mass,
-                Machine = string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
-                Category = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
+                Machine = fuelMachine,
+                Category = fuelCategory,
                 RedII = f.RedII, PortActivity = activity,
             });
         }
@@ -534,7 +599,8 @@ public partial class FleetController : ControllerBase
             FuelEntries = fuels,
         };
         db.Voyages.Add(voyage);
-        var records = await BuildCalculationRecordsAsync(voyage, req.EtsYear == 0 ? Today.Year : req.EtsYear, req.IceClass);
+        // B2: dönem verilmezse bugünün yılı değil, kaydın kendi yılı (sefer: varış · liman: varış ATA)
+        var records = await BuildCalculationRecordsAsync(voyage, req.EtsYear == 0 ? req.ArrivalDate.Year : req.EtsYear, req.IceClass);
         await db.SaveChangesAsync();
 
         return Created($"/api/fleet/ships/{imo}/voyages", new
@@ -578,7 +644,6 @@ public partial class FleetController : ControllerBase
         static bool ValidTime(string? value) => value is null
             || TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
-        int year = req.EtsYear == 0 ? Today.Year : req.EtsYear;
         int created = 0;
         var errors = new List<string>();
         for (int r = 1; r < lines.Length; r++)
@@ -587,11 +652,23 @@ public partial class FleetController : ControllerBase
             string Get(int i) => i >= 0 && i < c.Length ? c[i].Trim() : "";
             var fuelKey = Get(iFuel);
             if (!EmissionCalculator.Factors.ContainsKey(fuelKey)) { errors.Add($"Satır {r + 1}: bilinmeyen yakıt '{fuelKey}'"); continue; }
-            if (!decimal.TryParse(Get(iMass), NumberStyles.Any, CultureInfo.InvariantCulture, out var mass)) { errors.Add($"Satır {r + 1}: geçersiz kütle"); continue; }
-            var depDate = DateOnly.TryParse(Get(iDd), CultureInfo.InvariantCulture, out var dd) ? dd : Today;
-            var arrDate = DateOnly.TryParse(Get(iAd), CultureInfo.InvariantCulture, out var ad) ? ad : depDate;
-            decimal? dist = decimal.TryParse(Get(iDist), NumberStyles.Any, CultureInfo.InvariantCulture, out var dv) ? dv : null;
-            var category = Get(iCat);
+            if (!TryCsvNumber(Get(iMass), out var mass, out var massError)) { errors.Add($"Satır {r + 1}: kütle — {massError}"); continue; }
+            if (mass is <= 0 or > MaxFuelMass) { errors.Add($"Satır {r + 1}: kütle sıfırdan büyük olmalı."); continue; }
+            if (!TryCsvDate(Get(iDd), out var depDate) || !TryCsvDate(Get(iAd), out var arrDate))
+            {
+                errors.Add($"Satır {r + 1}: kalkış ve varış tarihleri zorunlu; biçim yyyy-MM-dd, dd-MM-yyyy, dd/MM/yyyy veya dd.MM.yyyy.");
+                continue;
+            }
+            decimal? dist = null;
+            if (Get(iDist).Length > 0)
+            {
+                if (!TryCsvNumber(Get(iDist), out var dv, out var distError) || dv < 0) { errors.Add($"Satır {r + 1}: mesafe — {distError ?? "negatif olamaz"}"); continue; }
+                dist = dv;
+            }
+            var rawCategory = Get(iCat);
+            var category = rawCategory.Length == 0 ? "" : CanonicalCategory(rawCategory) ?? "?";
+            if (category == "?") { errors.Add($"Satır {r + 1}: bilinmeyen kategori '{rawCategory}'."); continue; }
+            if (CanonicalMachine(Get(iMach)) is not { } machine) { errors.Add($"Satır {r + 1}: bilinmeyen makine '{Get(iMach)}'."); continue; }
             if (req.PortOnly && category.Length > 0 && !category.Equals(InPortCategory, StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add($"Satır {r + 1}: liman emisyonu kategorisi '{InPortCategory}' olmalı.");
@@ -612,6 +689,11 @@ public partial class FleetController : ControllerBase
                 errors.Add($"Satır {r + 1}: kalkış ve varış saatleri HH:mm biçiminde olmalı.");
                 continue;
             }
+            if (DateOrderError(category == InPortCategory, depDate, departureTime, arrDate, arrivalTime) is { } orderError)
+            {
+                errors.Add($"Satır {r + 1}: {orderError}");
+                continue;
+            }
 
             var voyage = new Voyage
             {
@@ -622,12 +704,13 @@ public partial class FleetController : ControllerBase
                 FuelEntries = new List<FuelEntry> { new()
                 {
                     FuelKey = fuelKey, Mass = mass,
-                    Machine = string.IsNullOrWhiteSpace(Get(iMach)) ? "Not applicable" : Get(iMach),
+                    Machine = machine,
                     Category = category, PortActivity = portActivity,
                 } },
             };
             db.Voyages.Add(voyage);
-            var rowYear = req.PortOnly && req.EtsYear == 0 ? arrDate.Year : year;
+            // B2: dönem her satırın kendi tarihinden (bugünün yılı değil); arayüz yıl göndermez (EtsYear = 0)
+            var rowYear = req.EtsYear == 0 ? arrDate.Year : req.EtsYear;
             await BuildCalculationRecordsAsync(voyage, rowYear, req.IceClass); // anlık görüntü + 3 rejim kaydı
             created++;
         }
