@@ -111,4 +111,20 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var flag = await FlagState("h35flag", "Spain");
         Assert.True(J(await flag.GetStringAsync("/api/auth/me")).GetProperty("flagState").GetBoolean());
     }
+
+    /// <summary>H45: aynı ülke için ikinci bayrak devleti başvurusu, ilk başvuru henüz etkinleşmemişken de reddedilir.</summary>
+    [Fact]
+    public async Task H45_second_flag_state_for_same_country_rejected_while_first_is_pending()
+    {
+        object Reg(string email) => new
+        {
+            name = "Greek Flag", email, retypeEmail = email, registeringAs = "Flag State", telephone = "123456",
+            address = "Street 1", city = "Athens", country = "Greece", notRobot = true,
+        };
+        var c = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/registration", Reg("gr1@flag.example"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/registration", Reg("gr2@flag.example"))).StatusCode);
+        // aynı kişi başvurusunu yenileyebilir (eski bağlantı geçersiz olur)
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/registration", Reg("gr1@flag.example"))).StatusCode);
+    }
 }

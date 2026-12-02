@@ -77,7 +77,11 @@ public class RegistrationController(
             return Conflict(new { message = "A user account with this email already exists." });
         // THETIS: her ülke için yalnız bir kayıtlı (self register) Flag State kullanıcısı; diğerlerini o kullanıcı oluşturur
         var country = T(req.Country);
-        if (role == OrganizationType.YetkiliIdare && await db.Organizations.AnyAsync(o => o.Type == OrganizationType.YetkiliIdare && o.Country == country, token))
+        // H45: kayıtlı hesap kadar, başka e-postayla açılmış ve süresi dolmamış BEKLEYEN başvuru da ülkeyi tutar
+        var now = DateTime.UtcNow;
+        if (role == OrganizationType.YetkiliIdare && (await db.Organizations.AnyAsync(o => o.Type == OrganizationType.YetkiliIdare && o.Country == country, token)
+                || await db.UserRegistrations.AnyAsync(r => r.RegisteringAs == OrganizationType.YetkiliIdare && r.Country == country
+                    && r.ActivatedAt == null && r.ExpiresAt > now && r.Email != email, token)))
             return Conflict(new { message = $"A Flag State account for {country} is already registered. Only one self registered account is allowed per country; please contact your country's self registered user to create an account for you." });
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -135,6 +139,10 @@ public class RegistrationController(
             return Conflict(new { message = "This username is already taken." });
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // H45: etkinleştirme anında da ülke başına tek bayrak devleti (aynı anda açılmış iki başvuru ikisi de etkinleşemez)
+        if (reg.RegisteringAs == OrganizationType.YetkiliIdare
+            && await db.Organizations.AnyAsync(o => o.Type == OrganizationType.YetkiliIdare && o.Country == reg.Country, ct))
+            return Conflict(new { message = $"A Flag State account for {reg.Country} is already registered. Only one self registered account is allowed per country." });
         var org = new Organization
         {
             Type = reg.RegisteringAs, Name = reg.Name, Address = reg.Address, City = reg.City, Country = reg.Country,
