@@ -168,4 +168,32 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv" })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2999 })).StatusCode);
     }
+
+    /// <summary>B1: doğrulama anındaki rapor içeriği saklanır; sonraki revizyonda içerik değişse de doğrulanan sürüm okunabilir.</summary>
+    [Fact]
+    public async Task B1_verified_content_is_preserved_after_revision()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = 2020 });
+        Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString();
+        (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/equipment", new { name = "Flow meter ME", appliedTo = "Fuel line" })).EnsureSuccessStatusCode();
+        Task<HttpResponseMessage> Tr(HttpClient c, string t) => c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger = t });
+        (await Tr(sirket, "Gonder")).EnsureSuccessStatusCode();
+        (await Tr(dogrulayici, "Dogrula")).EnsureSuccessStatusCode();
+        (await Tr(sirket, "IdareyeSun")).EnsureSuccessStatusCode();
+        (await Tr(sirket, "YenidenDuzenle")).EnsureSuccessStatusCode();
+        // revizyonda içerik değişir
+        (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/equipment", new { name = "Flow meter AE", appliedTo = "Fuel line" })).EnsureSuccessStatusCode();
+
+        var events = J(await sirket.GetStringAsync($"/api/emission-reports/{id}")).GetProperty("events").EnumerateArray().ToList();
+        var verified = events.Single(e => e.GetProperty("trigger").GetString() == "Dogrula" && !e.GetProperty("rejected").GetBoolean());
+        Assert.True(verified.GetProperty("hasSnapshot").GetBoolean());
+        var snap = J(await sirket.GetStringAsync($"/api/emission-reports/{id}/versions/{verified.GetProperty("id").GetString()}"));
+        Assert.Equal("Dogrulandi", snap.GetProperty("status").GetString());
+        Assert.Equal(new[] { "Flow meter ME" }, snap.GetProperty("equipment").EnumerateArray().Select(x => x.GetProperty("name").GetString()).ToArray());
+        // başka şirket bu içeriği okuyamaz
+        Assert.Equal(HttpStatusCode.NotFound, (await (await LoginAsync("digersirket")).GetAsync($"/api/emission-reports/{id}/versions/{verified.GetProperty("id").GetString()}")).StatusCode);
+    }
 }

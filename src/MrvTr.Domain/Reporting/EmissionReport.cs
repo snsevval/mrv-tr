@@ -89,5 +89,11 @@ public class EmissionReportEvent
     public bool Rejected { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>
+    /// B1: bu olay anındaki raporun DEĞİŞMEZ içerik görüntüsü (JSON: toplam, durum, revizyon, içerik, ekipman,
+    /// kaynaklar, gemi/şirket). Belge sürümü ve başarılı durum geçişlerinde yazılır; sonradan güncellenmez.
+    /// </summary>
+    public string? Snapshot { get; set; }
+
     public DateTime At { get; set; } = DateTime.UtcNow;
 }

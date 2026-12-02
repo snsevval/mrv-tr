@@ -7424,6 +7424,33 @@ const FEU_DETAIL_TABS = [
   ['report-revision', 'FEU RP Revision'], ['verification-revision', 'Verification Report Revision'], ['ghg', 'Energy GHG Intensity'], ['docs', 'Docs'],
 ];
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
+// B1: saklanan rapor sürümünü yazdırılabilir belge olarak aç (resmî çıktı ekran dökümü değil, o sürümün içeriği)
+function erPrintSnapshot(s, version) {
+  const rowsOf = list => {
+    const items = (list || []).map(x => Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'id')));
+    if (!items.length) return '<p>No records.</p>';
+    const keys = Object.keys(items[0]);
+    const cell = v => esc(v == null ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v);
+    return `<table><thead><tr>${keys.map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${items.map(x => `<tr>${keys.map(k => `<td>${cell(x[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  };
+  const st = ER_DETAIL_STATUS[s.status] || s.status;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Emission Report ${esc(s.ship?.imo || '')} ${esc(s.period)} v${esc(version)}</title>
+    <style>body{font:13px/1.45 Verdana,sans-serif;margin:24px;color:#111}h1{font-size:18px}h2{font-size:14px;margin-top:20px}table{border-collapse:collapse;width:100%}
+    th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef2f4}.kv td:first-child{width:260px;font-weight:bold}</style></head><body>
+    <h1>${esc(s.regime === 'FuelEu' ? 'FuelEU Report' : 'Emission Report')} — document version ${esc(version)}</h1>
+    <table class="kv"><tbody>
+      <tr><td>Ship</td><td>${esc(s.ship?.name || '')} (IMO ${esc(s.ship?.imo || '')})</td></tr><tr><td>Flag</td><td>${esc(s.ship?.flag || '')}</td></tr>
+      <tr><td>Company</td><td>${esc(s.company || '')}</td></tr><tr><td>Reporting period</td><td>${esc(s.period)}${s.partialFrom ? ` (${esc(fmtDMY(s.partialFrom))} – ${esc(fmtDMY(s.partialTo))})` : ''}</td></tr>
+      <tr><td>Status at this version</td><td>${esc(st)}</td></tr><tr><td>Revision</td><td>${esc(s.revision)}</td></tr>
+      <tr><td>Total CO₂eq emissions [m tonnes]</td><td>${esc(Number(s.total).toLocaleString('en-US', { maximumFractionDigits: 2 }))}</td></tr>
+      <tr><td>Content captured at</td><td>${esc(new Date(s.capturedAt).toISOString().replace('T', ' ').slice(0, 16))} UTC</td></tr>
+    </tbody></table>
+    <h2>Measuring equipment</h2>${rowsOf(s.equipment)}<h2>Emission sources</h2>${rowsOf(s.sources)}
+    </body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { toast('Please allow pop-ups to download the document version.'); return; }
+  w.document.write(html); w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
 const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
   `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
 const erDetailEmpty = message => `<p class="er-detail-empty">${esc(message)}</p>`;
@@ -8226,7 +8253,7 @@ async function renderEmissionReportDetail(id, tab) {
           .reverse();
         const entity = t => ({ Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System' })[t] || t || '';
         const rows = versions.map(v => `<tr>
-            <td class="act"><button type="button" class="actbtn split" data-er-ver="${v.version}">Actions<i></i></button></td>
+            <td class="act"><button type="button" class="actbtn split" data-er-ver="${v.version}" data-er-evt="${esc(v.id || '')}" data-er-snap="${v.hasSnapshot ? '1' : ''}">Actions<i></i></button></td>
             <td>${erDateTime(v.at)}</td><td>${v.version}</td><td>${esc(erDetailStatus(v.to))}</td>
             <td>${esc(v.user)}</td><td>${esc(entity(v.actorOrgType))}</td><td>${esc(v.actorOrgName || '')}</td><td>${esc(v.obs)}</td></tr>`).join('');
         // THETIS: şirket ve doğrulayıcı sürüm üretebilir (doğrulayıcı: taslak dışı rapor)
@@ -8512,8 +8539,15 @@ async function renderEmissionReportDetail(id, tab) {
       $('[data-er-close]', history.el).onclick = history.close;
     } else if (button.dataset.erVer) {
       event.stopPropagation();
+      // B1: sürümün saklanan içeriği (doğrulama / gönderim anındaki rapor) yazdırılabilir belge olarak açılır
+      const evId = button.dataset.erEvt, hasSnap = button.dataset.erSnap === '1', ver = button.dataset.erVer;
       popup(button, '<div class="item" data-go="download">Download</div><div class="item disabled">Edit</div><div class="item disabled">Delete</div>',
-        go => { if (go === 'download') window.print(); });
+        async go => {
+          if (go !== 'download') return;
+          if (!hasSnap || !evId) { window.print(); return; }
+          try { erPrintSnapshot(await api.reportVersionSnapshot(id, evId), ver); }
+          catch (e) { toast((e && e.message) || 'The document version could not be loaded.'); }
+        });
     } else if (erTransition === 'Gonder' || erTransition === 'IdareyeSun') {
       // THETIS: onay → yükleniyor → durum "Submitted to Verifier" / "Submitted to Commission" (isteğe bağlı belge sürümü)
       const toCommission = erTransition === 'IdareyeSun';

@@ -972,6 +972,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<int>("RevisionAfter")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Snapshot")
+                        .HasColumnType("text");
+
                     b.Property<string>("StepCode")
                         .IsRequired()
                         .HasMaxLength(8)

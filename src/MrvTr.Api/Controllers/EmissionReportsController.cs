@@ -82,6 +82,38 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         Rejected = rejected, Note = note,
     };
 
+    /// <summary>B1: raporun o anki tam içeriği (belge sürümü / durum geçişi anında saklanır, sonradan değişmez).</summary>
+    private async Task<string> SnapshotAsync(EmissionReport r)
+    {
+        var ship = await db.Ships.AsNoTracking().FirstAsync(s => s.Id == r.ShipId);
+        var company = await db.Organizations.AsNoTracking().Where(o => o.Id == r.CompanyId).Select(o => o.Name).FirstOrDefaultAsync();
+        var equipment = await db.MeasurementEquipment.AsNoTracking()
+            .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+        var sources = await db.EmissionSources.AsNoTracking()
+            .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            capturedAt = DateTime.UtcNow, status = r.Status.ToString(), r.Revision, regime = r.Regime.ToString(), r.Period, r.Total,
+            r.PartialFrom, r.PartialTo,
+            ship = new { ship.Imo, ship.Name, ship.Flag, ship.ShipType }, company,
+            content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
+            equipment = equipment.Select(x => new { x.Name, x.AppliedTo, x.TechnicalDescription }),
+            sources = sources.Select(EmissionSourceItem.From),
+        }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    }
+
+    /// <summary>B1: belge sürümünün / geçişin saklanan içeriği (rapor görünürlüğüne bağlı).</summary>
+    [HttpGet("{id:guid}/versions/{eventId:guid}")]
+    public async Task<IActionResult> VersionSnapshot(Guid id, Guid eventId)
+    {
+        var (_, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
+        var snap = await db.EmissionReportEvents.AsNoTracking()
+            .Where(e => e.Id == eventId && e.EmissionReportId == id && !e.Rejected).Select(e => e.Snapshot).FirstOrDefaultAsync();
+        return snap is null ? NotFound(new { message = "No stored content for this version." }) : Content(snap, "application/json");
+    }
+
     /// <summary>
     /// B25: raporun dayandığı veri, rapor oluşturulduktan sonra değişti mi? Değiştiyse kullanıcıya gösterilecek
     /// açıklama döner (null = güncel). Yıllık kayıttan oluşan MRV raporu: dönemde yıllık kayda girmemiş sefer/liman
@@ -297,6 +329,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var ev = Event(report, report.Status, report.Status, ErTrigger.Gonder, "", org, user, false,
             $"ER document version generated|{name}|{obs}");
         ev.Trigger = "SurumUretildi";
+        ev.Snapshot = await SnapshotAsync(report);   // B1: sürümün içeriği saklanır
         db.EmissionReportEvents.Add(ev);
         report.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(token);
@@ -570,7 +603,9 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         report.Status = to;
         if (EmissionReportWorkflow.OpensRevision(trigger)) report.Revision += 1; // n+1 bir kez (YG-052)
         report.UpdatedAt = DateTime.UtcNow;
-        db.EmissionReportEvents.Add(Event(report, fromStatus, to, trigger, step, org, user, false, req.Note));
+        var done = Event(report, fromStatus, to, trigger, step, org, user, false, req.Note);
+        done.Snapshot = await SnapshotAsync(report);   // B1: doğrulanan / sunulan içerik sonraki revizyonda kaybolmaz
+        db.EmissionReportEvents.Add(done);
         await db.SaveChangesAsync();
         if (report.Regime == Regime.FuelEu) await InvalidateIcbAsync(db, report.Id);   // THETIS: FEU raporunda işlem → ICB Invalid
         var detail = await DetailAsync(report.Id, user, org);
@@ -728,6 +763,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status).Select(t => t.ToString()),
             events = r.Events.OrderBy(e => e.At).Select(e => new
             {
+                e.Id, hasSnapshot = e.Snapshot != null,
                 from = e.FromStatus.ToString(), to = e.ToStatus.ToString(), e.Trigger, e.StepCode, e.RevisionAfter,
                 actorOrgType = e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At,
             }),

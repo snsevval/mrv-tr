@@ -951,6 +951,10 @@ export const api = {
   },
   // trigger: Gonder | DogrulamayaBasla | DuzeltmeIste | OlumsuzSonucla | Dogrula | YenidenDuzenle
   //          | IdareyeSun | EkBilgiIste | EkBilgiYanitla | KararOncesiDuzeltmeIste | IdariKararVer | KararSonrasiDuzelt
+  /** B1: belge sürümünün / geçişin saklanan rapor içeriği. */
+  async reportVersionSnapshot(id: string, eventId: string): Promise<Record<string, unknown>> {
+    return ok(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/versions/${encodeURIComponent(eventId)}`, opts))
+  },
   /** B25: raporun toplamını güncel veriden yeniden hesapla (yalnız Taslak / Düzeltme istendi). */
   async recalculateReport(id: string): Promise<ErReport> {
     return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/recalculate`, jsonPost({})))
