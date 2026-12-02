@@ -92,7 +92,11 @@ public class RegistrationController(
         await db.SaveChangesAsync(token);
 
         var link = $"/#public/activate/{raw}";
-        log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email}: {Link} (valid 24 hours)", email, link);
+        // Gizli belirteç içeren bağlantı yalnız geliştirmede loglanır (B21)
+        if (env.IsDevelopment())
+            log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email}: {Link} (valid 24 hours)", email, link);
+        else
+            log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email} (valid 24 hours)", email);
         // THETIS "[THETIS-MRV] Activation link for THETIS MRV registration" (Flag State için onay uyarısı kalın)
         await mail.SendAsync(email, "[THETIS-MRV] Activation link for THETIS MRV registration",
             "<p>You have received this email because you have registered in the THETIS MRV. In case you have not done so, please ignore this message.</p>"

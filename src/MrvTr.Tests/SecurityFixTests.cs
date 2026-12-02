@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Tests;
@@ -72,5 +73,21 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         // İdare (ülkesiz Yetkili İdare) görmeye ve karar vermeye devam eder
         Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal("IdariKararVerildi", J(await (await Tr(idare, id, "IdariKararVer")).Content.ReadAsStringAsync()).GetProperty("status").GetString());
+    }
+
+    /// <summary>H2: canlı ortamda (SMTP olsun olmasın) şifre sıfırlama bağlantısı ve kullanıcı adı yanıtta asla dönmez.</summary>
+    [Fact]
+    public async Task H2_production_never_returns_reset_link_or_username()
+    {
+        factory.CreateClient();   // geliştirme başlangıcı: göç + tohum
+        var prod = factory.WithWebHostBuilder(b => b.UseEnvironment("Production")).CreateClient();
+
+        var reset = await prod.PostAsJsonAsync("/api/auth/forgot-password", new { login = "digersirket" });
+        reset.EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, J(await reset.Content.ReadAsStringAsync()).GetProperty("resetLink").ValueKind);
+
+        var name = await prod.PostAsJsonAsync("/api/auth/forgot-username", new { email = "digersirket@mrv.local" });
+        name.EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, J(await name.Content.ReadAsStringAsync()).GetProperty("username").ValueKind);
     }
 }

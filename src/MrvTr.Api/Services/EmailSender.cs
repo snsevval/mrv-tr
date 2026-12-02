@@ -8,7 +8,7 @@ namespace MrvTr.Api.Services;
 /// Email:Smtp:Host yapılandırılmışsa SMTP ile gönderilir; yoksa içerik loglanır (geliştirme / kurulum öncesi).
 /// Yapılandırma: Email:Smtp:Host, Port (587), User, Password, EnableSsl (true), From (no-reply adresi).
 /// </summary>
-public class EmailSender(IConfiguration config, ILogger<EmailSender> log)
+public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null)
 {
     public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
 
@@ -16,7 +16,11 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log)
     {
         if (!Configured)
         {
-            log.LogInformation("[THETIS-MRV] e-posta (SMTP yapılandırılmadı, gönderilmedi) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
+            // İçerik (aktivasyon / sıfırlama belirteçleri) yalnız geliştirmede loglanır; canlıda yalnız alıcı ve konu (B21, H2)
+            if (env?.IsDevelopment() == true)
+                log.LogInformation("[THETIS-MRV] e-posta (SMTP yapılandırılmadı, gönderilmedi) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
+            else
+                log.LogWarning("[THETIS-MRV] e-posta gönderilmedi (SMTP yapılandırılmadı) → {To} · {Subject}", to, subject);
             return;
         }
         try
