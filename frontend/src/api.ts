@@ -1,5 +1,17 @@
 // MRV-TR backend Web API istemcisi. Çerez tabanlı kimlik → credentials: 'include'.
 
+// Modül içindeki tüm çağrılar bu sarmalayıcıdan geçer: oturum düşünce (401) arayüze haber verilir (H77).
+// Giriş, oturum sorgusu, kayıt ve parola kurtarma uçları hariç (orada 401 beklenen bir yanıttır).
+const PUBLIC_API = /\/api\/(auth\/(me|login|logout|forgot-password|forgot-username|reset-password)|registration)/
+async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const r = await window.fetch(input, init)
+  if (r.status === 401) {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!PUBLIC_API.test(url)) window.dispatchEvent(new Event('mrv:unauthorized'))
+  }
+  return r
+}
+
 export type Workspace = 'Sirket' | 'Dogrulayici' | 'YetkiliIdare' | 'SistemYonetimi'
 export type Regime = 'Mrv' | 'Ets' | 'Dcs' | 'FuelEu'
 

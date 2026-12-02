@@ -9197,6 +9197,8 @@ function route() {
   tip.classList.remove('show');
   document.querySelectorAll('header.top').forEach(h => h.classList.remove('navopen'));
   const parts = (location.hash.replace(/^#/, '') || ROLES[state.role].home.replace(/^#/, '')).split('/');
+  // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir
+  if (parts[0] !== 'public' && !CURRENT_ME) { location.replace('#public/login'); return; }
   document.body.classList.toggle('public', parts[0] === 'public');
   if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2], parts[3]);
   renderNav();
@@ -9402,10 +9404,22 @@ function renderChangePassword(me) {
 }
 async function doLogout() {
   try { await api.logout(); } catch (e) {}
+  // Çıkışta bellekteki tüm oturum verisi silinsin (H78): sayfa temiz yeniden yüklenir; Geri tuşu yalnız giriş ekranına döner
+  CURRENT_ME = null;
   delete document.body.dataset.role;
-  location.hash = '#public/eumrv';
-  route();
+  try { sessionStorage.clear(); } catch (e) { /* yok */ }
+  location.replace(location.pathname + location.search + '#public/eumrv');
+  location.reload();
 }
+// Oturum düştüyse (sunucu 401) kullanıcı giriş ekranına yönlendirilir (H77)
+window.addEventListener('mrv:unauthorized', () => {
+  if (!CURRENT_ME) return;
+  CURRENT_ME = null;
+  delete document.body.dataset.role;
+  toast('Your session has expired. Please log in again.');
+  location.replace(location.pathname + location.search + '#public/login');
+  location.reload();
+});
 function openLogin() {
   if (location.hash === '#public/login') renderLoginForm();
   else location.hash = '#public/login';
