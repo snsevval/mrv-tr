@@ -5915,6 +5915,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         <button class="btn" id="mpReqRevision"${canV('RevizyonIste') ? '' : ' disabled'}>Submit to Company</button>
         <button class="btn" id="mpAssess"${canV('Degerlendir') ? '' : ' disabled'}>Assessed</button>` : `
         <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') ? '' : ' disabled'}>Submit to Verifier</button>
+        ${feu ? '' : `<button class="btn" id="mpSubmitAuthority"${can('IdareyeSun') ? '' : ' disabled'}>Submit to Admin Authority</button>`}
         <button class="btn" id="mpRevise"${can('RevizyonaAl') ? '' : ' disabled'}>Revise plan</button>
         <button class="btn" id="mpRevalidate"${can('YenidenDogrula') ? '' : ' disabled'}>Revalidate</button>
         <button class="btn" id="mpClone"${isCompany && !['Silindi', 'GuncelligiYitirdi'].includes(plan.status) ? '' : ' disabled'}>Clone</button>
@@ -5929,8 +5930,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     <div id="tabBody" class="mp-thetis">${tabBody()}</div>
   </section>`;
 
-  $('#toFleet').onclick = () => { location.hash = isVerifier ? '#private/mplans' : '#private/myfleet'; };
-  $('#toShip').onclick = () => { if (isVerifier) location.hash = '#private/mplans'; else location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
+  // H43: idare / bayrak devleti şirketin filo ekranına değil kendi ana ekranına döner
+  const ownHome = ['authority', 'flagstate'].includes(state.role) ? ROLES[state.role].home : null;
+  $('#toFleet').onclick = () => { location.hash = ownHome || (isVerifier ? '#private/mplans' : '#private/myfleet'); };
+  $('#toShip').onclick = () => { if (ownHome) location.hash = ownHome; else if (isVerifier) location.hash = '#private/mplans'; else location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
   $('#mpMenu').onclick = e => {
     e.stopPropagation();
     popup(e.currentTarget, '<div class="item" data-go="Mrv">MRV Monitoring Plan</div><div class="item" data-go="FuelEu">FEU Monitoring Plan</div>',
@@ -5979,6 +5982,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   $('#mpRevise')?.addEventListener('click', () => { if (can('RevizyonaAl')) transition('revise', 'Revise plan',
     `${MPN} status will be changed to <b>Under Revision</b>.</p>
      <p>After the amendments the plan must be submitted to the verifier again for assessment.`); });
+  // H42: değerlendirilmiş plan idareye normal arayüzden sunulur (gizli #private/mplans sayfası gerekmez)
+  $('#mpSubmitAuthority')?.addEventListener('click', () => { if (can('IdareyeSun')) transition('submit-to-authority', 'Submit to Admin Authority',
+    `${MPN} status will be changed to <b>Submitted to Administering Authority</b>.</p>
+     <p>The Administering Authority will be able to view the assessed plan.`); });
   $('#mpRevalidate')?.addEventListener('click', () => { if (can('YenidenDogrula')) transition('revalidate', 'Revalidate',
     `Company acknowledges no changes in the ${MPN}: status will be changed back to <b>Assessed</b>.`); });
   $('#mpDelete')?.addEventListener('click', () => { if (can('Sil')) transition('delete', 'Delete',
@@ -7424,6 +7431,14 @@ const FEU_DETAIL_TABS = [
   ['report-revision', 'FEU RP Revision'], ['verification-revision', 'Verification Report Revision'], ['ghg', 'Energy GHG Intensity'], ['docs', 'Docs'],
 ];
 const erDetailPath = (id, tab = 'particulars') => `#private/ereports/${encodeURIComponent(id)}/${tab}`;
+// H37 / H38: idarenin rapor ekranındaki karar adımları ve gerekçe pencereleri
+const ER_AUTHORITY_ACTIONS = [['EkBilgiIste', 'Request additional information'], ['KararOncesiDuzeltmeIste', 'Request correction'], ['IdariKararVer', 'Administrative decision']];
+const ER_NOTE_ACTIONS = {
+  EkBilgiIste: ['Request additional information', 'Information requested', 'The report status does not change. The company is notified by email and responds from the report.'],
+  KararOncesiDuzeltmeIste: ['Request correction before decision', 'Reason for the correction', 'The report status will be changed to <b>Under Revision</b> and a new revision is opened. The company is notified by email.'],
+  IdariKararVer: ['Administrative decision', 'Decision', 'The report status will be changed to <b>Administrative decision taken</b>. The company is notified by email.'],
+  EkBilgiYanitla: ['Respond to information request', 'Your response', 'Your response is recorded in the report history and sent to the Administering Authority by email.'],
+};
 // B1: saklanan rapor sürümünü yazdırılabilir belge olarak aç (resmî çıktı ekran dökümü değil, o sürümün içeriği)
 function erPrintSnapshot(s, version) {
   const rowsOf = list => {
@@ -8299,7 +8314,11 @@ async function renderEmissionReportDetail(id, tab) {
         <button type="button" class="btn split" data-er-menu="download">Download<i></i></button>
         <button type="button" class="btn" data-er-history>Data history</button>
         ${role === 'verifier' ? [['DuzeltmeIste', 'Submit to Company'], ['OlumsuzSonucla', 'Not Compliant'], ['Dogrula', 'Verified as Satisfactory']]
-          .map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('') : `
+          .map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('')
+          // H37: idarenin karar adımları rapor ekranında (bayrak devleti yalnız görüntüler)
+          : role === 'authority' ? ER_AUTHORITY_ACTIONS.map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('')
+          : role === 'flagstate' ? '' : `
+        ${available.has('EkBilgiYanitla') ? '<button type="button" class="btn dark" data-er-transition="EkBilgiYanitla">Respond to information request</button>' : ''}
         ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
@@ -8620,6 +8639,26 @@ async function renderEmissionReportDetail(id, tab) {
           report = await api.reportTransition(id, erTransition);
           if (CURRENT_ME) loadRealShips(CURRENT_ME);
           if (detail.isConnected) { draw(); erFlashStatus(detail); }
+        }, 'The report status could not be updated.');
+      };
+    } else if (ER_NOTE_ACTIONS[erTransition]) {
+      // H38 / H39: idari işlem ve şirket yanıtı içerikli ve onaylı; karşı tarafa e-posta gider
+      const [title, label, info] = ER_NOTE_ACTIONS[erTransition];
+      const m = modal(title, `<div class="er-confirm"><p>${info}</p>
+          <label class="l" for="erActNote"><b>${label} *</b></label>
+          <textarea id="erActNote" rows="5" maxlength="2000" style="width:100%;box-sizing:border-box"></textarea>
+          <p class="er-create-error" id="erActErr" role="alert" hidden></p></div>`,
+        '<button type="button" class="btn dark" id="erActOk">Confirm</button><button type="button" class="btn" id="erActCancel">Cancel</button>');
+      $('#erActCancel', m.el).onclick = m.close;
+      $('#erActNote', m.el).focus();
+      $('#erActOk', m.el).onclick = () => {
+        const note = $('#erActNote', m.el).value.trim();
+        if (!note) { const e = $('#erActErr', m.el); e.textContent = `Please fill in: ${label}.`; e.hidden = false; return; }
+        m.close();
+        perform(button, async () => {
+          report = await api.reportTransition(id, erTransition, note);
+          if (detail.isConnected) { draw(); erFlashStatus(detail); }
+          toast(erTransition === 'EkBilgiYanitla' ? 'Your response has been sent to the Administering Authority.' : 'The company has been notified by email.');
         }, 'The report status could not be updated.');
       };
     } else if (erTransition) {

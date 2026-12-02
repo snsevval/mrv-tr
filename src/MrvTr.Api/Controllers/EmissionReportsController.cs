@@ -20,8 +20,46 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/emission-reports")]
-public partial class EmissionReportsController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+public partial class EmissionReportsController(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
+    MrvTr.Api.Services.EmailSender mail) : ControllerBase
 {
+    // ---- H38 / H39: idari işlemler içerikli ve onaylı; karşı tarafa bildirim ----
+    private static readonly ErTrigger[] NoteRequired =
+        [ErTrigger.EkBilgiIste, ErTrigger.EkBilgiYanitla, ErTrigger.KararOncesiDuzeltmeIste, ErTrigger.IdariKararVer];
+
+    /// <summary>İdarenin ek bilgi talebi açık mı? (son talep, son yanıttan sonra)</summary>
+    private static bool InfoRequestOpen(IEnumerable<EmissionReportEvent> events)
+    {
+        var ok = events.Where(e => !e.Rejected).ToList();
+        var asked = ok.Where(e => e.Trigger == nameof(ErTrigger.EkBilgiIste)).Select(e => (DateTime?)e.At).Max();
+        var answered = ok.Where(e => e.Trigger == nameof(ErTrigger.EkBilgiYanitla)).Select(e => (DateTime?)e.At).Max();
+        return asked is not null && (answered is null || answered < asked);
+    }
+
+    private static readonly Dictionary<ErTrigger, string> NotifyTitle = new()
+    {
+        [ErTrigger.EkBilgiIste] = "additional information requested by the Administering Authority",
+        [ErTrigger.KararOncesiDuzeltmeIste] = "correction requested by the Administering Authority before decision",
+        [ErTrigger.IdariKararVer] = "administrative decision taken",
+        [ErTrigger.EkBilgiYanitla] = "the company responded to the additional information request",
+    };
+
+    private async Task NotifyTransitionAsync(EmissionReport report, ErTrigger trigger, string? note)
+    {
+        if (!NotifyTitle.TryGetValue(trigger, out var title)) return;
+        var ship = await db.Ships.AsNoTracking().Where(s => s.Id == report.ShipId).Select(s => new { s.Name, s.Imo }).FirstAsync();
+        // idari işlem → raporun şirketi; şirket yanıtı → idare (ülkesiz Yetkili İdare) kullanıcıları
+        var to = trigger == ErTrigger.EkBilgiYanitla
+            ? await db.Users.Where(u => u.Email != null && db.Organizations.Any(o => o.Id == u.OrganizationId
+                && o.Type == OrganizationType.YetkiliIdare && (o.Country == null || o.Country == ""))).Select(u => u.Email!).ToListAsync()
+            : await db.Users.Where(u => u.OrganizationId == report.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
+        var subject = $"[THETIS-MRV] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}";
+        foreach (var email in to.Distinct())
+            await mail.SendAsync(email, subject, $"<p>Emission report of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) for {report.Period}: "
+                + $"{System.Net.WebUtility.HtmlEncode(title)}.</p><p><b>Details:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>"
+                + "<p>This is an automatic email and replies will not be received.</p>");
+    }
+
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
     public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false,
@@ -627,6 +665,14 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         if (trigger == ErTrigger.Gonder && (await StaleAsync(report)).reason is { } stale)
             return await RejectAndCommit(StatusCodes.Status409Conflict, stale, req.Note ?? "Rapor verisi güncel değil.");
 
+        // H38 / H39: idari işlem ve yanıt gerekçe/yanıt metni ister; yanıt yalnız açık talep varken verilir
+        if (NoteRequired.Contains(trigger) && string.IsNullOrWhiteSpace(req.Note))
+            return await RejectAndCommit(StatusCodes.Status422UnprocessableEntity,
+                trigger == ErTrigger.EkBilgiYanitla ? "Please enter your response." : "Please enter the reason / content of this action.", "Metin girilmedi.");
+        if (trigger == ErTrigger.EkBilgiYanitla
+            && !InfoRequestOpen(await db.EmissionReportEvents.AsNoTracking().Where(e => e.EmissionReportId == report.Id).ToListAsync()))
+            return await RejectAndCommit(StatusCodes.Status409Conflict, "There is no open request for additional information.", req.Note ?? "Açık talep yok.");
+
         // 3) Geçiş tabloda tanımlı mı? (listelenmeyen → reddet + kaydet — YG-051)
         if (!EmissionReportWorkflow.TryNext(report.Status, trigger, out var to))
             return await RejectAndCommit(StatusCodes.Status409Conflict, $"'{report.Status}' durumunda '{trigger}' geçişi yapılamaz.",
@@ -643,6 +689,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         if (report.Regime == Regime.FuelEu) await InvalidateIcbAsync(db, report.Id);   // THETIS: FEU raporunda işlem → ICB Invalid
         var detail = await DetailAsync(report.Id, user, org);
         await transaction.CommitAsync();
+        await NotifyTransitionAsync(report, trigger, req.Note);
         return Ok(detail);
 
         async Task<IActionResult> RejectAndCommit(int status, string message, string note)
@@ -802,7 +849,12 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             distanceNm = annualFigures?.DistanceNm, seaHours = annualFigures?.SeaHours,
             fuelConsumption = annualFigures?.FuelConsumption,
             r.CreatedAt, r.UpdatedAt,
-            availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status).Select(t => t.ToString()),
+            availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status)
+                .Where(t => EmissionReportWorkflow.ActorFor(t) == actor.Type)
+                .Where(t => actor.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(actor.Country))
+                .Where(t => t != ErTrigger.EkBilgiYanitla || InfoRequestOpen(r.Events))
+                .Select(t => t.ToString()),
+            infoRequestOpen = InfoRequestOpen(r.Events),
             events = r.Events.OrderBy(e => e.At).Select(e => new
             {
                 e.Id, hasSnapshot = e.Snapshot != null,

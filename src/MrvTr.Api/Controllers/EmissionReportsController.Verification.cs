@@ -72,7 +72,8 @@ public partial class EmissionReportsController
     {
         var (_, org, error) = await ActorAsync();
         if (error is not null) return error;
-        if (org!.Type is not (OrganizationType.Sirket or OrganizationType.Dogrulayici)
+        // H40: idare (ve bayrak devleti) kendisine sunulan raporun VR'lerini salt okunur görür
+        if (org!.Type is not (OrganizationType.Sirket or OrganizationType.Dogrulayici or OrganizationType.YetkiliIdare)
             || !await Visible(db.EmissionReports, org).AnyAsync(r => r.Id == id)) return NotFound();
         var report = await db.EmissionReports.AsNoTracking().FirstAsync(r => r.Id == id);
         var list = await db.VerificationReports.Where(v => v.ReportId == id).OrderByDescending(v => v.Version).ToListAsync();

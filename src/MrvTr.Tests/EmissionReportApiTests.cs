@@ -28,7 +28,7 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
         string ActorOrgType, bool Rejected);
 
     private static Task<HttpResponseMessage> Tr(HttpClient c, Guid id, string trigger) =>
-        c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger });
+        c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger, note = "Test note" });
 
     [Fact]
     public async Task Full_S1_S14_lifecycle_with_lock_revision_bump_and_recorded_rejections()

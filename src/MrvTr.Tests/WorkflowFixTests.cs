@@ -96,4 +96,45 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(new[] { "Invalid", "Valid" }, Docs(J(await sirket.GetStringAsync($"/api/emission-reports/{id}/verification-reports"))));
         Assert.Equal("Valid", ListDoc());
     }
+
+    /// <summary>H38, H39, N1, H40: idari işlemler gerekçe ister ve şirkete bildirilir; yanıt yalnız açık talepte; her rol yalnız kendi geçişlerini görür; idare VR'leri görür.</summary>
+    [Fact]
+    public async Task Authority_actions_require_content_notify_company_and_response_needs_open_request()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var idare = await LoginAsync("idare");
+        var diger = sirket;   // raporu veren şirket
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2023 });
+        Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        Task<HttpResponseMessage> T(HttpClient c, string t, string? note) => c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger = t, note });
+
+        (await T(diger, "Gonder", null)).EnsureSuccessStatusCode();
+        (await T(dogrulayici, "Dogrula", null)).EnsureSuccessStatusCode();
+        (await T(diger, "IdareyeSun", null)).EnsureSuccessStatusCode();
+
+        // N1: her rol yalnız kendi geçişlerini görür
+        string[] Triggers(HttpClient c) => J(c.GetStringAsync($"/api/emission-reports/{id}").Result).GetProperty("availableTriggers").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.DoesNotContain("IdariKararVer", Triggers(diger));
+        Assert.DoesNotContain("EkBilgiYanitla", Triggers(diger));   // açık talep yok
+        Assert.Contains("IdariKararVer", Triggers(idare));
+
+        // H39: talep yokken yanıt verilemez
+        Assert.Equal(HttpStatusCode.Conflict, (await T(diger, "EkBilgiYanitla", "answer")).StatusCode);
+        // H38: içeriksiz idari işlem reddedilir; içerikli olan şirkete bildirilir
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await T(idare, "EkBilgiIste", null)).StatusCode);
+        var before = factory.Mail?.Sent.Count ?? 0;
+        (await T(idare, "EkBilgiIste", "Please provide bunker delivery notes.")).EnsureSuccessStatusCode();
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("additional information requested"));
+        Assert.Contains("EkBilgiYanitla", Triggers(diger));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await T(diger, "EkBilgiYanitla", "")).StatusCode);
+        (await T(diger, "EkBilgiYanitla", "BDNs uploaded to Docs.")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await T(diger, "EkBilgiYanitla", "again")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await T(idare, "IdariKararVer", " ")).StatusCode);
+        (await T(idare, "IdariKararVer", "Report accepted.")).EnsureSuccessStatusCode();
+
+        // H40: idare VR revizyon sekmesini görür
+        Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}/verification-reports")).StatusCode);
+    }
 }

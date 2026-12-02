@@ -39,7 +39,7 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
     }
 
     private static Task<HttpResponseMessage> Tr(HttpClient c, string id, string trigger) =>
-        c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger });
+        c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger, note = "Test note" });
 
     /// <summary>H52: bayrak devleti yalnız kendi bayrağındaki gemilerin sunulmuş raporlarını görür; hiçbir raporda idari işlem yapamaz.</summary>
     [Fact]
