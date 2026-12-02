@@ -35,7 +35,10 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
             .OrderBy(o => o.IsApproved).ThenBy(o => o.Name).ToListAsync();
         var ids = orgs.Select(o => o.Id).ToList();
         var users = await db.Users.Where(u => ids.Contains(u.OrganizationId))
-            .Select(u => new { u.OrganizationId, u.UserName, u.FullName, u.Email, u.PhoneNumber }).ToListAsync();
+            .Select(u => new { u.Id, u.OrganizationId, u.UserName, u.FullName, u.Email, u.PhoneNumber }).ToListAsync();
+        var userIds = users.Select(u => u.Id).ToList();
+        var suspended = await db.UserClaims.Where(c => userIds.Contains(c.UserId) && c.ClaimType == ConfigController.SuspendedClaim)
+            .Select(c => c.UserId).ToListAsync();
         var regs = await db.UserRegistrations.Where(r => r.RegisteringAs == OrganizationType.YetkiliIdare && r.ActivatedAt != null)
             .Select(r => new { r.Email, r.ActivatedAt }).ToListAsync();
         return Ok(new
@@ -46,6 +49,8 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
                 return new
                 {
                     o.Id, o.Name, o.Country, o.City, confirmed = o.IsApproved,
+                    // H46: Pending (onay bekliyor) · Confirmed · Suspended
+                    status = o.IsApproved ? "Confirmed" : users.Any(x => x.OrganizationId == o.Id && suspended.Contains(x.Id)) ? "Suspended" : "Pending",
                     user = u?.FullName, userName = u?.UserName, email = u?.Email, telephone = u?.PhoneNumber,
                     activatedAt = regs.FirstOrDefault(r => r.Email == u?.Email)?.ActivatedAt,
                 };
@@ -72,5 +77,77 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
                 + $"<p>System Administrator has confirmed your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
                 + "You can now log in in THETIS MRV.</p><p>This is an automatic email and replies will not be received.</p>");
         return Ok(new { confirmed = true });
+    }
+
+    private async Task<Organization?> FlagOrg(Guid id) =>
+        await db.Organizations.FirstOrDefaultAsync(o => o.Id == id && o.Type == OrganizationType.YetkiliIdare && o.Country != null && o.Country != "");
+
+    private async Task Notify(Guid orgId, string subject, string body)
+    {
+        foreach (var u in await db.Users.Where(x => x.OrganizationId == orgId && x.Email != null).ToListAsync())
+            await mail.SendAsync(u.Email!, subject, $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>{body}"
+                + "<p>This is an automatic email and replies will not be received.</p>");
+    }
+
+    private async Task<bool> IsSuspended(Guid orgId)
+    {
+        var ids = await db.Users.Where(x => x.OrganizationId == orgId).Select(x => x.Id).ToListAsync();
+        return await db.UserClaims.AnyAsync(c => ids.Contains(c.UserId) && c.ClaimType == ConfigController.SuspendedClaim);
+    }
+
+    /// <summary>H46: onay bekleyen başvuruyu reddet — hesap silinir, ülke yeniden başvuruya açılır.</summary>
+    [HttpPost("{id:guid}/reject")]
+    public async Task<IActionResult> Reject(Guid id)
+    {
+        if (await AdminOnly() is { } e) return e;
+        var org = await FlagOrg(id);
+        if (org is null) return NotFound();
+        if (org.IsApproved || await IsSuspended(id))
+            return Conflict(new { message = "Only applications pending confirmation can be rejected. Suspend a confirmed account instead." });
+        await Notify(id, "[THETIS-MRV] Flag state account not confirmed",
+            $"<p>System Administrator could not confirm your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
+            + "Your registration has been rejected and the account removed.</p>");
+        foreach (var u in await db.Users.Where(x => x.OrganizationId == id).ToListAsync()) await userManager.DeleteAsync(u);
+        db.Organizations.Remove(org);
+        await db.SaveChangesAsync();
+        return Ok(new { rejected = true });
+    }
+
+    /// <summary>H46: onaylı hesabı askıya al — giriş ve veri erişimi hemen kapanır, ülke tutulmaya devam eder.</summary>
+    [HttpPost("{id:guid}/suspend")]
+    public async Task<IActionResult> Suspend(Guid id)
+    {
+        if (await AdminOnly() is { } e) return e;
+        var org = await FlagOrg(id);
+        if (org is null) return NotFound();
+        if (!org.IsApproved) return Conflict(new { message = "Only confirmed accounts can be suspended." });
+        org.IsApproved = false;
+        await db.SaveChangesAsync();
+        foreach (var u in await db.Users.Where(x => x.OrganizationId == id).ToListAsync())
+        {
+            await userManager.AddClaimAsync(u, new System.Security.Claims.Claim(ConfigController.SuspendedClaim, DateTime.UtcNow.ToString("o")));
+            await userManager.UpdateSecurityStampAsync(u);   // açık oturumlar geçersiz olur
+        }
+        await Notify(id, "[THETIS-MRV] Flag state account suspended",
+            "<p>Your Flag State account in THETIS MRV has been suspended by the System Administrator. You can no longer log in.</p>");
+        return Ok(new { suspended = true });
+    }
+
+    /// <summary>H46: askıdaki hesabı yeniden etkinleştir.</summary>
+    [HttpPost("{id:guid}/reactivate")]
+    public async Task<IActionResult> Reactivate(Guid id)
+    {
+        if (await AdminOnly() is { } e) return e;
+        var org = await FlagOrg(id);
+        if (org is null) return NotFound();
+        var ids = await db.Users.Where(x => x.OrganizationId == id).Select(x => x.Id).ToListAsync();
+        var claims = await db.UserClaims.Where(c => ids.Contains(c.UserId) && c.ClaimType == ConfigController.SuspendedClaim).ToListAsync();
+        if (org.IsApproved || claims.Count == 0) return Conflict(new { message = "Only suspended accounts can be reactivated." });
+        db.UserClaims.RemoveRange(claims);
+        org.IsApproved = true;
+        await db.SaveChangesAsync();
+        await Notify(id, "[THETIS-MRV] Flag state account reactivated",
+            "<p>Your Flag State account in THETIS MRV has been reactivated by the System Administrator. You can now log in again.</p>");
+        return Ok(new { reactivated = true });
     }
 }

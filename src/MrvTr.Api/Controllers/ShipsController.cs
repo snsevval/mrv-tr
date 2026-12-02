@@ -38,7 +38,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // THETIS Flag State: kayıtlı kullanıcı ülkenin tüm bayraklarını, oluşturulan kullanıcı yalnız atanan bayrakları görür
         string[] flags = [];
-        if (org.Type == OrganizationType.YetkiliIdare && !string.IsNullOrWhiteSpace(org.Country))
+        if (org.Type == OrganizationType.YetkiliIdare && !string.IsNullOrWhiteSpace(org.Country) && org.IsApproved)   // askıdaki: hiçbir gemi (H46)
         {
             var claims = await userManager.GetClaimsAsync(user);
             flags = ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,

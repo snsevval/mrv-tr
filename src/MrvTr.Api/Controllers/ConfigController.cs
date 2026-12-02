@@ -35,6 +35,8 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     // THETIS Flag State: oluşturulan kullanıcının izleyebileceği bayraklar ("|" ile) · kayıtlı kullanıcının onay kaydı ("ad|zaman")
     public const string FlagsClaim = ClaimPrefix + "flags";
     public const string ConfirmedByClaim = ClaimPrefix + "confirmedBy";
+    /// <summary>Bayrak devleti hesabı sistem yöneticisince askıya alındı (H46).</summary>
+    public const string SuspendedClaim = ClaimPrefix + "suspended";
 
     private async Task<Organization?> FlagOrg(ApplicationUser me)
     {

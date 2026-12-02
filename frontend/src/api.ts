@@ -573,11 +573,14 @@ export const api = {
     return ok<Accreditation>(await fetch(id ? `${base}/${encodeURIComponent(id)}` : base, id ? { ...jsonPost(body), method: 'PUT' } : jsonPost(body)))
   },
   async adminFlagStates(): Promise<{ flagStates: { id: string; name: string; country: string | null; city: string | null; confirmed: boolean; user: string | null;
-    userName: string | null; email: string | null; telephone: string | null; activatedAt: string | null }[] }> {
+    userName: string | null; email: string | null; telephone: string | null; activatedAt: string | null; status: 'Pending' | 'Confirmed' | 'Suspended' }[] }> {
     return ok(await fetch('/api/admin/flag-states', opts))
   },
   async confirmFlagState(id: string): Promise<void> {
     await ok(await fetch(`/api/admin/flag-states/${encodeURIComponent(id)}/confirm`, jsonPost({})))
+  },
+  async flagStateAction(id: string, action: 'reject' | 'suspend' | 'reactivate'): Promise<void> {
+    await ok(await fetch(`/api/admin/flag-states/${encodeURIComponent(id)}/${action}`, jsonPost({})))
   },
   async adminAccreditations(): Promise<{ accreditations: AdminAccreditation[] }> {
     return ok<{ accreditations: AdminAccreditation[] }>(await fetch('/api/admin/accreditations', opts))

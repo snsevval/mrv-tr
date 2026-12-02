@@ -2148,13 +2148,29 @@ async function renderAdminFlagStates() {
   box.innerHTML = `<table class="grid cfg-grid adm-fs"><thead><tr><th>Flag State</th><th>Name</th><th>Username</th><th>Email</th><th>Telephone</th><th>City</th><th>Activated on</th><th>Status</th><th></th></tr></thead>
     <tbody>${list.length ? list.map((f, i) => `<tr><td>${esc(f.country || '')}</td><td>${esc(f.user || f.name)}</td><td>${esc(f.userName || '')}</td>
       <td>${esc(f.email || '')}</td><td>${esc(f.telephone || '')}</td><td>${esc(f.city || '')}</td><td>${accStamp(f.activatedAt)}</td>
-      <td>${f.confirmed ? 'Confirmed' : 'Pending confirmation'}</td>
-      <td>${f.confirmed ? '' : `<button type="button" class="btn" data-fs="${i}">Confirm mandate</button>`}</td></tr>`).join('')
+      <td>${{ Confirmed: 'Confirmed', Suspended: 'Suspended' }[f.status] || 'Pending confirmation'}</td>
+      <td>${f.status === 'Confirmed' ? `<button type="button" class="btn" data-fs-act="suspend" data-i="${i}">Suspend</button>`
+        : f.status === 'Suspended' ? `<button type="button" class="btn" data-fs-act="reactivate" data-i="${i}">Reactivate</button>`
+        : `<button type="button" class="btn" data-fs="${i}">Confirm mandate</button> <button type="button" class="btn" data-fs-act="reject" data-i="${i}">Reject</button>`}</td></tr>`).join('')
       : '<tr><td colspan="9">No records found!</td></tr>'}</tbody></table>`;
   box.querySelectorAll('[data-fs]').forEach(b => b.onclick = async () => {
     const f = list[Number(b.dataset.fs)];
     try { await api.confirmFlagState(f.id); toast(`${f.user || f.name}: legal mandate confirmed. The user has been informed by email.`); renderAdminFlagStates(); }
     catch (e) { toast((e && e.message) || 'The account could not be confirmed.'); }
+  });
+  // H46: başvuruyu reddet · onaylı hesabı askıya al · askıdakini yeniden etkinleştir (onaylı)
+  const FS_ACT = {
+    reject: ['Reject this Flag State application? The account will be removed and the user informed by email.', 'application rejected'],
+    suspend: ['Suspend this Flag State account? The user will no longer be able to log in or see any data.', 'account suspended'],
+    reactivate: ['Reactivate this Flag State account? The user will be able to log in again.', 'account reactivated'],
+  };
+  box.querySelectorAll('[data-fs-act]').forEach(b => b.onclick = async () => {
+    const f = list[Number(b.dataset.i)], act = b.dataset.fsAct;
+    if (!window.confirm(`${f.country || ''} — ${f.user || f.name}
+
+${FS_ACT[act][0]}`)) return;
+    try { await api.flagStateAction(f.id, act); toast(`${f.user || f.name}: ${FS_ACT[act][1]}. The user has been informed by email.`); renderAdminFlagStates(); }
+    catch (e) { toast((e && e.message) || 'The action could not be completed.'); }
   });
 }
 

@@ -47,6 +47,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
     private async Task<string[]?> FlagScopeAsync(ApplicationUser user, Organization org)
     {
         if (org.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(org.Country)) return null;
+        if (!org.IsApproved) return [];   // onaysız / askıdaki bayrak devleti hiçbir gemi görmez (H46)
         var claims = await userManager.GetClaimsAsync(user);
         return ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,
             claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));

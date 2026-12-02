@@ -67,6 +67,8 @@ public class AuthController(
         if (account is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare, IsApproved: false })
         {
             await signInManager.SignOutAsync();
+            if (claims.Any(c => c.Type == ConfigController.SuspendedClaim))
+                return StatusCode(403, new { message = "Your Flag State account has been suspended by the System Administrator." });
             return StatusCode(403, new { message = "Your Flag State account has not yet been confirmed by the System Administrator. You will be informed by email once your legal mandate is confirmed." });
         }
 

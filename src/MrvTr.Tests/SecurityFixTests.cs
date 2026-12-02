@@ -172,4 +172,50 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.NotFound, (await Tr(diger, id, "Gonder")).StatusCode);
         Assert.Equal(before, Events(J(await sirket.GetStringAsync($"/api/emission-reports/{id}"))));
     }
+
+    /// <summary>H46: sistem yöneticisi bekleyen başvuruyu reddeder (ülke yeniden açılır); onaylı hesabı askıya alır ve yeniden etkinleştirir.</summary>
+    [Fact]
+    public async Task H46_admin_can_reject_application_and_suspend_reactivate_account()
+    {
+        var admin = await LoginAsync("sistem");
+        string IdOf(string user) => J(admin.GetStringAsync("/api/admin/flag-states").Result).GetProperty("flagStates").EnumerateArray()
+            .First(x => x.GetProperty("userName").GetString() == user).GetProperty("id").GetString()!;
+        async Task Register(string user, string country)
+        {
+            var c = factory.CreateClient();
+            var email = user + "@flag.example";
+            var reg = await c.PostAsJsonAsync("/api/registration", new { name = user, email, retypeEmail = email, registeringAs = "Flag State",
+                telephone = "123456", address = "Street 1", city = "City", country, notRobot = true });
+            Assert.Equal(HttpStatusCode.Created, reg.StatusCode);
+            var link = J(await reg.Content.ReadAsStringAsync()).GetProperty("activationLink").GetString()!;
+            (await c.PostAsJsonAsync("/api/registration/activate", new { token = link[(link.LastIndexOf('/') + 1)..], username = user,
+                password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
+        }
+
+        // ret: bekleyen başvuru silinir, aynı ülke için yeniden başvurulabilir
+        await Register("h46itA", "Italy");
+        (await admin.PostAsync($"/api/admin/flag-states/{IdOf("h46itA")}/reject", null)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(J(await admin.GetStringAsync("/api/admin/flag-states")).GetProperty("flagStates").EnumerateArray(),
+            x => x.GetProperty("userName").GetString() == "h46itA");
+        await Register("h46itB", "Italy");
+        var id = IdOf("h46itB");
+        (await admin.PostAsync($"/api/admin/flag-states/{id}/confirm", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/admin/flag-states/{id}/reject", null)).StatusCode);
+
+        // askıya alma: giriş kapanır, açık oturum veri görmez
+        var flag = factory.CreateClient();
+        (await flag.PostAsJsonAsync("/api/auth/login", new { username = "h46itB", password = "Deneme!123" })).EnsureSuccessStatusCode();
+        (await admin.PostAsync($"/api/admin/flag-states/{id}/suspend", null)).EnsureSuccessStatusCode();
+        Assert.Equal(0, J(await flag.GetStringAsync("/api/ships")).GetProperty("count").GetInt32());
+        var denied = await factory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "h46itB", password = "Deneme!123" });
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Contains("suspended", J(await denied.Content.ReadAsStringAsync()).GetProperty("message").GetString());
+        Assert.Equal("Suspended", J(await admin.GetStringAsync("/api/admin/flag-states")).GetProperty("flagStates").EnumerateArray()
+            .First(x => x.GetProperty("id").GetString() == id).GetProperty("status").GetString());
+
+        // yeniden etkinleştirme
+        (await admin.PostAsync($"/api/admin/flag-states/{id}/reactivate", null)).EnsureSuccessStatusCode();
+        (await factory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "h46itB", password = "Deneme!123" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await flag.PostAsync($"/api/admin/flag-states/{id}/suspend", null)).StatusCode);   // yalnız sistem yöneticisi
+    }
 }
