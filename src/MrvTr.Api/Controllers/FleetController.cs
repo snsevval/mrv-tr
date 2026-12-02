@@ -253,6 +253,12 @@ public partial class FleetController : ControllerBase
         // Ship and Company effect date (THETIS): geçmiş bir tarih olabilir; gelecekte olamaz (dönem aktif olmalı)
         var start = req.EffectiveDate ?? Today;
         if (start > Today) return BadRequest(new { message = "Effect date cannot be in the future." });
+        // B22: devir tarihi önceki şirketin sorumluluk dönemiyle çakışamaz (aynı gün iki sorumlu şirket olmaz)
+        var overlapEnd = await db.ResponsibilityPeriods.Where(rp => rp.ShipId == ship.Id && scopes.Contains(rp.Scope)
+                && rp.EndDate != null && rp.EndDate > start)
+            .MaxAsync(rp => rp.EndDate);
+        if (overlapEnd is { } prevEnd)
+            return Conflict(new { message = $"Ship and Company effect date overlaps the previous company's responsibility period, which ended on {prevEnd:dd-MM-yyyy}. Please choose a date on or after {prevEnd:dd-MM-yyyy}." });
         var nature = string.IsNullOrWhiteSpace(req.Nature) ? null : req.Nature.Trim();
         if (nature is { Length: > 100 }) return BadRequest(new { message = "Nature of the Company is too long." });
         var companyName = string.IsNullOrWhiteSpace(req.CompanyName) ? null : req.CompanyName.Trim();

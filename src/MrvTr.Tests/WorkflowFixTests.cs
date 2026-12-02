@@ -44,4 +44,19 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         // başka şirket yine erişemez
         Assert.Equal(HttpStatusCode.NotFound, (await Tr(await LoginAsync("digersirket"), id, "YenidenDuzenle")).StatusCode);
     }
+
+    /// <summary>B22: yeni şirketin devir tarihi önceki şirketin sorumluluk dönemiyle çakışamaz.</summary>
+    [Fact]
+    public async Task B22_takeover_date_cannot_overlap_previous_company_period()
+    {
+        var sirket = await LoginAsync("sirket");
+        var diger = await LoginAsync("digersirket");
+        (await sirket.PostAsJsonAsync("/api/fleet/ships/9127459/release", new { })).EnsureSuccessStatusCode();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        object Reg(DateOnly d) => new { imo = "9127459", name = "ALLEGRI", shipType = "Container ship", flag = "Malta", effectiveDate = d.ToString("yyyy-MM-dd") };
+        var overlap = await diger.PostAsJsonAsync("/api/fleet/ships", Reg(new DateOnly(today.Year, 1, 1)));
+        Assert.Equal(HttpStatusCode.Conflict, overlap.StatusCode);
+        Assert.Contains("overlaps", J(await overlap.Content.ReadAsStringAsync()).GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await diger.PostAsJsonAsync("/api/fleet/ships", Reg(today))).StatusCode);
+    }
 }
