@@ -303,6 +303,8 @@ public partial class FleetController
         };
     }
 
+    internal const string OutOfScope = "Out of scope";
+
     internal record AnnualReportFigures(
         decimal? Total, decimal? DistanceNm, decimal? SeaHours, decimal FuelConsumption, int SourceVoyages);
 
@@ -317,13 +319,14 @@ public partial class FleetController
     {
         var details = ReadAnnualDetails(saved);
         var overrides = details.TotalsOverrides?.Mrv;
-        decimal? total = details.Rows.Sum(row => row.Mrv);
+        // H59: "Out of scope" satırları MRV kapsamında değildir; resmî MRV toplamına girmez (yalnız bilgi için listelenir)
+        decimal? total = details.Rows.Where(row => row.Category != OutOfScope).Sum(row => row.Mrv);
         if (overrides is not null)
         {
             // At berth is already included in Within port and is not added to the aggregate.
             foreach (var (category, value) in overrides)
             {
-                if (category == "At berth" || value is null ||
+                if (category == "At berth" || category == OutOfScope || value is null ||
                     (value.Ch4 is null && value.Co2 is null && value.N2o is null)) continue;
 
                 var rows = details.Rows.Where(row => row.Category == category).ToArray();

@@ -3584,7 +3584,8 @@ function annualRegimeTotals(rows, regime, overrides = {}) {
       : covered.reduce((sum, row) => sum + row[regime], 0);
     return { key, label, ...gas, co2e };
   });
-  const fullGroups = groups.filter(group => group.key !== 'At berth');
+  // H59: "At berth" Within port'un içinde zaten var; "Out of scope" MRV/ETS kapsamında değil — ikisi de toplama girmez
+  const fullGroups = groups.filter(group => group.key !== 'At berth' && group.key !== 'Out of scope');
   const total = Object.fromEntries(['ch4', 'co2', 'n2o', 'co2e'].map(key => [key,
     fullGroups.some(group => group[key] == null) ? null : fullGroups.reduce((sum, group) => sum + group[key], 0),
   ]));
@@ -3592,9 +3593,11 @@ function annualRegimeTotals(rows, regime, overrides = {}) {
 }
 
 function annualTotals(rows, overrides = {}) {
-  const sum = key => rows.reduce((total, row) => total + row[key], 0);
-  const mrv = overrides.mrv ? annualRegimeTotals(rows, 'mrv', overrides.mrv).total.co2e : sum('mrv');
-  const ets = overrides.ets ? annualRegimeTotals(rows, 'ets', overrides.ets).total.co2e : sum('ets');
+  const sum = (key, list = rows) => list.reduce((total, row) => total + row[key], 0);
+  // H59: kapsam dışı satırlar MRV ve ETS toplamına girmez (DCS küresel kapsamlıdır, tüm satırları sayar)
+  const inScope = rows.filter(row => row.category !== 'Out of scope');
+  const mrv = overrides.mrv ? annualRegimeTotals(rows, 'mrv', overrides.mrv).total.co2e : sum('mrv', inScope);
+  const ets = overrides.ets ? annualRegimeTotals(rows, 'ets', overrides.ets).total.co2e : sum('ets', inScope);
   return { cons: sum('amount'), mrv, ets, dcs: sum('dcs') };
 }
 
