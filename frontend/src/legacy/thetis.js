@@ -6865,7 +6865,7 @@ function calcEmissions(fuelKey, mass, machine) {
 function calcEts(em, line, year, ice) {
   const co2 = line.redII ? 0 : em.co2;                                  // 1.2 RED II biomass CO2 × 0
   const gas = co2 + (year >= 2026 ? em.ch4 * GWP.ch4 + em.n2o * GWP.n2o : 0);  // 1.1 CH4/N2O from 2026
-  const phase = year <= 2024 ? 0.40 : year === 2025 ? 0.70 : 1;         // 1.7 phase-in
+  const phase = year < 2024 ? 0 : year === 2024 ? 0.40 : year === 2025 ? 0.70 : 1;         // 1.7 phase-in
   return gas * (CAT_FACTOR[line.category] ?? 1) * (ice ? 0.95 : 1) * phase;    // 1.3 category, 1.6 ice
 }
 
@@ -8203,7 +8203,7 @@ async function renderEmissionReportDetail(id, tab) {
             ets: { ch4: +x.etsGas?.ch4 || 0, co2: +x.etsGas?.co2 || 0, n2o: +x.etsGas?.n2o || 0, co2e: +x.ets || 0 } })));
           const fromAnnual = annualRows.length > 0;
           const yr = +report.period;
-          const phase = yr <= 2024 ? 0.40 : yr === 2025 ? 0.70 : 1;
+          const phase = yr < 2024 ? 0 : yr === 2024 ? 0.40 : yr === 2025 ? 0.70 : 1;
           const nonCo2 = yr >= 2026 ? 1 : 0;
           const gas = r => {
             if (reg === 'mrv') return { ch4: r.ch4, co2: r.co2, n2o: r.n2o, co2e: r.co2e };

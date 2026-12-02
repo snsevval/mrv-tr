@@ -92,6 +92,8 @@ public class EmissionCalculatorTests
         Assert.Equal(316.31m, Math.Round(EmissionCalculator.Ets(em, line, 2026, false), 2));
         // 2025 kademe 0.70
         Assert.Equal(217.98m, Math.Round(EmissionCalculator.Ets(em, line, 2025, false), 2)); // 311.4·0.70
+        // B12: denizcilik ETS 2024'te başladı — 2023 ve öncesi 0
+        Assert.Equal(0m, EmissionCalculator.Ets(em, line, 2023, false));
     }
 
     [Fact]

@@ -9,7 +9,7 @@ namespace MrvTr.Domain.Emissions;
 ///
 /// MRV: GHG = CO₂ + CH₄·GWP(28) + N₂O·GWP(265); metan kayması yalnız LNG tabanlı yakıtlarda.
 /// ETS: RED II biyokütle CO₂ ×0; CH₄/N₂O 2026'dan; kategori (AB-dışı ×0,5, kapsam-dışı ×0);
-///      buz sınıfı ×0,95; kademeli giriş 0,40(≤2024)/0,70(2025)/1(≥2026).
+///      buz sınıfı ×0,95; kademeli giriş 0 (<2024), 0,40(2024)/0,70(2025)/1(≥2026).
 /// DCS: yalnız CO₂.
 /// </summary>
 public static class EmissionCalculator
@@ -78,7 +78,7 @@ public static class EmissionCalculator
         var co2 = line.RedII ? 0m : em.Co2;
         var ch4 = year >= 2026 ? em.Ch4 : 0m;
         var n2o = year >= 2026 ? em.N2o : 0m;
-        var phase = year <= 2024 ? 0.40m : year == 2025 ? 0.70m : 1m;
+        var phase = year < 2024 ? 0m : year == 2024 ? 0.40m : year == 2025 ? 0.70m : 1m;   // B12: denizcilik ETS 2024te başladı (öncesi 0)
         var cat = CategoryFactor.TryGetValue(line.Category, out var c) ? c : 1m;
         decimal Scale(decimal amount) => amount * cat * (ice ? 0.95m : 1m) * phase;
         return new LineEmission(Scale(co2), Scale(ch4), Scale(n2o), Scale(co2 + (ch4 * GwpCh4 + n2o * GwpN2o)));
