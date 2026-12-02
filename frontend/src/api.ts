@@ -512,6 +512,7 @@ export interface ErEvent {
 }
 export interface ErReport {
   id: string
+  stale?: string | null
   imo: string
   shipName: string
   regime: Regime
@@ -950,6 +951,10 @@ export const api = {
   },
   // trigger: Gonder | DogrulamayaBasla | DuzeltmeIste | OlumsuzSonucla | Dogrula | YenidenDuzenle
   //          | IdareyeSun | EkBilgiIste | EkBilgiYanitla | KararOncesiDuzeltmeIste | IdariKararVer | KararSonrasiDuzelt
+  /** B25: raporun toplamını güncel veriden yeniden hesapla (yalnız Taslak / Düzeltme istendi). */
+  async recalculateReport(id: string): Promise<ErReport> {
+    return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/recalculate`, jsonPost({})))
+  },
   async reportTransition(id: string, trigger: string, note?: string): Promise<ErReport> {
     return ok<ErReport>(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/transition`, jsonPost({ trigger, note })))
   },

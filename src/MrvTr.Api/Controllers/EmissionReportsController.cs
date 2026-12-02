@@ -82,6 +82,70 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         Rejected = rejected, Note = note,
     };
 
+    /// <summary>
+    /// B25: raporun dayandığı veri, rapor oluşturulduktan sonra değişti mi? Değiştiyse kullanıcıya gösterilecek
+    /// açıklama döner (null = güncel). Yıllık kayıttan oluşan MRV raporu: dönemde yıllık kayda girmemiş sefer/liman
+    /// kaydı varsa ya da yıllık toplam rapor toplamından farklıysa bayattır. Doğrudan seferlerden oluşan rapor:
+    /// hesap kayıtlarının bugünkü toplamı rapor toplamından farklıysa bayattır.
+    /// </summary>
+    private async Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default)
+    {
+        if (r.Regime == Regime.FuelEu) return (null, null);
+        var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(a =>
+            a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period, token) : null;
+        if (annual is not null)
+        {
+            var (from, to, _) = FleetController.ReadAnnualRange(annual);
+            var included = FleetController.ReadAnnualSourceIds(annual);
+            var fuelKeys = MrvTr.Domain.Emissions.EmissionCalculator.Factors.Keys.ToArray();
+            var missing = await db.Voyages.AsNoTracking().AnyAsync(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId
+                && v.DepartureDate >= from && v.DepartureDate <= to && v.ArrivalDate >= from && v.ArrivalDate <= to
+                && v.FuelEntries.Any(f => f.Mass > 0 && fuelKeys.Contains(f.FuelKey)) && !included.Contains(v.Id), token);
+            if (missing)
+                return ("Voyage or port emissions were added or changed after the annual emissions were saved. "
+                    + "Open Annual emissions, run Automatic data filling and save, then recalculate this report.", null);
+            var current = await AnnualTotalAsync(r.ShipId, r.CompanyId, r.Period, token);
+            if (current is { } c && c != r.Total)
+                return ($"The annual emissions changed after this report was created (report total {r.Total:0.##} t, current {c:0.##} t). Recalculate the report.", c);
+            return (null, current);
+        }
+        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
+        var sum = await db.CalculationRecords.Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
+            .SumAsync(x => (decimal?)x.Total, token) ?? 0m;
+        return sum != r.Total
+            ? ($"Voyage or port emissions changed after this report was created (report total {r.Total:0.##} t, current {sum:0.##} t). Recalculate the report.", sum)
+            : (null, sum);
+    }
+
+    /// <summary>Yıllık kayıttan MRV toplamı (önceki şirketlerin aynı dönem kayıtları dahil) — oluşturma ve yeniden hesaplama ortak.</summary>
+    private async Task<decimal?> AnnualTotalAsync(Guid shipId, Guid companyId, int period, CancellationToken token)
+    {
+        var records = await db.AnnualEmissions.AsNoTracking().Where(a => a.ShipId == shipId && a.Period == period).ToListAsync(token);
+        var own = records.FirstOrDefault(a => a.CompanyId == companyId);
+        if (own is null || FleetController.ReadAnnualReportFigures(own).Total is not { } total) return null;
+        total += records.Where(a => a.CompanyId != companyId).Sum(a => FleetController.ReadAnnualReportFigures(a).Total ?? 0m);
+        return decimal.Round(total, 6, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>B25: şirket, Taslak / Düzeltme istendi durumundaki raporun toplamını güncel veriden yeniden hesaplatır.</summary>
+    [HttpPost("{id:guid}/recalculate")]
+    public async Task<IActionResult> Recalculate(Guid id, CancellationToken token)
+    {
+        var (user, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        var report = await db.EmissionReports.FirstOrDefaultAsync(r => r.Id == id && r.CompanyId == org.Id, token);
+        if (report is null) return NotFound();
+        if (!report.IsEditable) return Conflict(new { message = "Only a report in Draft or Under Revision status can be recalculated." });
+        var (reason, current) = await StaleAsync(report, token);
+        if (current is null)
+            return Conflict(new { message = reason ?? "The report total could not be recalculated." });
+        report.Total = current.Value;
+        report.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(token);
+        return Ok(await DetailAsync(report.Id, user, org));
+    }
+
     // ===================== S1: Oluşturma =====================
     /// <summary>S1 — yeni ER (Taslak, revizyon 1). Total dönemin sefer hesap kayıtlarından türetilir (M3).</summary>
     [HttpPost]
@@ -488,6 +552,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             return await RejectAndCommit(StatusCodes.Status409Conflict, "Önce bu rejim için yetkili doğrulayıcı atayın.",
                 req.Note ?? "Atanmış doğrulayıcı yok.");
 
+        // B25: dayandığı veri değişmiş rapor doğrulayıcıya gönderilemez (önce yeniden hesaplanmalı)
+        if (trigger == ErTrigger.Gonder && (await StaleAsync(report)).reason is { } stale)
+            return await RejectAndCommit(StatusCodes.Status409Conflict, stale, req.Note ?? "Rapor verisi güncel değil.");
+
         // 3) Geçiş tabloda tanımlı mı? (listelenmeyen → reddet + kaydet — YG-051)
         if (!EmissionReportWorkflow.TryNext(report.Status, trigger, out var to))
             return await RejectAndCommit(StatusCodes.Status409Conflict, $"'{report.Status}' durumunda '{trigger}' geçişi yapılamaz.",
@@ -611,7 +679,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         {
             var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
                 record.ShipId == r.ShipId && record.CompanyId == r.CompanyId && record.Period == r.Period &&
-                record.RecordedAt <= r.CreatedAt);
+                record.RecordedAt <= r.UpdatedAt);
             if (annual is not null)
             {
                 var figures = FleetController.ReadAnnualReportFigures(annual);
@@ -645,6 +713,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             company = r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag, canDelete,
             equipment, sources, canEditEquipment,
             r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
+            stale = r.IsEditable ? (await StaleAsync(r)).reason : null,
             r.PartialFrom, r.PartialTo,
             content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
             sourceVoyages,

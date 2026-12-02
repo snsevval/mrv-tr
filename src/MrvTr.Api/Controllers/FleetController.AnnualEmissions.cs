@@ -305,6 +305,9 @@ public partial class FleetController
 
     internal const string OutOfScope = "Out of scope";
 
+    /// <summary>Yıllık kaydın dayandığı sefer/liman kayıtları (otomatik doldurmanın seçtiği kaynaklar).</summary>
+    internal static Guid[] ReadAnnualSourceIds(AnnualEmission saved) => ReadAnnualDetails(saved).SourceIds;
+
     internal record AnnualReportFigures(
         decimal? Total, decimal? DistanceNm, decimal? SeaHours, decimal FuelConsumption, int SourceVoyages);
 

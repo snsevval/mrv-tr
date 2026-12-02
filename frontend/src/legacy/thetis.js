@@ -8256,7 +8256,10 @@ async function renderEmissionReportDetail(id, tab) {
     let infoHidden = null; try { infoHidden = localStorage.getItem('vrNotice:' + infoKey); } catch (e) { /* yok */ }
     const infoBand = role === 'verifier' && report.status === 'Gonderildi' && !infoHidden
       ? `<div class="cfg-band info cfg-band-x er-info-band"><input type="checkbox" class="band-chk" aria-label="Select message"><b>ℹ Info!</b> ${erSubmittedText(report.shipName || ship?.name || '', report)}<button type="button" class="cfg-band-close" data-er-infox aria-label="Close">×</button></div>` : '';
-    detail.innerHTML = `${infoBand}<div class="bar">
+    // B25: rapor oluşturulduktan sonra veri değişti — gönderim sunucuda engellenir; şirket yeniden hesaplatır
+    const staleBand = report.stale ? `<div class="cfg-band warn er-stale-band"><b>⚠ Warning!</b> ${esc(report.stale)}${
+      role === 'company' && report.editable ? ' <button type="button" class="btn" data-er-recalc>Recalculate report</button>' : ''}</div>` : '';
+    detail.innerHTML = `${infoBand}${staleBand}<div class="bar">
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${!ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
@@ -8448,6 +8451,12 @@ async function renderEmissionReportDetail(id, tab) {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
     if (isFeu && feuClick(button, event)) return;
+    if (button.hasAttribute('data-er-recalc')) {
+      button.disabled = true;
+      api.recalculateReport(id).then(next => { report = next; if (detail.isConnected) { draw(); erFlashStatus(detail); } toast('The report total has been recalculated from the current data.'); })
+        .catch(e => { button.disabled = false; toast((e && e.message) || 'The report could not be recalculated.'); });
+      return;
+    }
     if (button.hasAttribute('data-er-genver')) {
       const n = (report.events || []).filter(e => !e.rejected && (e.note || '').startsWith(ER_DOCV)).length;
       openGenerateVersion(isFeu ? 'Generate FEU RP document version' : 'Generate ER document version', report, n, async obs => {

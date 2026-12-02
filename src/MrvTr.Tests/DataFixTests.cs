@@ -52,4 +52,52 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         await SaveAnnual(sirket, "9127459", 2019, ManualRow("EU–EU", 10), ManualRow("Out of scope", 100));
         Assert.Equal(inScopeOnly, await ReportTotal(sirket, "9127459", 2019));
     }
+
+    private static object Voyage(string dep, string arr, decimal mass) => new
+    {
+        departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = dep, arrivalDate = arr,
+        distanceNm = 3000, seaHours = 190, etsYear = 2018, iceClass = false,
+        fuels = new[] { new { fuelKey = "HFO", mass, category = "EU–EU" } },
+    };
+
+    private static async Task<Guid[]> VoyageIds(HttpClient c, string imo, int year) =>
+        J(await c.GetStringAsync($"/api/fleet/ships/{imo}/voyages")).GetProperty("voyages").EnumerateArray()
+            .Where(v => v.GetProperty("departureDate").GetString()!.StartsWith(year.ToString()))
+            .Select(v => v.GetProperty("id").GetGuid()).ToArray();
+
+    /// <summary>B25: rapor oluşturulduktan sonra eklenen sefer fark edilir; rapor gönderilemez, güncel veriden yeniden hesaplanır.</summary>
+    [Fact]
+    public async Task B25_report_detects_data_added_after_creation_and_blocks_submission_until_recalculated()
+    {
+        var sirket = await LoginAsync("sirket");
+        const string imo = "9126742"; const int year = 2018;
+        (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", Voyage("2018-03-01", "2018-03-04", 10))).EnsureSuccessStatusCode();
+        async Task Annual() => Assert.True((await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/annual-emissions", new
+        {
+            period = year, fromDate = "2018-01-01", toDate = "2018-12-31", partial = false, discriminateIce = false,
+            sourceIds = await VoyageIds(sirket, imo, year), manualRows = Array.Empty<object>(),
+        })).IsSuccessStatusCode);
+        await Annual();
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo, regime = "Mrv", period = year, fromAnnual = true });
+        Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        var report = J(await create.Content.ReadAsStringAsync());
+        var id = report.GetProperty("id").GetString();
+        var first = report.GetProperty("total").GetDecimal();
+        Assert.Equal(JsonValueKind.Null, report.GetProperty("stale").ValueKind);
+
+        // rapordan sonra ikinci sefer: uyarı, gönderim engeli; yıllık kayıt güncellenmeden yeniden hesaplama da olmaz
+        (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", Voyage("2018-05-01", "2018-05-04", 20))).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.String, J(await sirket.GetStringAsync($"/api/emission-reports/{id}")).GetProperty("stale").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict, (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger = "Gonder" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await sirket.PostAsync($"/api/emission-reports/{id}/recalculate", null)).StatusCode);
+
+        // yıllık kayıt yeniden doldurulunca rapor yeniden hesaplanır ve gönderilebilir
+        await Annual();
+        var recalc = await sirket.PostAsync($"/api/emission-reports/{id}/recalculate", null);
+        Assert.True(recalc.IsSuccessStatusCode, await recalc.Content.ReadAsStringAsync());
+        var updated = J(await recalc.Content.ReadAsStringAsync());
+        Assert.Equal(first * 3, updated.GetProperty("total").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, updated.GetProperty("stale").ValueKind);
+        (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger = "Gonder" })).EnsureSuccessStatusCode();
+    }
 }
