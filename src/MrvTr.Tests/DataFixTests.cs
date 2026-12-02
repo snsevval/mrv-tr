@@ -196,4 +196,15 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         // başka şirket bu içeriği okuyamaz
         Assert.Equal(HttpStatusCode.NotFound, (await (await LoginAsync("digersirket")).GetAsync($"/api/emission-reports/{id}/versions/{verified.GetProperty("id").GetString()}")).StatusCode);
     }
+
+    /// <summary>B4: zorunlu gemi bilgileri eksik gemide izleme planı açılamaz.</summary>
+    [Fact]
+    public async Task B4_monitoring_plan_requires_mandatory_ship_particulars()
+    {
+        var sirket = await LoginAsync("sirket");
+        (await sirket.PostAsJsonAsync("/api/fleet/ships", new { imo = "9999990", name = "NO TYPE" })).EnsureSuccessStatusCode();
+        var r = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9999990", regime = "Mrv", title = "x" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        Assert.Contains("Ship type", J(await r.Content.ReadAsStringAsync()).GetProperty("message").GetString());
+    }
 }

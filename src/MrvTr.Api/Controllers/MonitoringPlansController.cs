@@ -92,6 +92,11 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
         if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        // B4: zorunlu gemi bilgileri (ad, tip, bayrak) eksikse plan açılmaz (THETIS: önce Ship sekmesi tamamlanır)
+        var missing = new[] { (period.Ship.Name, "Name"), (period.Ship.ShipType, "Ship type"), (period.Ship.Flag, "Flag") }
+            .Where(x => string.IsNullOrWhiteSpace(x.Item1)).Select(x => x.Item2).ToList();
+        if (missing.Count > 0)
+            return UnprocessableEntity(new { message = $"Please complete the mandatory ship particulars before creating a monitoring plan: {string.Join(", ", missing)}." });
 
         var prior = await db.MonitoringPlans
             .Where(p => p.ShipId == period.ShipId && p.Regime == req.Regime
@@ -647,6 +652,12 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (!authorized)
             return await Reject(plan, trigger, org, user, StatusCodes.Status403Forbidden,
                 "Bu geçiş için yetkiniz yok.", note ?? "Yetkisiz aktör.");
+
+        // H32: boş plan doğrulayıcıya gönderilmez — en az bir emisyon kaynağı (MRV) gerekir
+        if (trigger == MpTrigger.DogrulayiciyaGonder && plan.Regime == Regime.Mrv
+            && !await db.EmissionSources.AnyAsync(x => x.MonitoringPlanId == plan.Id))
+            return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
+                "The monitoring plan cannot be submitted while it is empty: add at least one emission source.", note ?? "Boş plan.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart (yoksa plan doğrulayıcıya ulaşamaz)
         if (trigger == MpTrigger.Degerlendir && !await AssignedVerifierAccredited(plan.ShipId, plan.Regime, org.Id))

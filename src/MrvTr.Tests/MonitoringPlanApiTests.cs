@@ -50,6 +50,11 @@ public class MonitoringPlanApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.Forbidden,
             (await dogrulayici.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { })).StatusCode);
 
+        // H32: boş plan gönderilemez; bir emisyon kaynağı eklenince gönderilir
+        Assert.Equal(HttpStatusCode.Conflict, (await sirket.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { })).StatusCode);
+        (await sirket.PostAsJsonAsync($"/api/monitoring-plans/{id}/sources", new { identification = "Main engine (ME1)", sourceType = "Main engine", name = "ME1" }))
+            .EnsureSuccessStatusCode();
+
         // 2) Şirket submit → Doğrulayıcıda
         var submit = await sirket.PostAsJsonAsync($"/api/monitoring-plans/{id}/submit", new { generateVersion = true });
         submit.EnsureSuccessStatusCode();
