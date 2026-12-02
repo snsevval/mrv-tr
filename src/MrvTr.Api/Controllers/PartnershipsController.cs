@@ -121,6 +121,9 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (await IsCreatedUserAsync(me)) return CreatedUserForbidden();
         if (string.IsNullOrWhiteSpace(req.CompanyRef) || string.IsNullOrWhiteSpace(req.VerifierNumber))
             return BadRequest(new { message = "Company and verifier are required." });
+        // B15: istek yalnız sistemde kayıtlı doğrulayıcıya gider (kabul eden bir doğrulayıcı kullanıcısı olmalı; aksi halde sonsuza kadar Pending)
+        if (req.VerifierId is not Guid)
+            return UnprocessableEntity(new { message = "This verifier is not registered in MRV-TR. Please ask the verifier to register before requesting a partnership." });
         // THETIS: ortaklık için doğrulayıcının akreditasyon durumu Accredited veya Pending olmalı
         // (sistemde kayıtlı doğrulayıcıda durum veritabanından okunur)
         var accreditation = req.VerifierId is Guid known

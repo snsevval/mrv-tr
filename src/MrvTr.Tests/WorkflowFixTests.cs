@@ -186,4 +186,17 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.ServiceUnavailable, r.StatusCode);
         Assert.Contains("could not be sent", J(await r.Content.ReadAsStringAsync()).GetProperty("message").GetString());
     }
+
+    /// <summary>B15: sistemde kayıtlı olmayan doğrulayıcıya ortaklık isteği gönderilemez.</summary>
+    [Fact]
+    public async Task B15_partnership_with_unregistered_verifier_is_rejected()
+    {
+        var sirket = await LoginAsync("sirket");
+        var r = await sirket.PostAsJsonAsync("/api/partnerships", new
+        {
+            companyRef = "x", companyNumber = "1", companyName = "Örnek Denizcilik", companyCountry = "Türkiye",
+            verifierNumber = "999", verifierName = "Sample Verifier Ltd", verifierCountry = "Malta", accreditation = "Accredited",
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+    }
 }

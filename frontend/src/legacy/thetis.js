@@ -1926,8 +1926,8 @@ function cfgVerifierDetails(d, c, onDone) {
   };
 }
 async function cfgAddVerifier(el, c) {
-  let directory = CFG_VERIFIER_DIRECTORY.map(([number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab]) =>
-    ({ number, name, address, city, country, accreditation, ppb, registeredBy, accNumber, nab }));
+  // B15: yalnız sistemde kayıtlı doğrulayıcılar (örnek liste yok — kimsenin kabul edemeyeceği istek gönderilmez)
+  let directory = [];
   try {   // sistemde kayıtlı (yetkili) doğrulayıcı kuruluşlar — bunların kabulü gerçek doğrulayıcı kullanıcısından gelir
     const real = (await api.authorizedVerifiers()).verifiers || [];
     // künye doğrulayıcının kendi kaydından (Number, adres, ülke, akreditasyon, NAB, Registered by)
@@ -1935,7 +1935,7 @@ async function cfgAddVerifier(el, c) {
       directory.push({ number: v.number || '', name: v.name, address: v.address || '', city: v.city || '', country: v.country || '',
         accreditation: v.accreditation || '', ppb: v.principalPlace || '', registeredBy: v.registeredBy || '', accNumber: v.accreditationNumber || '',
         nab: v.nab || '', id: v.id }); });
-  } catch (e) { /* örnek liste yeterli */ }
+  } catch (e) { /* liste boş kalır */ }
   const w = modal('Add verifier', `<div class="cfg-vsearch"><label for="cvQ">Verifier</label><input id="cvQ"><button type="button" class="btn" id="cvGo">Search</button></div>
     <table class="grid cfg-grid cfg-vgrid"><thead><tr><th></th><th>Number ↑</th><th>Name</th><th>Address</th><th>City</th><th>Country</th><th>Accreditation<br>status</th></tr></thead>
       <tbody id="cvRows"><tr><td colspan="7"></td></tr></tbody></table>
