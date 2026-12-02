@@ -131,6 +131,8 @@ public class AuthController(
             organizationId = user.OrganizationId,
             organizationName = org?.Name,
             workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
+            // Bayrak devleti = ülkesi belli Yetkili İdare KURUMU (kullanıcının profil ülkesi değil; H35)
+            flagState = org is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare } && !string.IsNullOrWhiteSpace(org.Country),
             orgRole = user.Role.ToString(),
             // THETIS mesaj panosu: doğrulayıcı kurum künyesi (principal place of business / NAB / akreditasyon) girilmemiş
             // THETIS mesaj panosu: hiç doğrulayıcı kurumu tanımlanmadı → Warning; tanımlı kurumda akreditasyon yok → Info

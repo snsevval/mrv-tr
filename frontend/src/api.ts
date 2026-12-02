@@ -29,6 +29,7 @@ export interface Me {
   createdUser?: boolean
   city?: string | null
   country?: string | null
+  flagState?: boolean
 }
 
 export interface Ship {

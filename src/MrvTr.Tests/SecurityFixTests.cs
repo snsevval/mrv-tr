@@ -90,4 +90,25 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         name.EnsureSuccessStatusCode();
         Assert.Equal(JsonValueKind.Null, J(await name.Content.ReadAsStringAsync()).GetProperty("username").ValueKind);
     }
+
+    /// <summary>H35: idarenin oluşturduğu kullanıcı profilinde ülke olsa da bayrak devleti sayılmaz; bayrak devleti kurumun ülkesine bağlıdır.</summary>
+    [Fact]
+    public async Task H35_user_created_by_authority_is_not_a_flag_state()
+    {
+        var idare = await LoginAsync("idare");
+        Assert.False(J(await idare.GetStringAsync("/api/auth/me")).GetProperty("flagState").GetBoolean());
+        (await idare.PostAsJsonAsync("/api/config/users", new
+        {
+            userName = "h35.user", fullName = "H35 User", password = "Gecici!123", email = "h35.user@example.com",
+            telephone = "123456", address = "Street 1", city = "Ankara", country = "Türkiye",
+        })).EnsureSuccessStatusCode();
+        var u = factory.CreateClient();
+        (await u.PostAsJsonAsync("/api/auth/login", new { username = "h35.user", password = "Gecici!123" })).EnsureSuccessStatusCode();
+        var me = J(await u.GetStringAsync("/api/auth/me"));
+        Assert.Equal("YetkiliIdare", me.GetProperty("workspace").GetString());
+        Assert.False(me.GetProperty("flagState").GetBoolean());
+
+        var flag = await FlagState("h35flag", "Spain");
+        Assert.True(J(await flag.GetStringAsync("/api/auth/me")).GetProperty("flagState").GetBoolean());
+    }
 }

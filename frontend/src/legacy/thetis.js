@@ -9238,7 +9238,8 @@ let CURRENT_ME = null;
 
 function applyUser(me) {
   // THETIS Flag State: kayıtla gelen (ülkesi belli) bayrak devleti hesabı; ülkesiz yetkili idare hesabı ayrı
-  const role = me.workspace === 'YetkiliIdare' && me.country ? 'flagstate' : WS_ROLE[me.workspace] || 'company';
+  // bayrak devleti kurumun ülkesine göre (sunucudaki flagState); idarenin oluşturduğu kullanıcının profil ülkesi değil (H35)
+  const role = me.workspace === 'YetkiliIdare' && me.flagState ? 'flagstate' : WS_ROLE[me.workspace] || 'company';
   state.role = role;
   document.body.dataset.role = role;   // rehber (guide.ts) role göre görev listeler
   ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
