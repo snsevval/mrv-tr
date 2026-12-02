@@ -70,6 +70,9 @@ public class MonitoringPlanXmlTests(PostgresApiFactory factory) : IClassFixture<
         var plan2 = JsonDocument.Parse(await sirket.GetStringAsync($"/api/monitoring-plans/{planId}")).RootElement;
         Assert.Single(plan2.GetProperty("sources").EnumerateArray());
         Assert.Single(plan2.GetProperty("equipment").EnumerateArray());
+        // B3: üzerine yazılan içerik kaybolmaz — yüklemeden önce otomatik belge sürümü alınır
+        Assert.Contains(plan2.GetProperty("documentVersions").EnumerateArray(),
+            v => (v.GetProperty("observations").GetString() ?? "").StartsWith("Automatic version before XML upload"));
     }
 
     [Fact]

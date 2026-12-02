@@ -82,6 +82,8 @@ public partial class MonitoringPlansController
                 else
                 {
                     target = (await db.MonitoringPlans.FindAsync(current.Id))!;
+                    // B3: üzerine yazmadan önce mevcut içerik bir belge sürümü olarak saklanır (MP revision'dan görülebilir / klonlanabilir)
+                    await AddDocumentVersionAsync(target, org, user, $"Automatic version before XML upload ({fileName}).");
                     db.MonitoringPlanEvents.Add(Event(target, target.Status, target.Status, "XmlYuklendi", org, user, false, note));
                     db.MeasurementEquipment.RemoveRange(await db.MeasurementEquipment.Where(x => x.MonitoringPlanId == target.Id).ToListAsync());
                     db.EmissionSources.RemoveRange(await db.EmissionSources.Where(x => x.MonitoringPlanId == target.Id).ToListAsync());
