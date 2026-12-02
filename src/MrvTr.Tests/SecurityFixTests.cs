@@ -38,6 +38,13 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         return c;
     }
 
+    private async Task<HttpClient> TurkiyeFlagState()
+    {
+        var c = factory.CreateClient();
+        var login = await c.PostAsJsonAsync("/api/auth/login", new { username = "h52turkiye", password = "Deneme!123" });
+        return login.IsSuccessStatusCode ? c : await FlagState("h52turkiye", "Türkiye");
+    }
+
     private static Task<HttpResponseMessage> Tr(HttpClient c, string id, string trigger) =>
         c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger, note = "Test note" });
 
@@ -66,7 +73,7 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.NotFound, (await Tr(malta, id, "IdariKararVer")).StatusCode);
 
         // Türkiye bayrak devleti: görür ama idari karar veremez
-        var turkiye = await FlagState("h52turkiye", "Türkiye");
+        var turkiye = await TurkiyeFlagState();
         Assert.Equal(HttpStatusCode.OK, (await turkiye.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Tr(turkiye, id, "IdariKararVer")).StatusCode);
 
@@ -235,5 +242,26 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         {
             (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Accredited" })).EnsureSuccessStatusCode();
         }
+    }
+
+    /// <summary>B20: bayrak devleti kendi bayrağındaki doğrulanmış raporu ve VR/DoC'yi açar (Komisyona sunulmasını beklemeden).</summary>
+    [Fact]
+    public async Task B20_flag_state_opens_verified_report_and_vr_of_its_flag()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = 2024 });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
+        (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
+
+        var flag = await TurkiyeFlagState();
+        Assert.Equal(HttpStatusCode.OK, (await flag.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await flag.GetAsync($"/api/emission-reports/{id}/verification-reports")).StatusCode);
+        var row = J(await flag.GetStringAsync("/api/ships")).GetProperty("ships").EnumerateArray().First(x => x.GetProperty("imo").GetString() == "9308182");
+        Assert.Equal(id, row.GetProperty("reportId").GetString());
+        // yalnız görüntüler; doğrulayıcı / şirket işlemi yapamaz
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(flag, id, "IdareyeSun")).StatusCode);
     }
 }

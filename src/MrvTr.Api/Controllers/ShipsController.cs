@@ -116,7 +116,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             // taslak şirket içidir; bayrak devleti gönderilmiş son MRV raporunu görür
             var reports = await db.EmissionReports
                 .Where(r => ids.Contains(r.ShipId) && r.Regime != Regime.FuelEu && r.Status != EmissionReportStatus.Taslak)
-                .Select(r => new { r.ShipId, r.Period, r.Status }).ToListAsync();
+                .Select(r => new { r.Id, r.ShipId, r.Period, r.Status }).ToListAsync();
             var rows = ships.Select(s =>
             {
                 var er = reports.Where(r => r.ShipId == s.Id).OrderByDescending(r => r.Period).FirstOrDefault();
@@ -127,6 +127,9 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                     verifier = verifiers.FirstOrDefault(v => v.ShipId == s.Id)?.verifier,
                     erStatus = er?.Status.ToString(),
                     period = er?.Period,
+                    // B20: doğrulanmış (ve sonrası) rapor bayrak devletince açılabilir; VR/DoC rapor ekranından
+                    reportId = er is { Status: EmissionReportStatus.Dogrulandi or EmissionReportStatus.IdareyeSunuldu or EmissionReportStatus.IdariKararVerildi }
+                        ? er.Id : (Guid?)null,
                 };
             }).ToList();
             return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });

@@ -784,14 +784,14 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                         || (a.StartDate.Year <= r.Period && (a.EndDate == null || a.EndDate.Value.Year > r.Period
                             || (a.EndDate.Value.Year == r.Period && a.EndDate.Value.DayOfYear > 1))))));
             case OrganizationType.YetkiliIdare:
-                q = q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
-                    || r.Status == EmissionReportStatus.IdariKararVerildi);
-                if (flagScope is not null)   // bayrak devleti: yalnız kendi bayrağındaki gemiler
+                if (flagScope is not null)   // bayrak devleti: yalnız kendi bayrağındaki gemiler; doğrulanmış rapor ve sonrası (B20)
                 {
                     var flags = flagScope;
-                    q = q.Where(r => r.Ship.Flag != null && flags.Contains(r.Ship.Flag));
+                    return q.Where(r => r.Ship.Flag != null && flags.Contains(r.Ship.Flag) && (r.Status == EmissionReportStatus.Dogrulandi
+                        || r.Status == EmissionReportStatus.IdareyeSunuldu || r.Status == EmissionReportStatus.IdariKararVerildi));
                 }
-                return q;
+                return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
+                    || r.Status == EmissionReportStatus.IdariKararVerildi);
             default:
                 return q.Where(_ => false);
         }

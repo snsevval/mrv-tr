@@ -710,7 +710,14 @@ const LIST_PAGES = {
       { key: 'verifier', label: 'Verifier', tip: true },
       { key: 'companyName', label: 'Company', tip: true },
     ],
-    actions: (btn, s) => popup(btn, '<div class="item" data-go="view">Ship <span>›</span></div>', () => {
+    // B20: doğrulanmış rapor ve VR / DoC bayrak devletince açılır (Verification Report revision sekmesinden indirilir)
+    actions: (btn, s) => popup(btn, `<div class="item" data-go="view">Ship <span>›</span></div>${s._flagReportId
+        ? `<div class="item">MRV Emission Report <span>›</span><div class="menu sub"><div class="item" data-go="er-view">View</div></div></div>
+           <div class="item">Verification Report / DoC <span>›</span><div class="menu sub"><div class="item" data-go="vr-view">View</div></div></div>`
+        : '<div class="item disabled" aria-disabled="true">MRV Emission Report</div>'}`, go => {
+      if (go === 'er-view') { location.hash = erDetailPath(s._flagReportId); return; }
+      if (go === 'vr-view') { location.hash = erDetailPath(s._flagReportId, 'verification-revision'); return; }
+      if (go !== 'view') return;
       const w = modal('Ship', `<div class="cfg-summary">${field('IMO', s.imo)}${field('Name', s.name)}${fieldHtml('Flag', flag(s.flag))}
         ${field('Ship type', s.type)}${field('Company', s.companyName)}${field('Verifier', s.verifier)}</div>`,
         '<button type="button" class="btn" id="fsClose">Close</button>', { className: 'cfg-dialog' });
@@ -9399,7 +9406,7 @@ async function loadRealShips(me) {
     } else {
       const r = await api.ships();
       list = r.ships.map((s, i) => ({ ...mapRealShip(s, i, me, [], s.company || ''),
-        verifier: s.verifier || '', erStatus: s.erStatus || '', period: s.period ? String(s.period) : '' }));
+        verifier: s.verifier || '', erStatus: s.erStatus || '', period: s.period ? String(s.period) : '', _flagReportId: s.reportId || null }));
     }
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));
