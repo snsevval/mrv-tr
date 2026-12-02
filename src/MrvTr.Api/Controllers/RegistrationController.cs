@@ -177,6 +177,13 @@ public class RegistrationController(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         log.LogInformation("[THETIS-MRV] Welcome email → {Email}: account activated, user {User}", reg.Email, username);
+        // H47: yeni bayrak devleti başvurusu sistem yöneticisine bildirilir (yasal yetki onayı bekliyor)
+        if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
+            foreach (var adminEmail in await db.Users.Where(u => u.Email != null
+                    && db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi)).Select(u => u.Email!).ToListAsync(ct))
+                await mail.SendAsync(adminEmail, "[THETIS-MRV] New Flag State account pending confirmation",
+                    $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
+                    + "<p>Please confirm or reject the legal mandate in Flag States.</p>", ct);
         // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
         await mail.SendAsync(reg.Email, "[THETIS-MRV] Activation confirmation for THETIS MRV",
             reg.RegisteringAs == OrganizationType.YetkiliIdare

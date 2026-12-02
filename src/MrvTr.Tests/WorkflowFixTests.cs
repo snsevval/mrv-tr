@@ -219,4 +219,22 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
             .Last(e => e.GetProperty("trigger").GetString() == "DuzeltmeIste");
         Assert.Contains("Fuel consumption of AE1 is missing.", ev.GetProperty("note").GetString());
     }
+
+    /// <summary>H47: yeni bayrak devleti hesabı etkinleşince sistem yöneticisine e-posta gider.</summary>
+    [Fact]
+    public async Task H47_new_flag_state_application_notifies_system_admin()
+    {
+        var c = factory.CreateClient();
+        var reg = await c.PostAsJsonAsync("/api/registration", new
+        {
+            name = "Portuguese Flag", email = "pt@flag.example", retypeEmail = "pt@flag.example", registeringAs = "Flag State",
+            telephone = "123456", address = "Street 1", city = "Lisbon", country = "Portugal", notRobot = true,
+        });
+        Assert.Equal(HttpStatusCode.Created, reg.StatusCode);
+        var link = J(await reg.Content.ReadAsStringAsync()).GetProperty("activationLink").GetString()!;
+        var before = factory.Mail?.Sent.Count ?? 0;
+        (await c.PostAsJsonAsync("/api/registration/activate", new { token = link[(link.LastIndexOf('/') + 1)..], username = "h47pt",
+            password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("New Flag State account pending confirmation"));
+    }
 }

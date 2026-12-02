@@ -29,7 +29,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
 {
     // THETIS e-posta bildirimleri: kullanıcı Config › Edit User › Email Notifications'ta ilgili mesajı seçtiyse gönderilir.
     // Sıra numaraları arayüzdeki listelerle aynı (şirket: 1 accepts, 2 re-establishes, 3 rejects, 4 revokes · doğrulayıcı: 3 requests)
-    private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierRequests = 3;
+    private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierDeleted = 2, VerifierRequests = 3;
 
     private async Task NotifyAsync(Guid orgId, int message, string text)
     {
@@ -240,6 +240,13 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         p.Status = pending ? PartnershipStatus.Cancelled : PartnershipStatus.Terminated;
         Log(p, me, "Company", pending ? "Cancel" : "Terminate");
         await db.SaveChangesAsync();
+        // H68: ortaklığı silen şirket doğrulayıcıya bildirilir (doğrulayıcı bildirimi 2: "Logged company has deleted partnership with verifier")
+        if (p.VerifierId is Guid vid)
+        {
+            var account = await db.Organizations.Where(o => o.Id == vid).Select(o => o.ParentOrganizationId ?? o.Id).FirstOrDefaultAsync();
+            if (account != Guid.Empty)
+                await NotifyAsync(account, VerifierDeleted, $"Company {p.CompanyName} has deleted the partnership with {p.VerifierName}");
+        }
         return Ok(new { status = p.Status.ToString() });
     }
 
