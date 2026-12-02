@@ -65,13 +65,25 @@ public class FeuVerificationTests(PostgresApiFactory factory) : IClassFixture<Po
             new { icb = (double?)null, bankedSurplus = 0, advanceSurplus = 0, penaltyYears = 0, nonCompliantPortCalls = 0 })).EnsureSuccessStatusCode();
         var info = J(await dogrulayici.GetStringAsync($"/api/emission-reports/{id}/icb"));
         Assert.True(info.GetProperty("canGenerate").GetBoolean());
-        var gen = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/icb", new
+        object Icb(double icb, string obs) => new
         {
             ghgIntensity = 6.94, energyExclOps = 58913.45, energyRfnbo = 0, energyOps = 1714.32, energySse = 1714.32,
-            icb = 4994.17, bankedSurplus = 0, advanceSurplus = 0, penaltyYears = 0, nonCompliantPortCalls = 0, observations = "",
-        });
+            icb, bankedSurplus = 0, advanceSurplus = 0, penaltyYears = 0, nonCompliantPortCalls = 0, observations = obs,
+        };
+        // B23: hesaplanandan farklı ICB gerekçesiz kabul edilmez; sunucu hesaplanan değeri bildirir
+        var arbitrary = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/icb", Icb(123456789, ""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, arbitrary.StatusCode);
+        var calculated = J(await arbitrary.Content.ReadAsStringAsync()).GetProperty("calculated").GetDouble();
+        var gen = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/icb", Icb(calculated, ""));
         gen.EnsureSuccessStatusCode();
         Assert.Equal("Valid", J(await gen.Content.ReadAsStringAsync()).GetProperty("status").GetString());
+        Assert.Equal(calculated, J(await gen.Content.ReadAsStringAsync()).GetProperty("icb").GetDouble());
+        // gerekçeli düzeltme kabul edilir; önceki ICB geçersiz olur (tek geçerli bakiye)
+        var fixedIcb = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/icb", Icb(calculated - 1.5, "Bunker delivery note correction"));
+        fixedIcb.EnsureSuccessStatusCode();
+        Assert.Contains("Calculated ICB", J(await fixedIcb.Content.ReadAsStringAsync()).GetProperty("observations").GetString());
+        var both = J(await dogrulayici.GetStringAsync($"/api/emission-reports/{id}/icb")).GetProperty("versions").EnumerateArray().ToList();
+        Assert.Single(both, v => v.GetProperty("status").GetString() == "Valid");
         Assert.Equal(HttpStatusCode.Forbidden, (await sirket.PostAsJsonAsync($"/api/emission-reports/{id}/icb", new { icb = 1 })).StatusCode);
 
         // FEU raporunda yeni işlem → ICB Invalid

@@ -73,6 +73,14 @@ public partial class EmissionReportsController
         return (report, string.IsNullOrWhiteSpace(user.FullName) ? user.UserName ?? "" : user.FullName, entity, null);
     }
 
+    /// <summary>FuelEU GHG yoğunluğu hedefi (gCO2eq/MJ): 91,16 referansından dönemin azaltım oranı kadar düşük.</summary>
+    internal static double FeuTarget(int year) => 91.16 * (1 - (year >= 2050 ? 0.8 : year >= 2045 ? 0.62 : year >= 2040 ? 0.31
+        : year >= 2035 ? 0.145 : year >= 2030 ? 0.06 : 0.02));
+
+    /// <summary>B23: ICB sunucuda hesaplanır = (hedef − gerçek yoğunluk) × toplam enerji / 1000 [t CO2eq].</summary>
+    internal static double ComputeIcb(int period, double ghgIntensity, double energyExclOps, double energyOps) =>
+        Math.Round((FeuTarget(period) - ghgIntensity) * (energyExclOps + energyOps) / 1000, 2);
+
     private static string? ValidateIcbInputs(double bank, double adv, int years, int calls) =>
         bank < 0 || adv < 0 || years < 0 || calls < 0 || years > 100 || calls > 100000 ? "Values must be zero or positive." : null;
 
@@ -111,13 +119,26 @@ public partial class EmissionReportsController
         if ((req.Observations ?? "").Length > 2000) return UnprocessableEntity(new { message = "Observations are too long." });
         foreach (var v in new[] { req.GhgIntensity, req.EnergyExclOps, req.EnergyRfnbo, req.EnergyOps, req.EnergySse, req.Icb })
             if (double.IsNaN(v) || double.IsInfinity(v)) return UnprocessableEntity(new { message = "Invalid values." });
+        if (req.GhgIntensity is < 0 or > 1000 || req.EnergyExclOps < 0 || req.EnergyRfnbo < 0 || req.EnergyOps < 0 || req.EnergySse < 0)
+            return UnprocessableEntity(new { message = "GHG intensity and energy amounts must be zero or positive." });
+        // B23: ICB istemciden olduğu gibi alınmaz. Doğrulayıcı THETIS'teki gibi düzeltebilir; ancak hesaplanandan
+        // farklıysa gerekçe zorunludur ve hesaplanan değer kayda not edilir.
+        var computed = ComputeIcb(report.Period, req.GhgIntensity, req.EnergyExclOps, req.EnergyOps);
+        var corrected = Math.Abs(req.Icb - computed) > 0.01;
+        if (corrected && string.IsNullOrWhiteSpace(req.Observations))
+            return UnprocessableEntity(new { message = $"The entered Initial Compliance Balance differs from the calculated value ({computed:0.00} t CO2eq). Please explain the correction in Observations.", calculated = computed });
+        var observations = corrected
+            ? $"Calculated ICB: {computed:0.00} t CO2eq; corrected by the verifier to {req.Icb:0.00}. {req.Observations!.Trim()}"
+            : string.IsNullOrWhiteSpace(req.Observations) ? null : req.Observations.Trim();
+        // Ş6 / H57: yeni ICB üretilince aynı raporun önceki geçerli ICB'leri geçersiz olur (tek geçerli bakiye)
+        await InvalidateIcbAsync(db, id);
         var icb = new InitialComplianceBalance
         {
             ReportId = id, Version = (await db.InitialComplianceBalances.Where(i => i.ReportId == id).MaxAsync(i => (int?)i.Version) ?? 0) + 1,
             Partial = report.PartialFrom is not null, Period = report.Period, CreatedBy = who, EntityName = entity,
-            Observations = string.IsNullOrWhiteSpace(req.Observations) ? null : req.Observations.Trim(),
+            Observations = observations,
             GhgIntensity = req.GhgIntensity, EnergyExclOps = req.EnergyExclOps, EnergyRfnbo = req.EnergyRfnbo, EnergyOps = req.EnergyOps,
-            EnergySse = req.EnergySse, Icb = req.Icb, BankedSurplus = req.BankedSurplus, AdvanceSurplus = req.AdvanceSurplus,
+            EnergySse = req.EnergySse, Icb = corrected ? req.Icb : computed, BankedSurplus = req.BankedSurplus, AdvanceSurplus = req.AdvanceSurplus,
             PenaltyYears = req.PenaltyYears, NonCompliantPortCalls = req.NonCompliantPortCalls,
         };
         db.InitialComplianceBalances.Add(icb);
