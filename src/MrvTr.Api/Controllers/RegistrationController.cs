@@ -29,7 +29,7 @@ public class RegistrationController(
         + "<a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a>";
     private const string NoReply = "This is an automatic email and replies will not be received.";
 
-    private string PublicUrl => (config["App:PublicUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
+    private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
     private static string H(string v) => System.Net.WebUtility.HtmlEncode(v);
     public record RegisterRequest(string? Name, string? Email, string? RetypeEmail, string? RegisteringAs, string? Telephone,
         string? Address, string? City, string? Country, bool NotRobot = false, string? Website = null);
@@ -108,6 +108,12 @@ public class RegistrationController(
             + "<p>In case the account is not activated within 24 hours, the registration will be automatically discarded and this link will no longer work.</p>"
             + (role == OrganizationType.YetkiliIdare ? "<p><b>Please, be aware that Flag state accounts will be confirmed by the System Administrator before they can be used.</b></p>" : "")
             + $"<p>{HelpDesk}<br>{NoReply}</p>", token);
+        // B11: SMTP hatası yutulmaz — kullanıcı aktivasyon e-postasının gitmediğini öğrenir
+        if (mail.LastSendFailed)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                message = "Your registration has been received, but the activation email could not be sent. Please try again later or contact the support team.",
+            });
         return Created("", new
         {
             message = "You have successfully created an account in THETIS-MRV.",

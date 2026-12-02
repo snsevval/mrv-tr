@@ -11,6 +11,8 @@ namespace MrvTr.Api.Services;
 public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null)
 {
     public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
+    /// <summary>B11: son gönderim SMTP hatasıyla başarısız oldu mu? (istek başına servis; çağıran kullanıcıya bildirir)</summary>
+    public bool LastSendFailed { get; private set; }
 
     public virtual async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
     {
@@ -36,7 +38,8 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         }
         catch (Exception ex) when (ex is SmtpException or InvalidOperationException)
         {
-            // e-posta hatası kaydı engellemez; loglanır
+            // e-posta hatası kaydı engellemez; loglanır ve çağırana bildirilir (B11)
+            LastSendFailed = true;
             log.LogError(ex, "[THETIS-MRV] e-posta gönderilemedi → {To} · {Subject}", to, subject);
         }
     }

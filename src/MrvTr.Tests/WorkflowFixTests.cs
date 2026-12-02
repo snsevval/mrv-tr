@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Tests;
@@ -136,5 +140,50 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
 
         // H40: idare VR revizyon sekmesini görür
         Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}/verification-reports")).StatusCode);
+    }
+
+    /// <summary>B26: e-posta bağlantı adresi — tanımlıysa App:PublicUrl; yoksa izinli arayüz adresi (Origin); sahte Origin kullanılmaz.</summary>
+    [Fact]
+    public void B26_public_url_uses_configured_or_allowed_origin_only()
+    {
+        Microsoft.Extensions.Configuration.IConfiguration Cfg(params (string, string)[] kv) => new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(kv.Select(x => new KeyValuePair<string, string?>(x.Item1, x.Item2))).Build();
+        Microsoft.AspNetCore.Http.HttpRequest Req(string? origin)
+        {
+            var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            ctx.Request.Scheme = "http"; ctx.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost:5080");
+            if (origin is not null) ctx.Request.Headers.Origin = origin;
+            return ctx.Request;
+        }
+        var allowed = Cfg(("Cors:Origins:0", "http://localhost:5173"));
+        Assert.Equal("http://localhost:5173", MrvTr.Api.Services.PublicUrl.Resolve(Req("http://localhost:5173"), allowed));
+        Assert.Equal("http://localhost:5080", MrvTr.Api.Services.PublicUrl.Resolve(Req("https://evil.example"), allowed));
+        Assert.Equal("https://mrv.example", MrvTr.Api.Services.PublicUrl.Resolve(Req("http://localhost:5173"),
+            Cfg(("App:PublicUrl", "https://mrv.example/"), ("Cors:Origins:0", "http://localhost:5173"))));
+    }
+
+    /// <summary>B11: SMTP hatası yutulmaz; kayıt yanıtı e-postanın gönderilemediğini söyler.</summary>
+    [Fact]
+    public async Task B11_smtp_failure_is_reported_to_the_registrant()
+    {
+        factory.CreateClient();
+        var broken = factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Email:Smtp:Host", "127.0.0.1");
+            b.UseSetting("Email:Smtp:Port", "1");
+            b.UseSetting("Email:Smtp:EnableSsl", "false");
+            b.ConfigureServices(services =>
+            {
+                foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Api.Services.EmailSender)).ToList()) services.Remove(d);
+                services.AddScoped<MrvTr.Api.Services.EmailSender>();
+            });
+        }).CreateClient();
+        var r = await broken.PostAsJsonAsync("/api/registration", new
+        {
+            name = "Mail Test", email = "b11@example.com", retypeEmail = "b11@example.com", registeringAs = "Company",
+            telephone = "123456", address = "Street 1", city = "City", country = "Türkiye", notRobot = true,
+        });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, r.StatusCode);
+        Assert.Contains("could not be sent", J(await r.Content.ReadAsStringAsync()).GetProperty("message").GetString());
     }
 }

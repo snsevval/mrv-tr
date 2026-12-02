@@ -46,6 +46,9 @@ builder.Services.AddCors(options => options.AddPolicy(SpaCorsPolicy, policy => p
     .AllowCredentials()));
 
 var app = builder.Build();
+// B26: canlıda e-posta bağlantılarının adresi açıkça tanımlanmalı (tanımsızsa isteğin adresi kullanılır)
+if (!app.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(app.Configuration["App:PublicUrl"]))
+    app.Logger.LogWarning("App:PublicUrl is not configured; email links will use the request address. Set App__PublicUrl in production.");
 var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
 var bootstrap = app.Configuration.GetSection("Bootstrap");
 var provisionFirstCompany = bootstrap.GetValue<bool>("Enabled") || !string.IsNullOrEmpty(bootstrap["Password"]);
