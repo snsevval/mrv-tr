@@ -1,0 +1,76 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using MrvTr.Infrastructure.Persistence;
+
+namespace MrvTr.Tests;
+
+/// <summary>Birleşik test raporu (2026-12-02) güvenlik bulgularının regresyon testleri.</summary>
+public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<PostgresApiFactory>
+{
+    private static JsonElement J(string s) => JsonDocument.Parse(s).RootElement;
+
+    private async Task<HttpClient> LoginAsync(string user)
+    {
+        var c = factory.CreateClient();
+        (await c.PostAsJsonAsync("/api/auth/login", new { username = user, password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
+        return c;
+    }
+
+    private async Task<HttpClient> FlagState(string user, string country)
+    {
+        var c = factory.CreateClient();
+        var email = user + "@flag.example";
+        var reg = await c.PostAsJsonAsync("/api/registration", new
+        {
+            name = user, email, retypeEmail = email, registeringAs = "Flag State", telephone = "123456", address = "Street 1", city = "City", country, notRobot = true,
+        });
+        Assert.Equal(HttpStatusCode.Created, reg.StatusCode);
+        var link = J(await reg.Content.ReadAsStringAsync()).GetProperty("activationLink").GetString()!;
+        (await c.PostAsJsonAsync("/api/registration/activate", new { token = link[(link.LastIndexOf('/') + 1)..], username = user,
+            password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
+        var admin = await LoginAsync("sistem");
+        var id = J(await admin.GetStringAsync("/api/admin/flag-states")).GetProperty("flagStates").EnumerateArray()
+            .First(x => x.GetProperty("userName").GetString() == user).GetProperty("id").GetString();
+        (await admin.PostAsync($"/api/admin/flag-states/{id}/confirm", null)).EnsureSuccessStatusCode();
+        (await c.PostAsJsonAsync("/api/auth/login", new { username = user, password = "Deneme!123" })).EnsureSuccessStatusCode();
+        return c;
+    }
+
+    private static Task<HttpResponseMessage> Tr(HttpClient c, string id, string trigger) =>
+        c.PostAsJsonAsync($"/api/emission-reports/{id}/transition", new { trigger });
+
+    /// <summary>H52: bayrak devleti yalnız kendi bayrağındaki gemilerin sunulmuş raporlarını görür; hiçbir raporda idari işlem yapamaz.</summary>
+    [Fact]
+    public async Task H52_flag_state_sees_only_its_flag_and_cannot_act_on_reports()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var idare = await LoginAsync("idare");
+
+        // Türk bayraklı ROZA A (9126742) raporu Komisyona sunulur
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2023 });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
+        (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
+        (await Tr(sirket, id, "IdareyeSun")).EnsureSuccessStatusCode();
+
+        // Malta bayrak devleti: listede yok, ayrıntı 404, işlem yapamaz
+        var malta = await FlagState("h52malta", "Malta");
+        var maltaList = J(await malta.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray();
+        Assert.DoesNotContain(maltaList, r => r.GetProperty("id").GetString() == id);
+        Assert.Equal(HttpStatusCode.NotFound, (await malta.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(malta, id, "EkBilgiIste")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(malta, id, "IdariKararVer")).StatusCode);
+
+        // Türkiye bayrak devleti: görür ama idari karar veremez
+        var turkiye = await FlagState("h52turkiye", "Türkiye");
+        Assert.Equal(HttpStatusCode.OK, (await turkiye.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(turkiye, id, "IdariKararVer")).StatusCode);
+
+        // İdare (ülkesiz Yetkili İdare) görmeye ve karar vermeye devam eder
+        Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+        Assert.Equal("IdariKararVerildi", J(await (await Tr(idare, id, "IdariKararVer")).Content.ReadAsStringAsync()).GetProperty("status").GetString());
+    }
+}

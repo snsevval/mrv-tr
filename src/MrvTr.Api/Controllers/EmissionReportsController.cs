@@ -35,7 +35,19 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         if (user is null) return (null, null, Unauthorized());
         var org = await db.Organizations.FindAsync(user.OrganizationId);
         if (org is null) return (null, null, Forbid());
+        flagScope = await FlagScopeAsync(user, org);
         return (user, org, null);
+    }
+
+    /// <summary>Bayrak devleti hesabı (ülkesi belli Yetkili İdare): yalnız kendi bayraklarındaki gemiler.
+    /// Ülkesiz Yetkili İdare (idare) için null.</summary>
+    private string[]? flagScope;
+    private async Task<string[]?> FlagScopeAsync(ApplicationUser user, Organization org)
+    {
+        if (org.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(org.Country)) return null;
+        var claims = await userManager.GetClaimsAsync(user);
+        return ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,
+            claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));
     }
 
     private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
@@ -449,7 +461,8 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         {
             OrganizationType.Sirket => report.CompanyId == org.Id && await HasActiveResponsibility(report.ShipId, org.Id, report.Regime),
             OrganizationType.Dogrulayici => await HasActiveAssignment(report.ShipId, report.Regime, org.Id),
-            OrganizationType.YetkiliIdare => true, // yetki alanı; ilk sürümde idare tek (M6'da yetki alanı daraltılır)
+            // Yalnız idare (ülkesiz Yetkili İdare) idari işlem yapar; bayrak devleti raporları yalnız görüntüler
+            OrganizationType.YetkiliIdare => string.IsNullOrWhiteSpace(org.Country),
             _ => false,
         };
         if (!authorized)
@@ -567,8 +580,14 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 // THETIS: doğrulayıcı taslak raporu da takip edebilir (salt okunur; iş akışı butonları kapalı)
                 return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime));
             case OrganizationType.YetkiliIdare:
-                return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
+                q = q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
                     || r.Status == EmissionReportStatus.IdariKararVerildi);
+                if (flagScope is not null)   // bayrak devleti: yalnız kendi bayrağındaki gemiler
+                {
+                    var flags = flagScope;
+                    q = q.Where(r => r.Ship.Flag != null && flags.Contains(r.Ship.Flag));
+                }
+                return q;
             default:
                 return q.Where(_ => false);
         }

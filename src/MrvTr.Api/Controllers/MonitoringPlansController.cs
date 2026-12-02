@@ -37,7 +37,19 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (user is null) return (null, null, Unauthorized());
         var org = await db.Organizations.FindAsync(user.OrganizationId);
         if (org is null) return (null, null, Forbid());
+        flagScope = await FlagScopeAsync(user, org);
         return (user, org, null);
+    }
+
+    /// <summary>Bayrak devleti hesabı (ülkesi belli Yetkili İdare): yalnız kendi bayraklarındaki gemiler.
+    /// Ülkesiz Yetkili İdare (idare) için null.</summary>
+    private string[]? flagScope;
+    private async Task<string[]?> FlagScopeAsync(ApplicationUser user, Organization org)
+    {
+        if (org.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(org.Country)) return null;
+        var claims = await userManager.GetClaimsAsync(user);
+        return ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,
+            claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));
     }
 
     private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
@@ -680,8 +692,14 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                     && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
                 return q.Where(p => assigned.Any(a => a.ShipId == p.ShipId && a.Regime == p.Regime));
             case OrganizationType.YetkiliIdare:
-                // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar)
-                return q.Where(p => p.Status == MonitoringPlanStatus.IdareyeSunuldu);
+                // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar); bayrak devleti yalnız kendi bayrağındaki gemiler
+                q = q.Where(p => p.Status == MonitoringPlanStatus.IdareyeSunuldu);
+                if (flagScope is not null)
+                {
+                    var flags = flagScope;
+                    q = q.Where(p => p.Ship.Flag != null && flags.Contains(p.Ship.Flag));
+                }
+                return q;
             default:
                 return q.Where(_ => false); // Sistem yönetimi iş verisi içeriğini görmez
         }
