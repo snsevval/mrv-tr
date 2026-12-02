@@ -373,8 +373,12 @@ function openBulkUpload() {
     if (!chosen) return toast('Please select a file to upload.');
     const regime = { 'MRV Monitoring Plans': 'Mrv', 'FEU Monitoring Plans': 'FuelEu' }[type];
     if (regime && CURRENT_ME) return mpXmlValidate(chosen, regime, $('#bulkValidate'), m);
-    toast(`Validating "${chosen.name}" as ${type}…`);
-    setTimeout(() => { m.close(); toast(`File validated: ${chosen.name} (${type}) — no errors found.`); }, 700);
+    // B14: diğer veri türlerinin toplu yüklemesi henüz yok — dosya işlenmeden "hatasız" denmez, açıkça söylenir
+    const w = modal('Upload data in bulk', `<div class="annual-fill-message"><span class="annual-fill-icon warn" aria-hidden="true">!</span>
+      <p>Bulk upload of <b>${esc(type)}</b> is not supported yet. The file "${esc(chosen.name)}" has <b>not</b> been processed and no data was imported.</p>
+      <p>Voyage and port emissions can be uploaded as CSV from the ship page (Voyage emissions / Port emissions › Upload file of voyage emissions).</p></div>`,
+      '<button type="button" class="btn" id="bulkNsOk">Close</button>', { stacked: true, className: 'annual-fill-dialog' });
+    $('#bulkNsOk', w.el).onclick = w.close;
   };
   $('#bulkClose').onclick = m.close;
 }

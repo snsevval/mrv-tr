@@ -158,4 +158,14 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         Assert.True(port.StatusCode == HttpStatusCode.Created, await port.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2016-04-03", "2016-04-01"))).StatusCode);
     }
+
+    /// <summary>B6: tanımsız rejimli ya da dönemsiz rapor oluşturulamaz.</summary>
+    [Fact]
+    public async Task B6_report_with_undefined_regime_or_missing_period_is_rejected()
+    {
+        var sirket = await LoginAsync("sirket");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = 99, period = 2024 })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2999 })).StatusCode);
+    }
 }

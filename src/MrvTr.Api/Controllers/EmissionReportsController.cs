@@ -154,6 +154,11 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
         if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
+        // B6: tanımsız rejim ya da dönemsiz / anlamsız dönemle rapor açılmaz (EU MRV raporlaması 2018'de başladı)
+        if (!Enum.IsDefined(req.Regime))
+            return UnprocessableEntity(new { message = "Unknown regime." });
+        if (req.Period < 2018 || req.Period > Today.Year)
+            return UnprocessableEntity(new { message = "The reporting period must be between 2018 and the current year." });
 
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
