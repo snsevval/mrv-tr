@@ -9203,6 +9203,12 @@ function route() {
   if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2], parts[3]);
   renderNav();
   const section = parts[1] || ROLES[state.role].home.split('/')[1];
+  // H73: rolün menüsünde olmayan ekran adres çubuğundan açılmaz (rapor / plan listeleri yalnız akışın kullandığı rollerde)
+  const ROUTE_EXTRA = { company: ['ereports', 'mplans'], verifier: ['ereports', 'mplans'], flagstate: ['ereports', 'mplans'] };
+  if (![...ROLES[state.role].nav, ...(ROUTE_EXTRA[state.role] || [])].includes(section)) {
+    location.replace(ROLES[state.role].home);
+    return;
+  }
   document.querySelectorAll('#privNav a').forEach(a => a.classList.toggle('active', a.dataset.nav === section));
 
   if (section === 'mycompanies' && parts[2] === 'company') renderCompany(parts[3], parts[4]);
