@@ -451,6 +451,8 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             SELECT * FROM "EmissionReports" WHERE "Id" = {id} FOR UPDATE
             """).FirstOrDefaultAsync();
         if (report is null) return NotFound();
+        // H71: aktörün göremediği kayıt yok sayılır — reddedilen deneme o kaydın geçmişine yazılmaz, varlığı da sızmaz
+        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
 
         var trigger = req.Trigger;
         var step = EmissionReportWorkflow.StepCode(report.Status, trigger);

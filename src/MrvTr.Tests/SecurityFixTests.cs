@@ -62,8 +62,8 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var maltaList = J(await malta.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray();
         Assert.DoesNotContain(maltaList, r => r.GetProperty("id").GetString() == id);
         Assert.Equal(HttpStatusCode.NotFound, (await malta.GetAsync($"/api/emission-reports/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(malta, id, "EkBilgiIste")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(malta, id, "IdariKararVer")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Tr(malta, id, "EkBilgiIste")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Tr(malta, id, "IdariKararVer")).StatusCode);
 
         // Türkiye bayrak devleti: görür ama idari karar veremez
         var turkiye = await FlagState("h52turkiye", "Türkiye");
@@ -155,5 +155,21 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
             (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Accredited" })).EnsureSuccessStatusCode();
         }
         Assert.Equal(HttpStatusCode.OK, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
+    }
+
+    /// <summary>H71: başka şirketin raporunda işlem denemesi 404 döner ve o raporun geçmişine yazılmaz.</summary>
+    [Fact]
+    public async Task H71_foreign_transition_attempt_is_not_written_to_other_companys_history()
+    {
+        var sirket = await LoginAsync("sirket");
+        var diger = await LoginAsync("digersirket");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2021 });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        int Events(JsonElement r) => r.GetProperty("events").GetArrayLength();
+        var before = Events(J(await sirket.GetStringAsync($"/api/emission-reports/{id}")));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Tr(diger, id, "Gonder")).StatusCode);
+        Assert.Equal(before, Events(J(await sirket.GetStringAsync($"/api/emission-reports/{id}"))));
     }
 }

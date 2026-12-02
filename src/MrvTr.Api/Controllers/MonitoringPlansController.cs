@@ -604,6 +604,8 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
 
         var plan = await db.MonitoringPlans.Include(p => p.Ship).FirstOrDefaultAsync(p => p.Id == id);
         if (plan is null) return NotFound();
+        // H71: aktörün göremediği plan yok sayılır — reddedilen deneme o planın geçmişine yazılmaz, varlığı da sızmaz
+        if (!await Visible(db.MonitoringPlans, org!).AnyAsync(p => p.Id == id)) return NotFound();
 
         // 1) Aktör yetkisi: doğru kurum türü + geçerli ilişki (gönderim ≠ doğrulama)
         var requiredType = MonitoringPlanWorkflow.ActorFor(trigger);
