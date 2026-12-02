@@ -15,7 +15,7 @@ namespace MrvTr.Api.Controllers;
 [ApiController]
 [Authorize]
 public class AccreditationsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    ILogger<AccreditationsController> log) : ControllerBase
+    ILogger<AccreditationsController> log, MrvTr.Api.Services.EmailSender mail) : ControllerBase
 {
     public record AccreditationRequest(string? Number, string? Nab, DateOnly? AccreditationDate, string? Observations, bool Active, bool Notify);
     public record StatusRequest(AccreditationStatus? Status);
@@ -168,6 +168,15 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
         await db.SaveChangesAsync();
         await AccreditationSync.ApplyAsync(db, a.VerifierId);
         await db.SaveChangesAsync();
+        // H48: doğrulayıcıya (kurumun ve bağlı olduğu hesabın kullanıcıları) durum değişikliği bildirilir
+        var verifier = await db.Organizations.FindAsync(a.VerifierId);
+        var orgIds = new[] { a.VerifierId, verifier?.ParentOrganizationId ?? a.VerifierId };
+        foreach (var u in await db.Users.Where(u => orgIds.Contains(u.OrganizationId) && u.Email != null).ToListAsync())
+            await mail.SendAsync(u.Email!, "[THETIS-MRV] Accreditation status changed",
+                $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>"
+                + $"<p>The System Administrator has changed the accreditation status of {System.Net.WebUtility.HtmlEncode(verifier?.Name ?? "")} "
+                + $"(accreditation number {System.Net.WebUtility.HtmlEncode(a.Number)}) to <b>{a.Status}</b>.</p>"
+                + "<p>This is an automatic email and replies will not be received.</p>");
         return Ok(new { status = a.Status.ToString() });
     }
 }

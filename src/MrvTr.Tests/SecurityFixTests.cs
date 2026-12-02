@@ -218,4 +218,22 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         (await factory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "h46itB", password = "Deneme!123" })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await flag.PostAsync($"/api/admin/flag-states/{id}/suspend", null)).StatusCode);   // yalnız sistem yöneticisi
     }
+
+    /// <summary>H48: akreditasyon durumu değişince doğrulayıcıya e-posta gider.</summary>
+    [Fact]
+    public async Task H48_accreditation_status_change_notifies_verifier()
+    {
+        var admin = await LoginAsync("sistem");
+        var accId = J(await admin.GetStringAsync("/api/admin/accreditations")).GetProperty("accreditations").EnumerateArray()
+            .First(a => a.GetProperty("number").GetString() == "AB-0343-DOG").GetProperty("id").GetString();
+        try
+        {
+            (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Pending" })).EnsureSuccessStatusCode();
+            Assert.Contains(factory.Mail!.Sent, m => m.Subject == "[THETIS-MRV] Accreditation status changed");
+        }
+        finally
+        {
+            (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Accredited" })).EnsureSuccessStatusCode();
+        }
+    }
 }

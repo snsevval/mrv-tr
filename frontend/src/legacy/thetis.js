@@ -2190,6 +2190,8 @@ async function renderAdminAccreditations() {
   box.querySelectorAll('[data-adm-acc]').forEach(s => s.onchange = async () => {
     const a = list[Number(s.dataset.admAcc)];
     if (!s.value) { s.value = a.status || ''; return; }
+    // H48: durum seçilince hemen kaydedilmez; onay istenir, doğrulayıcıya e-postayla bildirilir
+    if (!window.confirm(`${a.verifier} (${a.number})\nChange the accreditation status from "${ACC_STATUS_LABEL[a.status] || 'not set'}" to "${ACC_STATUS_LABEL[s.value]}"?\nThe verifier will be informed by email.`)) { s.value = a.status || ''; return; }
     try { await api.setAccreditationStatus(a.id, s.value); toast(`${a.verifier}: ${ACC_STATUS_LABEL[s.value]}`); renderAdminAccreditations(); }
     catch (e) { toast((e && e.message) || 'The status could not be changed.'); s.value = a.status || ''; }
   });
