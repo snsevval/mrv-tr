@@ -5964,16 +5964,20 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   // Durum geçişleri → THETIS onay penceresi ("Generate MP document version" kutusu) → sunucudaki durum makinesi
   const MPN = feu ? 'Fuel EU Monitoring Plan' : 'Monitoring Plan';
   // genCheck: THETIS "Assessed" penceresinde yeni sürüm üretimi önerilir (kutu işaretli gelir)
-  const transition = (ep, title, text, after, withVersion = true, genCheck = false) => {
-    const w = modal(title, `<div class="mp-tr-body"><p>${text}</p>${withVersion
+  const transition = (ep, title, text, after, withVersion = true, genCheck = false, reason = null) => {
+    const w = modal(title, `<div class="mp-tr-body"><p>${text}</p>${reason ? `<label for="mpTrNote"><b>${reason.label}${reason.required ? ' *' : ''}</b></label>
+      <textarea id="mpTrNote" rows="4" maxlength="1500" style="width:100%;box-sizing:border-box"></textarea>` : ''}${withVersion
       ? `<p>Please indicate if a new document version should be generated and confirm the status change.</p><label class="mp-tr-chk"><input type="checkbox" id="mpTrGen"${genCheck ? ' checked' : ''}> Generate MP document version</label>` : ''}
       <p class="er-create-error" id="mpTrErr" role="alert" hidden></p></div>`,
       '<button type="button" class="btn" id="mpTrYes">Confirm</button><button type="button" class="btn" id="mpTrNo">Cancel</button>',
       { className: 'mp-src-dialog' });
     $('#mpTrNo', w.el).onclick = w.close;
     $('#mpTrYes', w.el).onclick = async () => {
-      const b = $('#mpTrYes', w.el), err = $('#mpTrErr', w.el); b.disabled = true; err.hidden = true;
-      try { await api.planAction(planId, ep, undefined, !!$('#mpTrGen', w.el)?.checked); w.close(); await loadRealShips(CURRENT_ME); (after || rerender)(); }
+      const b = $('#mpTrYes', w.el), err = $('#mpTrErr', w.el);
+      const note = ($('#mpTrNote', w.el)?.value || '').trim();
+      if (reason?.required && !note) { err.textContent = `Please fill in: ${reason.label}.`; err.hidden = false; return; }
+      b.disabled = true; err.hidden = true;
+      try { await api.planAction(planId, ep, note || undefined, !!$('#mpTrGen', w.el)?.checked); w.close(); await loadRealShips(CURRENT_ME); (after || rerender)(); }
       catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'The action could not be completed.'; err.hidden = false; }
     };
   };
@@ -5982,10 +5986,10 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
      <p>Company will not be able to amend its ${MPN} content while the plan is submitted to the verifier.`); });
   $('#mpAssess')?.addEventListener('click', () => { if (canV('Degerlendir')) transition('assess', 'Assessed',
     `${MPN} status will be changed to <b>Assessed</b>.</p>
-     <p>You will not be able to amend the ${MPN} while the plan is Assessed.`, undefined, true, true); });
+     <p>You will not be able to amend the ${MPN} while the plan is Assessed.`, undefined, true, true, { label: 'Comments for the company', required: false }); });
   $('#mpReqRevision')?.addEventListener('click', () => { if (canV('RevizyonIste')) transition('request-revision', 'Submit to Company',
     `${MPN} status will be changed to <b>Under Revision</b>.</p>
-     <p>Company will be able to amend its ${MPN} content and submit it to the verifier again.`); });
+     <p>Company will be able to amend its ${MPN} content and submit it to the verifier again.`, undefined, true, false, { label: 'Reason (sent to the company)', required: true }); });
   $('#mpRevise')?.addEventListener('click', () => { if (can('RevizyonaAl')) transition('revise', 'Revise plan',
     `${MPN} status will be changed to <b>Under Revision</b>.</p>
      <p>After the amendments the plan must be submitted to the verifier again for assessment.`); });
@@ -7412,11 +7416,12 @@ const ER_ACTIONS = {
 };
 const ER_TRIG_TR = {
   SurumUretildi: 'Document version generated',
-  Olusturuldu: 'Oluşturuldu', Gonder: 'Gönderildi', DogrulamayaBasla: 'Doğrulamaya alındı',
-  DuzeltmeIste: 'Düzeltme istendi', OlumsuzSonucla: 'Olumsuz sonuçlandırıldı', Dogrula: 'Doğrulandı',
-  YenidenDuzenle: 'Yeniden düzenlendi', IdareyeSun: 'İdareye sunuldu', EkBilgiIste: 'Ek bilgi istendi',
-  EkBilgiYanitla: 'Ek bilgi yanıtlandı', KararOncesiDuzeltmeIste: 'Karar öncesi düzeltme istendi',
-  IdariKararVer: 'İdari karar verildi', KararSonrasiDuzelt: 'Karar sonrası düzeltildi',
+  // arayüz dili İngilizce (THETIS) — geçmiş tablosu da İngilizce
+  Olusturuldu: 'Created', Gonder: 'Submitted to Verifier', DogrulamayaBasla: 'Verification started',
+  DuzeltmeIste: 'Returned to Company', OlumsuzSonucla: 'Verified as Not Compliant', Dogrula: 'Verified as Satisfactory',
+  YenidenDuzenle: 'Revised by Company', IdareyeSun: 'Submitted to Commission', EkBilgiIste: 'Additional information requested',
+  EkBilgiYanitla: 'Additional information provided', KararOncesiDuzeltmeIste: 'Correction requested before decision',
+  IdariKararVer: 'Administrative decision taken', KararSonrasiDuzelt: 'Corrected after decision',
 };
 
 const ER_DETAIL_TABS = [
@@ -7506,16 +7511,24 @@ function openErDelete(report, after) {
   };
 }
 
+// H33: olay notundaki gerekçe/yanıt (belge sürümü notunda üçüncü alan; teknik kayıt notları gösterilmez)
+function erEventComment(e) {
+  const n = String(e.note || '');
+  if (!n || e.rejected) return '';
+  if (n.startsWith(ER_DOCV)) return (n.split('|')[2] || '').trim();
+  return ['DuzeltmeIste', 'OlumsuzSonucla', 'Dogrula', 'EkBilgiIste', 'EkBilgiYanitla', 'KararOncesiDuzeltmeIste', 'IdariKararVer'].includes(e.trigger) ? n : '';
+}
 function erDetailHistory(events) {
   if (!events?.length) return erDetailEmpty('No events recorded.');
   return `<div class="tablewrap er-detail-history"><table class="calc">
     <thead><tr><th scope="col">Date</th><th scope="col">Action</th><th scope="col">Status</th>
-      <th scope="col">Revision</th><th scope="col">Organisation</th></tr></thead>
+      <th scope="col">Revision</th><th scope="col">Organisation</th><th scope="col">Comments</th></tr></thead>
     <tbody>${events.map(event => `<tr>
       <td class="l">${esc(event.at ? mpTime(event.at) : '—')}</td>
       <td class="l">${esc(ER_TRIG_TR[event.trigger] || event.trigger)}${event.rejected ? ' (rejected)' : ''}</td>
       <td class="l">${esc(erDetailStatus(event.from))} → ${esc(erDetailStatus(event.to))}</td>
       <td>${esc(event.revisionAfter)}</td><td class="l">${esc(event.actorOrgName || '—')}</td>
+      <td class="l">${esc(erEventComment(event))}</td>
     </tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -8613,20 +8626,27 @@ async function renderEmissionReportDetail(id, tab) {
         DuzeltmeIste: ['Submit to Company', 'Under Revision', 'Company will be able to amend the report and submit it again to the verifier.'],
       }[erTransition];
       const RN = isFeu ? 'FuelEU Report' : 'Emission Report';
+      const reasonRequired = ['DuzeltmeIste', 'OlumsuzSonucla'].includes(erTransition);
       const why = isFeu ? V[2].replace('Emission report', 'FuelEU Report').replace('Monitoring Plan', 'FuelEU Monitoring Plan') : V[2];
       const m = modal(V[0], `<div class="er-confirm">
           <p>${RN} status will be changed to <b>${V[1]}</b>.</p><p>${why}</p>
           ${isFeu ? '<p>Please confirm the status change. A FuelEU Report document version will be generated.</p>' : `
           <p>Please indicate if a new document version should be generated and confirm the status change.</p>
-          <label class="l"><input type="checkbox" id="erGenVer" checked> Generate ER document version</label>`}</div>`,
+          <label class="l"><input type="checkbox" id="erGenVer" checked> Generate ER document version</label>`}
+          ${erTransition === 'DogrulamayaBasla' ? '' : `<label class="l" for="erVNote"><b>${reasonRequired ? 'Reason (sent to the company) *' : 'Comments for the company'}</b></label>
+          <textarea id="erVNote" rows="4" maxlength="1500" style="width:100%;box-sizing:border-box"></textarea>
+          <p class="er-create-error" id="erVErr" role="alert" hidden></p>`}</div>`,
         '<button type="button" class="btn dark" id="erVOk">Confirm</button><button type="button" class="btn" id="erVCancel">Cancel</button>');
       $('#erVCancel').onclick = m.close;
       $('#erVOk').onclick = () => {
+        // H33: iade / olumsuz sonuçta gerekçe zorunlu; şirkete e-postayla iletilir ve rapor geçmişinde görünür
+        const comment = ($('#erVNote', m.el)?.value || '').replace(/\|/g, '/').trim();
+        if (reasonRequired && !comment) { const e = $('#erVErr', m.el); e.textContent = 'Please enter the reason.'; e.hidden = false; return; }
         const genVer = isFeu ? true : $('#erGenVer').checked;
         m.close();
         const user = (CURRENT_ME && (CURRENT_ME.fullName || CURRENT_ME.userName)) || '';
         perform(button, async () => {
-          report = await api.reportTransition(id, erTransition, genVer ? `${ER_DOCV}|${user}` : undefined);
+          report = await api.reportTransition(id, erTransition, genVer ? `${ER_DOCV}|${user}|${comment}` : (comment || undefined));
           if (CURRENT_ME) loadRealShips(CURRENT_ME);
           if (!detail.isConnected) return;
           if (genVer && tab !== 'report-revision') { erFlashNext = true; location.hash = erDetailPath(id, 'report-revision'); return; }

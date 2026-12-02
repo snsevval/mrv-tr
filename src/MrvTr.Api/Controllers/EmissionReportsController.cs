@@ -42,6 +42,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         [ErTrigger.KararOncesiDuzeltmeIste] = "correction requested by the Administering Authority before decision",
         [ErTrigger.IdariKararVer] = "administrative decision taken",
         [ErTrigger.EkBilgiYanitla] = "the company responded to the additional information request",
+        // H33 / H69: doğrulayıcı kararları şirkete bildirilir (iade / olumsuz sonuç gerekçesiyle)
+        [ErTrigger.DuzeltmeIste] = "returned to the company by the verifier",
+        [ErTrigger.OlumsuzSonucla] = "verified as not compliant",
+        [ErTrigger.Dogrula] = "verified as satisfactory",
     };
 
     private async Task NotifyTransitionAsync(EmissionReport report, ErTrigger trigger, string? note)
@@ -54,6 +58,8 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 && o.Type == OrganizationType.YetkiliIdare && (o.Country == null || o.Country == ""))).Select(u => u.Email!).ToListAsync()
             : await db.Users.Where(u => u.OrganizationId == report.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
         var subject = $"[THETIS-MRV] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}";
+        // belge sürümü işaretli notta gerekçe üçüncü alandır ("ER document version generated|kullanıcı|gerekçe")
+        if (note is not null && note.StartsWith("ER document version generated")) note = note.Split('|').ElementAtOrDefault(2);
         foreach (var email in to.Distinct())
             await mail.SendAsync(email, subject, $"<p>Emission report of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) for {report.Period}: "
                 + $"{System.Net.WebUtility.HtmlEncode(title)}.</p><p><b>Details:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>"

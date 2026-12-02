@@ -199,4 +199,24 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
     }
+
+    /// <summary>H33 / H69: doğrulayıcının iade gerekçesi şirkete e-postayla gider ve rapor geçmişinde kalır.</summary>
+    [Fact]
+    public async Task H33_verifier_return_reason_is_sent_to_company()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2022 });
+        Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
+        var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
+        (await Tr(dogrulayici, id, "DogrulamayaBasla")).EnsureSuccessStatusCode();
+        var before = factory.Mail?.Sent.Count ?? 0;
+        (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/transition",
+            new { trigger = "DuzeltmeIste", note = "ER document version generated|Verifier|Fuel consumption of AE1 is missing." })).EnsureSuccessStatusCode();
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("returned to the company"));
+        var ev = J(await sirket.GetStringAsync($"/api/emission-reports/{id}")).GetProperty("events").EnumerateArray()
+            .Last(e => e.GetProperty("trigger").GetString() == "DuzeltmeIste");
+        Assert.Contains("Fuel consumption of AE1 is missing.", ev.GetProperty("note").GetString());
+    }
 }

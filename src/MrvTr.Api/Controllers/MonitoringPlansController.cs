@@ -20,7 +20,8 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/monitoring-plans")]
-public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
+    MrvTr.Api.Services.EmailSender mail) : ControllerBase
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -597,6 +598,33 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (changed) await db.SaveChangesAsync();
     }
 
+    /// <summary>H69 / H33: plan durum değişikliği karşı tarafa bildirilir (doğrulayıcı kararı + gerekçe şirkete; gönderim doğrulayıcıya).</summary>
+    private async Task NotifyPlanAsync(MonitoringPlan plan, MpTrigger trigger, string? note)
+    {
+        var title = trigger switch
+        {
+            MpTrigger.DogrulayiciyaGonder => "submitted to the verifier",
+            MpTrigger.Degerlendir => "assessed by the verifier",
+            MpTrigger.RevizyonIste => "returned to the company by the verifier",
+            MpTrigger.IdareyeSun => "submitted to the Administering Authority",
+            _ => null,
+        };
+        if (title is null) return;
+        var ship = await db.Ships.AsNoTracking().Where(x => x.Id == plan.ShipId).Select(x => new { x.Name, x.Imo }).FirstAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        List<string> to = trigger == MpTrigger.DogrulayiciyaGonder
+            ? await db.Users.Where(u => u.Email != null && db.VerifierAssignments.Any(a => a.ShipId == plan.ShipId && a.Regime == plan.Regime
+                    && a.StartDate <= today && (a.EndDate == null || a.EndDate > today)
+                    && (u.OrganizationId == a.VerifierId || u.OrganizationId == a.Verifier.ParentOrganizationId)))
+                .Select(u => u.Email!).ToListAsync()
+            : await db.Users.Where(u => u.OrganizationId == plan.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
+        var subject = $"[THETIS-MRV] Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}";
+        foreach (var email in to.Distinct())
+            await mail.SendAsync(email, subject, $"<p>The monitoring plan of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) has been {title}.</p>"
+                + (string.IsNullOrWhiteSpace(note) ? "" : $"<p><b>Comments:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>")
+                + "<p>This is an automatic email and replies will not be received.</p>");
+    }
+
     private async Task<IActionResult> TransitionAsync(Guid id, MpTrigger trigger, string? note, bool generateVersion)
     {
         var (user, org, error) = await ActorAsync();
@@ -640,6 +668,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         // belge sürümü yalnız onay penceresinde "Generate MP document version" işaretlendiyse (THETIS)
         if (generateVersion && to != MonitoringPlanStatus.Silindi) await AddDocumentVersionAsync(plan, org, user, note);
         await db.SaveChangesAsync();
+        await NotifyPlanAsync(plan, trigger, note);
         return Ok(await DetailAsync(plan.Id, user, org));
     }
 
