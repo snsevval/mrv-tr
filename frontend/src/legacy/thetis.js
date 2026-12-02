@@ -8871,7 +8871,9 @@ function openFeuVrDialog(reportId, info, v, onSaved) {
     <div class="tabs cfg-mtabs vr-tabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button>
       ${FEU_VR_TABS.map(([k, l]) => `<button type="button" data-vr-tab="${k}">${l}</button>`).join('')}</div>
     <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
-      ${row('MP Reference', `<select id="fvMp">${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
+      ${row('MP Reference', `<select id="fvMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
+      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="fvMpOut"${x.mpNotInThetis || !(info.mpReferences || []).length ? ' checked' : ''}> MP not in THETIS MRV</label>
+        <button type="button" class="acc-tip" data-tip="Select when the FuelEU monitoring plan assessed by the verifier is not recorded in THETIS MRV.">?</button></div></div>
       ${row('FuelEU Report', esc(x.erReference || info.erReference || ''))}${row('Reporting Period', esc(info.period))}
       ${row('FuelEU Report Status', esc(erDetailStatus(x.erStatus || info.erStatus)))}
       ${row('VR Date', `<input type="date" id="fvDate" value="${esc(x.vrDate || '')}">`, true)}
@@ -8901,12 +8903,16 @@ function openFeuVrDialog(reportId, info, v, onSaved) {
     FEU_VR_TABS.forEach(([k]) => { $(`#fv_${k}`, el).value = p[k] || ''; });
     toast(`Fields updated from VR version ${p.version}`);
   };
+  $('#fvMpOut', el).onchange = e => { $('#fvMp', el).disabled = e.target.checked; if (e.target.checked) $('#fvMp', el).value = ''; };
+  if ($('#fvMpOut', el).checked) $('#fvMp', el).disabled = true;
   $('#fvSave', el).onclick = async () => {
     const err = $('#fvErr', el), val = s => $(s, el).value;
-    const body = { mpReference: val('#fvMp') || null, mpNotInThetis: false, vrDate: val('#fvDate') || null, vrSignatory: val('#fvSig') || null,
+    // B16: FuelEU izleme planı sistemde yoksa "MP not in THETIS MRV" ile VR üretilebilir (çıkmaz kalmaz)
+    const fvOut = $('#fvMpOut', el).checked;
+    const body = { mpReference: fvOut ? null : val('#fvMp') || null, mpNotInThetis: fvOut, vrDate: val('#fvDate') || null, vrSignatory: val('#fvSig') || null,
       standardsUsed: val('#fvStd'), leadAuditor: val('#fvLead'), auditors: val('#fvAud'), observations: val('#fvObs'),
       ...Object.fromEntries(FEU_VR_TABS.map(([k]) => [k, val(`#fv_${k}`)])) };
-    const miss = [[!body.mpReference, 'MP Reference'], [!body.vrDate, 'VR Date']].filter(([b]) => b).map(([, l]) => l);
+    const miss = [[!body.mpReference && !body.mpNotInThetis, 'MP Reference'], [!body.vrDate, 'VR Date']].filter(([b]) => b).map(([, l]) => l);
     const showErr = t => { $('[data-vr-tab="part"]', el).click(); err.textContent = t; err.hidden = false; };
     if (miss.length) return showErr('Please fill in the mandatory fields: ' + miss.join(', '));
     try { await api.saveVerificationReport(reportId, body, v?.id); m.close(); toast(v ? 'Verification report version saved' : 'Verification report version generated'); onSaved(); }
