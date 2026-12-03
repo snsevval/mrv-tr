@@ -973,6 +973,10 @@ export const api = {
   // trigger: Gonder | DogrulamayaBasla | DuzeltmeIste | OlumsuzSonucla | Dogrula | YenidenDuzenle
   //          | IdareyeSun | EkBilgiIste | EkBilgiYanitla | KararOncesiDuzeltmeIste | IdariKararVer | KararSonrasiDuzelt
   /** B1: belge sürümünün / geçişin saklanan rapor içeriği. */
+  /** Raporun güncel içeriği, sürüm belgesiyle aynı biçimde (resmî PDF çıktısı). */
+  async reportCurrentDocument(id: string): Promise<Record<string, unknown>> {
+    return ok(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/document`, opts))
+  },
   async reportVersionSnapshot(id: string, eventId: string): Promise<Record<string, unknown>> {
     return ok(await fetch(`/api/emission-reports/${encodeURIComponent(id)}/versions/${encodeURIComponent(eventId)}`, opts))
   },

@@ -168,6 +168,24 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
         var sources = await db.EmissionSources.AsNoTracking()
             .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
+        // Resmî belge: raporun dayandığı sefer / liman emisyonları ve yıllık göstergeler de sürümle birlikte saklanır
+        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
+        var records = await db.CalculationRecords.AsNoTracking()
+            .Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
+            .Select(x => new { x.VoyageId, x.Total }).ToListAsync();
+        var ids = records.Select(x => x.VoyageId).Distinct().ToList();
+        var voyages = (await db.Voyages.AsNoTracking().Include(v => v.FuelEntries).Where(v => ids.Contains(v.Id)).ToListAsync())
+            .OrderBy(v => v.DepartureDate).ThenBy(v => v.DepartureTime)
+            .Select(v => new
+            {
+                v.DeparturePort, v.ArrivalPort, departure = v.DepartureDate, v.DepartureTime, arrival = v.ArrivalDate, v.ArrivalTime,
+                category = string.Join(", ", v.FuelEntries.Select(f => f.Category).Distinct()),
+                fuel = string.Join(", ", v.FuelEntries.Select(f => $"{f.FuelKey} {f.Mass.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} t")),
+                v.DistanceNm, co2eq = records.Where(x => x.VoyageId == v.Id).Sum(x => x.Total),
+            }).ToList();
+        var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking()
+            .SingleOrDefaultAsync(a => a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period) : null;
+        var figures = annual is null ? null : FleetController.ReadAnnualReportFigures(annual);
         return System.Text.Json.JsonSerializer.Serialize(new
         {
             capturedAt = DateTime.UtcNow, status = r.Status.ToString(), r.Revision, regime = r.Regime.ToString(), r.Period, r.Total,
@@ -176,7 +194,19 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
             equipment = equipment.Select(x => new { x.Name, x.AppliedTo, x.TechnicalDescription }),
             sources = sources.Select(EmissionSourceItem.From),
+            voyages,
+            annual = figures is null ? null : new { figures.Total, figures.DistanceNm, figures.SeaHours, figures.FuelConsumption, figures.SourceVoyages },
         }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    }
+
+    /// <summary>Raporun güncel içeriği, sürüm belgesiyle aynı biçimde (resmî PDF çıktısı için).</summary>
+    [HttpGet("{id:guid}/document")]
+    public async Task<IActionResult> CurrentDocument(Guid id)
+    {
+        var (_, org, error) = await ActorAsync();
+        if (error is not null) return error;
+        var report = await Visible(db.EmissionReports, org!).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+        return report is null ? NotFound() : Content(await SnapshotAsync(report), "application/json");
     }
 
     /// <summary>B1: belge sürümünün / geçişin saklanan içeriği (rapor görünürlüğüne bağlı).</summary>

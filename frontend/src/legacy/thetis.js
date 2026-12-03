@@ -1,6 +1,7 @@
 // @ts-nocheck
 /* index.html THETIS-MRV prototipinden BİREBİR taşındı. Görsel/davranış 1:1. */
 import { api } from '../api'
+import { pdfTable, pdfFromHtml, pdfFromElement } from './pdf.js'
 
 export function boot() {
 /* ===================== Data ===================== */
@@ -486,6 +487,14 @@ document.addEventListener('click', () => {
 /* ===================== Exports ===================== */
 const colText = c => c.text || c.label;
 const colValue = (c, r) => c.value ? c.value(r) : r[c.key] ?? '';
+// Gerçek PDF (yazdırma penceresi değil): tablo, belge HTML'i ya da ekran bölümü
+async function pdfRun(fn, ...args) {
+  toast('Generating PDF…');
+  try { await fn(...args); } catch (e) { toast((e && e.message) || 'The PDF could not be generated.'); }
+}
+const exportPdf = (cols, rows, name, title) => pdfRun(pdfTable, title || String(name).replace(/\.\w+$/, ''), cols.map(colText), rows.map(r => cols.map(c => colValue(c, r))), name);
+const pagePdf = (el, title, filename) => pdfRun(pdfFromElement, el, { title, filename: filename || title });
+const htmlPdf = (html, title, filename) => pdfRun(pdfFromHtml, html, { title, filename: filename || title });
 function exportCsv(cols, rows, name) {
   const lines = [cols.map(colText), ...rows.map(r => cols.map(c => colValue(c, r)))]
     .map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
@@ -539,8 +548,8 @@ document.addEventListener('click', e => {
   const tables = host ? [...host.querySelectorAll('table')].filter(t => !a.closest('.pager').contains(t)) : [];
   const table = tables[tables.length - 1];
   const type = a.textContent.trim().toLowerCase();
-  if (type === 'pdf') { window.print(); return; }
   if (!table) { toast('There is no data to export.'); return; }
+  if (type === 'pdf') { pagePdf(table, document.querySelector('#view h2, #view .wsec-title, .overlay:last-of-type .modal h3')?.textContent?.trim() || 'MRV-TR export', 'export'); return; }
   const head = [...table.querySelectorAll('thead tr:last-child th')].map(th => th.innerText.trim());
   const body = [...table.querySelectorAll('tbody tr')].filter(tr => !/No records found/i.test(tr.innerText))
     .map(tr => [...tr.children].map(td => td.innerText.trim()));
@@ -987,7 +996,7 @@ function renderListPage(pid) {
   $('#pgInput').onchange = e => { S.page = Math.max(1, Math.min(pages, +e.target.value || 1)); rerender(); };
   view.querySelectorAll('[data-export]').forEach(a => a.onclick = () => {
     const type = a.dataset.export;
-    if (type === 'pdf') window.print();
+    if (type === 'pdf') exportPdf(P.cols, all, `${pid}.pdf`, P.title || { myfleet: 'My Fleet', mycompanies: 'My Companies', flagfleet: 'My Fleet', emissionReport: 'CO2 Emission Report', 'emission-report': 'CO2 Emission Report' }[pid] || pid);
     else if (type === 'xls') exportXls(P.cols, all, `${pid}.xls`);
     else exportCsv(P.cols, all, `${pid}.csv`);
   });
@@ -1298,7 +1307,7 @@ function renderShipEdit(imo, tab) {
   </section>`;
   bindMessageBoard('myfleet');
   $('#toFleet').onclick = () => { location.hash = '#private/myfleet'; };
-  $('#printBtn').onclick = () => window.print();
+  $('#printBtn').onclick = () => pagePdf($('#view'), `Ship ${s.name || ''} (IMO ${s.imo || ''})`, `ship_${s.imo || ''}`);
   // Download: Monitoring plan (MP revision sekmesi) · Emission report (Report revision) · Verification report / DoC · Ship data (CSV)
   $('#dlBtn').onclick = e => {
     e.stopPropagation();
@@ -1543,7 +1552,7 @@ function renderConfig(tab) {
       { key: 'expiryDate', label: 'Expiry date', value: u => fmtDMY(u.expiryDate) || '' }, { key: 'status', label: 'Status' }];
     body.querySelectorAll('[data-cfg-exp]').forEach(a => a.onclick = () => {
       const t = a.dataset.cfgExp;
-      if (t === 'pdf') window.print();
+      if (t === 'pdf') exportPdf(USER_COLS, shownUsers, 'users.pdf', 'Users');
       else if (t === 'xls') exportXls(USER_COLS, shownUsers, 'users.xls');
       else exportCsv(USER_COLS, shownUsers, 'users.csv');
     });
@@ -2976,7 +2985,7 @@ function renderVoyageEmissions(imo, box, company) {
     const type = e.target.dataset.export;
     if (type === 'csv') exportCsv(VOYAGE_EMISSION_COLUMNS, filtered, `${imo}-voyage-emissions.csv`);
     if (type === 'xls') exportXls(VOYAGE_EMISSION_COLUMNS, filtered, `${imo}-voyage-emissions.xls`);
-    if (type === 'pdf') { body.innerHTML = rowsHtml(filtered); try { window.print(); } finally { draw(); } }
+    if (type === 'pdf') exportPdf(VOYAGE_EMISSION_COLUMNS, filtered, `${imo}-voyage-emissions.pdf`, `Voyage emissions — IMO ${imo}`);
   };
   deleteSelected.onclick = () => remove([...selected]);
   deleteAll.onclick = () => remove(rows.map(row => row.id));
@@ -3194,10 +3203,7 @@ function renderPortEmissions(imo, box, company) {
     const type = e.target.dataset.export;
     if (type === 'csv') exportCsv(PORT_EMISSION_COLUMNS, filtered, `${imo}-port-emissions.csv`);
     if (type === 'xls') exportXls(PORT_EMISSION_COLUMNS, filtered, `${imo}-port-emissions.xls`);
-    if (type === 'pdf') {
-      body.innerHTML = rowsHtml(filtered);
-      try { window.print(); } finally { draw(); }
-    }
+    if (type === 'pdf') exportPdf(PORT_EMISSION_COLUMNS, filtered, `${imo}-port-emissions.pdf`, `Port emissions — IMO ${imo}`);
   };
   deleteSelected.onclick = () => remove([...selected]);
   deleteAll.onclick = () => remove(rows.map(row => row.id));
@@ -4076,10 +4082,7 @@ async function renderAnnualEmissions(imo, box, company) {
     const columns = ANNUAL_LIST_COLUMNS.map(column => ({ ...column, label: column.unit ? `${column.label} [${column.unit}]` : column.label }));
     if (type === 'csv') exportCsv(columns, filtered, `${imo}-annual-emissions.csv`);
     if (type === 'xls') exportXls(columns, filtered, `${imo}-annual-emissions.xls`);
-    if (type === 'pdf') {
-      body.innerHTML = rowsHtml(filtered);
-      try { window.print(); } finally { draw(); }
-    }
+    if (type === 'pdf') exportPdf(columns, filtered, `${imo}-annual-emissions.pdf`, `Annual emissions — IMO ${imo}`);
   };
   add.onclick = async () => {
     if (loadError?.status === 401) { openLogin(); return; }
@@ -4636,7 +4639,7 @@ function renderCompany(id, tab) {
     location.hash = `#private/mycompanies/company/${c.id}/${b.dataset.tab}`;
   });
   $('#backBtn').onclick = () => { location.hash = '#private/mycompanies'; };
-  $('#printBtn').onclick = () => window.print();
+  $('#printBtn').onclick = () => pagePdf($('#view'), `Company ${c.name || ''}`, `company_${c.name || ''}`);
   $('#histBtn').onclick = () => toast('No data history for this company.');
   $('#cerBtn').onclick = e => {
     e.stopPropagation();
@@ -4957,7 +4960,7 @@ function renderMonitoringPlan(shipId, mpId, tab) {
   $('#reportsMenu').onclick = e => { e.stopPropagation(); openShipEmissionReportMenu(e.currentTarget, String(s.imo)); };
   view.querySelectorAll('[data-mp-action]').forEach(b => b.onclick = () => {
     const action = b.dataset.mpAction;
-    if (action === 'Print to PDF') return window.print();
+    if (action === 'Print to PDF') return pagePdf($('#view'), `Monitoring Plan ${mp.ship.name || ''}`);
     if (action === 'Delete' && !confirm(`Delete the monitoring plan of ${mp.ship.name}?`)) return;
     toast(`${action} — ${mp.ship.name}`);
   });
@@ -5784,10 +5787,7 @@ function mpDocTables(plan, mp) {
     + procs;
 }
 function openMpWindow(title, body) {
-  const win = window.open('', '_blank');
-  if (!win) { toast('Allow pop-ups to open the document.'); return; }
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${MP_DOC_CSS}</style></head><body>${body}</body></html>`);
-  win.document.close();
+  htmlPdf(body, title, title);   // gerçek PDF belgesi
 }
 // Actions › Download: resmi izleme planı belgesi (o sürümün anlık görüntüsü)
 function openMpDocument(plan, ship, R, doc, verifier, mp) {
@@ -6249,8 +6249,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       ...docs.slice().reverse().map(d => [fmtAt(d.at), d.version, MP_STATUS_EN[d.status] || d.status, d.userName || '', MP_ENTITY_EN[d.entityType] || d.entityType, d.entityName || '', d.observations || ''])];
     // H75: PDF yazdırır, XLS Excel dosyası, CSV metin dosyası indirir (hepsi CSV değil)
     const type = a.dataset.docvExport;
-    if (type === 'pdf') { window.print(); return; }
     const cols = rows[0].map((label, k) => ({ key: String(k), label }));
+    if (type === 'pdf') { exportPdf(cols, rows.slice(1).map(r => Object.fromEntries(r.map((v, k) => [String(k), v]))), `mp-revision-${imo}.pdf`, `MP revision — IMO ${imo}`); return; }
     const data = rows.slice(1).map(r => Object.fromEntries(r.map((v, k) => [String(k), v])));
     if (type === 'xls') exportXls(cols, data, `mp-revision-${imo}.xls`);
     else exportCsv(cols, data, `mp-revision-${imo}.csv`);
@@ -7654,32 +7654,48 @@ const ER_NOTE_ACTIONS = {
   IdariKararVer: ['Administrative decision', 'Decision', 'The report status will be changed to <b>Administrative decision taken</b>. The company is notified by email.'],
   EkBilgiYanitla: ['Respond to information request', 'Your response', 'Your response is recorded in the report history and sent to the Administering Authority by email.'],
 };
-// B1: saklanan rapor sürümünü yazdırılabilir belge olarak aç (resmî çıktı ekran dökümü değil, o sürümün içeriği)
+// B1: saklanan rapor sürümünü resmî PDF belgesi olarak indir (ekran dökümü değil, o sürümün içeriği)
+// Güncel rapor da aynı biçimde sunucudan alınır (sefer emisyonları ve yıllık göstergeler dahil)
+async function erCurrentDocument(id) {
+  try { return await api.reportCurrentDocument(id); } catch (e) { toast((e && e.message) || 'The report could not be loaded.'); return null; }
+}
+const ER_DOC_LABEL = { name: 'Name', appliedTo: 'Applied to', technicalDescription: 'Technical description', type: 'Type', sourceType: 'Source type',
+  sourceClass: 'Source class', fuels: 'Fuel types', fuelTypes: 'Fuel types', identification: 'Identification', power: 'Rated power [kW]', year: 'Year of installation' };
+const erDocLabel = k => ER_DOC_LABEL[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
 function erPrintSnapshot(s, version) {
+  if (!s) return;
+  const n = (v, d = 2) => v == null || v === '' ? '' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   const rowsOf = list => {
     const items = (list || []).map(x => Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'id')));
     if (!items.length) return '<p>No records.</p>';
     const keys = Object.keys(items[0]);
-    const cell = v => esc(v == null ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v);
-    return `<table><thead><tr>${keys.map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${items.map(x => `<tr>${keys.map(k => `<td>${cell(x[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const cell = v => esc(v == null ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? Object.values(v).filter(x => x != null && x !== '').join(', ') : v);
+    return `<table><thead><tr>${keys.map(k => `<th>${esc(erDocLabel(k))}</th>`).join('')}</tr></thead><tbody>${items.map(x => `<tr>${keys.map(k => `<td>${cell(x[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   };
+  const kv = rows => `<table class="kv"><tbody>${rows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>${esc(v ?? '')}</td></tr>`).join('')}</tbody></table>`;
   const st = ER_DETAIL_STATUS[s.status] || s.status;
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Emission Report ${esc(s.ship?.imo || '')} ${esc(s.period)} v${esc(version)}</title>
-    <style>body{font:13px/1.45 Verdana,sans-serif;margin:24px;color:#111}h1{font-size:18px}h2{font-size:14px;margin-top:20px}table{border-collapse:collapse;width:100%}
-    th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef2f4}.kv td:first-child{width:260px;font-weight:bold}</style></head><body>
-    <h1>${esc(s.regime === 'FuelEu' ? 'FuelEU Report' : 'Emission Report')} — document version ${esc(version)}</h1>
-    <table class="kv"><tbody>
-      <tr><td>Ship</td><td>${esc(s.ship?.name || '')} (IMO ${esc(s.ship?.imo || '')})</td></tr><tr><td>Flag</td><td>${esc(s.ship?.flag || '')}</td></tr>
-      <tr><td>Company</td><td>${esc(s.company || '')}</td></tr><tr><td>Reporting period</td><td>${esc(s.period)}${s.partialFrom ? ` (${esc(fmtDMY(s.partialFrom))} – ${esc(fmtDMY(s.partialTo))})` : ''}</td></tr>
-      <tr><td>Status at this version</td><td>${esc(st)}</td></tr><tr><td>Revision</td><td>${esc(s.revision)}</td></tr>
-      <tr><td>Total CO₂eq emissions [m tonnes]</td><td>${esc(Number(s.total).toLocaleString('en-US', { maximumFractionDigits: 2 }))}</td></tr>
-      <tr><td>Content captured at</td><td>${esc(new Date(s.capturedAt).toISOString().replace('T', ' ').slice(0, 16))} UTC</td></tr>
-    </tbody></table>
-    <h2>Measuring equipment</h2>${rowsOf(s.equipment)}<h2>Emission sources</h2>${rowsOf(s.sources)}
-    </body></html>`;
-  const w = window.open('', '_blank');
-  if (!w) { toast('Please allow pop-ups to download the document version.'); return; }
-  w.document.write(html); w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+  const feu = s.regime === 'FuelEu';
+  const a = s.annual;
+  const voyages = s.voyages || [];
+  const dt = (d, t) => [d ? fmtDMY(d) : '', t || ''].filter(Boolean).join(' ');
+  const html = `
+    <h1>${esc(feu ? 'FuelEU Report' : 'Emission Report')} — document version ${esc(version)}</h1>
+    ${kv([['Ship', `${s.ship?.name || ''} (IMO ${s.ship?.imo || ''})`], ['Ship type', s.ship?.shipType || ''], ['Flag', s.ship?.flag || ''], ['Company', s.company || ''],
+      ['Reporting period', `${s.period}${s.partialFrom ? ` (${fmtDMY(s.partialFrom)} – ${fmtDMY(s.partialTo)})` : ''}`],
+      ['Status at this version', st], ['Revision', s.revision], ['Content captured at', `${new Date(s.capturedAt).toISOString().replace('T', ' ').slice(0, 16)} UTC`]])}
+    <h2>Annual monitoring results</h2>
+    ${kv([['Total CO₂eq emissions [m tonnes]', n(s.total)],
+      ...(a ? [['Total fuel consumption [m tonnes]', n(a.fuelConsumption)], ['Distance travelled [n miles]', n(a.distanceNm)], ['Time spent at sea [hours]', n(a.seaHours)],
+        ['Voyages and port calls included', a.sourceVoyages]] : []),
+      ['Voyages and port calls in this report', voyages.length]])}
+    <h2>Emissions per voyage and port call</h2>
+    ${voyages.length ? `<table><thead><tr><th>Departure port</th><th>Departure (ATD)</th><th>Arrival port</th><th>Arrival (ATA)</th><th>Category</th><th>Fuel</th>
+        <th>Distance [n miles]</th><th>CO₂eq [m tonnes]</th></tr></thead><tbody>${voyages.map(v => `<tr><td>${esc(v.departurePort)}</td><td>${esc(dt(v.departure, v.departureTime))}</td>
+        <td>${esc(v.arrivalPort)}</td><td>${esc(dt(v.arrival, v.arrivalTime))}</td><td>${esc(v.category)}</td><td>${esc(v.fuel)}</td><td>${n(v.distanceNm, 0)}</td><td>${n(v.co2eq)}</td></tr>`).join('')}
+        <tr><th colspan="7">Total</th><th>${n(voyages.reduce((t, v) => t + (+v.co2eq || 0), 0))}</th></tr></tbody></table>` : '<p>No records.</p>'}
+    <h2>Measuring equipment</h2>${rowsOf(s.equipment)}<h2>Emission sources</h2>${rowsOf(s.sources)}`;
+  htmlPdf(html, `${feu ? 'FuelEU Report' : 'Emission Report'} ${s.ship?.name || ''} ${s.period} — version ${version}`,
+    `emission_report_${s.ship?.imo || ''}_${s.period}_${/^current/.test(String(version)) ? 'current' : 'v' + version}`);
 }
 const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label, value, html]) =>
   `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
@@ -8783,7 +8799,7 @@ async function renderEmissionReportDetail(id, tab) {
         const list = [...(sh?._ers || []), ...(sh?._feus || [])];
         const items = (list.length ? list : [report]).map(r => `<div class="item" data-go="${esc(r.id)}">${esc(r.regime === 'FuelEu' ? 'FEU' : 'MRV')} ${esc(r.period)}${r.id === report.id ? ' (current)' : ''}</div>`).join('');
         popup(button, items, go => { if (go !== report.id) location.hash = erDetailPath(go); });
-      } else popup(button, '<div class="item" data-go="open">Print to PDF</div>', () => window.print());
+      } else popup(button, '<div class="item" data-go="open">Print to PDF</div>', async () => erPrintSnapshot(await erCurrentDocument(id), `current (revision ${report.revision})`));
     } else if (button.hasAttribute('data-er-history')) {
       const history = modal('Data history', erDetailHistory(report.events), '<button type="button" class="btn" data-er-close>Close</button>');
       $('[data-er-close]', history.el).onclick = history.close;
@@ -8794,7 +8810,10 @@ async function renderEmissionReportDetail(id, tab) {
       popup(button, '<div class="item" data-go="download">Download</div><div class="item disabled">Edit</div><div class="item disabled">Delete</div>',
         async go => {
           if (go !== 'download') return;
-          if (!hasSnap || !evId) { window.print(); return; }
+          if (!hasSnap || !evId) {
+            toast('The content of this version was not stored (created before versioning). The current report is exported instead.');
+            erPrintSnapshot(await erCurrentDocument(id), `current (revision ${report.revision})`); return;
+          }
           try { erPrintSnapshot(await api.reportVersionSnapshot(id, evId), ver); }
           catch (e) { toast((e && e.message) || 'The document version could not be loaded.'); }
         });
@@ -9263,16 +9282,9 @@ function vrPrint(info, v, kind) {
         pair('Reporting period', info.period) + pair('Emission Report', v.erReference) + pair('Verification Report', `Version ${v.version}, generated on ${vrD(v.createdAt.slice(0, 10))}`))}
       ${shipBlock}${coBlock}${signed(v.docSignatory, v.docIssueDate)}`;
   }
-  const w = window.open('', '_blank');
-  if (!w) { toast('Please allow pop-ups to download the document.'); return; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${kind === 'vr' ? `verification_report_revision_${v.version}` : `document_of_compliance_${v.version}`}</title>
-    <style>body{font:12px/1.45 Arial,sans-serif;color:#222;max-width:760px;margin:24px auto;padding:0 20px}h1{text-align:center;font-size:17px;font-weight:400;margin:24px 0 10px}
-    h3{font-size:11px;font-weight:600;border-bottom:1px solid #444;padding-bottom:3px;margin:22px 0 8px}h4{font-size:11px;text-decoration:underline;font-weight:400;margin:14px 0 4px}
-    .c{text-align:center;margin:6px 0}.top{display:flex;justify-content:space-between;align-items:flex-start}.top img{max-height:60px;max-width:220px}.vaddr{text-align:right;font-size:10px}
-    .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}td{padding:1px 6px 1px 0;vertical-align:top}td.k{color:#555;width:46%;font-size:10px}.t{white-space:pre-wrap}
-    .sig{margin:40px 0 0 50%;font-size:11px}.sig .line{border-bottom:1px solid #444;height:18px;margin-bottom:6px}.foot{margin-top:30px;font-size:10px;color:#555}</style></head>
-    <body>${body}<script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
+  // gerçek PDF belgesi (yazdırma penceresi değil)
+  htmlPdf(body, kind === 'vr' ? `${s.name} — Verification Report v${v.version}` : `${s.name} — Document of Compliance`,
+    kind === 'vr' ? `verification_report_revision_${v.version}` : `document_of_compliance_${v.version}`);
 }
 
 function renderEmissionReports() {
