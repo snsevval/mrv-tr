@@ -16,7 +16,7 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [Route("api/admin/flag-states")]
 public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    MrvTr.Api.Services.EmailSender mail) : ControllerBase
+    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
 {
     private async Task<IActionResult?> AdminOnly()
     {
@@ -76,6 +76,7 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
                 $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>"
                 + $"<p>System Administrator has confirmed your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
                 + "You can now log in in THETIS MRV.</p><p>This is an automatic email and replies will not be received.</p>");
+        await board.ToOrganizationAsync(id, MessageLevel.Info, $"The System Administrator has confirmed your legal mandate as representative of {org.Country}'s flag(s).");
         return Ok(new { confirmed = true });
     }
 

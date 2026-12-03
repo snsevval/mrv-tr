@@ -604,6 +604,30 @@ export const api = {
   async flagStateAction(id: string, action: 'reject' | 'suspend' | 'reactivate'): Promise<void> {
     await ok(await fetch(`/api/admin/flag-states/${encodeURIComponent(id)}/${action}`, jsonPost({})))
   },
+  // H50: sistem yöneticisinin hesap yönetimi
+  async adminUsers(): Promise<{ users: AdminUser[] }> {
+    return ok<{ users: AdminUser[] }>(await fetch('/api/admin/users', opts))
+  },
+  async adminUserHistory(id: string): Promise<{ events: { at: string, action: string, byUserName: string, reason: string | null }[] }> {
+    return ok(await fetch(`/api/admin/users/${encodeURIComponent(id)}/history`, opts))
+  },
+  /** action: suspend | reactivate | unlock | send-password-reset */
+  async adminUserAction(id: string, action: string, reason?: string): Promise<{ status?: string, message?: string }> {
+    return ok(await fetch(`/api/admin/users/${encodeURIComponent(id)}/${action}`, jsonPost({ reason })))
+  },
+  // H19 / H67: mesaj panosu ve duyurular
+  async messages(): Promise<{ active: BoardMessage[], history: BoardMessage[] }> {
+    return ok(await fetch('/api/messages', opts))
+  },
+  async dismissMessages(ids: string[]): Promise<{ dismissed: number }> {
+    return ok(await fetch('/api/messages/dismiss', jsonPost({ ids })))
+  },
+  async announcements(): Promise<{ announcements: { id: string, level: string, text: string, audience: string, createdAt: string, byUserName: string, recipients: number }[] }> {
+    return ok(await fetch('/api/admin/announcements', opts))
+  },
+  async announce(body: { text: string, level: string, audience: string }): Promise<{ id: string, recipients: number }> {
+    return ok(await fetch('/api/admin/announcements', jsonPost(body)))
+  },
   async adminAccreditations(): Promise<{ accreditations: AdminAccreditation[] }> {
     return ok<{ accreditations: AdminAccreditation[] }>(await fetch('/api/admin/accreditations', opts))
   },
@@ -1000,4 +1024,12 @@ export const WORKSPACE_TR: Record<Workspace, string> = {
   Dogrulayici: 'Doğrulayıcı',
   YetkiliIdare: 'Yetkili İdare',
   SistemYonetimi: 'Sistem Yönetimi',
+}
+
+export interface AdminUser {
+  id: string, userName: string, name: string | null, email: string | null, organization: string | null, organizationType: string,
+  role: string, created: boolean, lastLogin: string | null, expiryDate: string | null, status: string, isMe: boolean, managedInFlagStates: boolean,
+}
+export interface BoardMessage {
+  id: string, level: 'Info' | 'Warning' | 'Error', text: string, link: string | null, createdAt: string, dismissedAt: string | null, announcement: boolean,
 }

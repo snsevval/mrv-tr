@@ -19,9 +19,13 @@ builder.Services.AddOpenApi();
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MrvTr.Api.Services.EmailSender>();
+builder.Services.AddScoped<MrvTr.Api.Services.MessageBoard>();
 // Şifreleme anahtarları veritabanında: bulut sunucusu yeniden başlasa da oturumlar ve sıfırlama bağlantıları geçerli kalır
 builder.Services.AddDataProtection().SetApplicationName("mrv-tr")
     .PersistKeysToDbContext<MrvTr.Infrastructure.Persistence.MrvTrDbContext>();
+
+// H50: askıya alınan / parolası değişen kullanıcının açık oturumu en geç 1 dakikada düşer (güvenlik damgası denetimi)
+builder.Services.Configure<Microsoft.AspNetCore.Identity.SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(1));
 
 // Çerez tabanlı kimlik: API olduğumuz için redirect yerine 401/403 döneriz
 builder.Services.ConfigureApplicationCookie(options =>

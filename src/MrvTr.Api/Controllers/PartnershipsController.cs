@@ -25,13 +25,13 @@ public record ObservationRequest(string? Observation);
 [Authorize]
 [Route("api/partnerships")]
 public class PartnershipsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    MrvTr.Api.Services.EmailSender mail) : ControllerBase
+    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
 {
     // THETIS e-posta bildirimleri: kullanıcı Config › Edit User › Email Notifications'ta ilgili mesajı seçtiyse gönderilir.
     // Sıra numaraları arayüzdeki listelerle aynı (şirket: 1 accepts, 2 re-establishes, 3 rejects, 4 revokes · doğrulayıcı: 3 requests)
     private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierDeleted = 1, VerifierRequests = 3;
 
-    private async Task NotifyAsync(Guid orgId, int message, string text)
+    private async Task NotifyAsync(Guid orgId, int message, string text, MessageLevel level = MessageLevel.Info)
     {
         var users = await db.Users.Where(u => u.OrganizationId == orgId && u.Email != null).Select(u => new { u.Id, u.Email }).ToListAsync();
         var ids = users.Select(u => u.Id).ToList();
@@ -42,6 +42,8 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
             + "For additional support please contact THETIS-MRV support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
             await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
+        // H19: e-posta aboneliğinden bağımsız olarak kurumun bütün kullanıcılarının panosuna düşer
+        await board.ToOrganizationAsync(orgId, level, text + ".", "#private/config");
     }
 
     private async Task<(ApplicationUser? me, Organization? org)> CurrentAsync()
@@ -206,7 +208,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (to == PartnershipStatus.Revoked) await CloseAssignmentsAsync(p);
         await db.SaveChangesAsync();
         await (to == PartnershipStatus.Revoked
-            ? NotifyAsync(p.CompanyId, CompanyRevokes, $"Verifier {p.VerifierName} has revoked the partnership with {p.CompanyName}")
+            ? NotifyAsync(p.CompanyId, CompanyRevokes, $"Verifier {p.VerifierName} has revoked the partnership with {p.CompanyName}", MessageLevel.Warning)
             : NotifyAsync(p.CompanyId, CompanyReestablishes, $"Verifier {p.VerifierName} has re-established the partnership with {p.CompanyName}"));
         return Ok(Dto(p));
     }
@@ -237,7 +239,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         // THETIS: "[THETIS-MRV] Verifier X has accepted your partnership request"
         await (accept
             ? NotifyAsync(p.CompanyId, CompanyAccepts, $"Verifier {p.VerifierName} has accepted your partnership request")
-            : NotifyAsync(p.CompanyId, CompanyRejects, $"Verifier {p.VerifierName} has rejected your partnership request"));
+            : NotifyAsync(p.CompanyId, CompanyRejects, $"Verifier {p.VerifierName} has rejected your partnership request", MessageLevel.Warning));
         return Ok(Dto(p));
     }
 
@@ -271,7 +273,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         {
             var account = await db.Organizations.Where(o => o.Id == vid).Select(o => o.ParentOrganizationId ?? o.Id).FirstOrDefaultAsync();
             if (account != Guid.Empty)
-                await NotifyAsync(account, VerifierDeleted, $"Company {p.CompanyName} has deleted the partnership with {p.VerifierName}");
+                await NotifyAsync(account, VerifierDeleted, $"Company {p.CompanyName} has deleted the partnership with {p.VerifierName}", MessageLevel.Warning);
         }
         return Ok(new { status = p.Status.ToString() });
     }

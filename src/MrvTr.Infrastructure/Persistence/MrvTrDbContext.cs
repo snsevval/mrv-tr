@@ -37,6 +37,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<MrvTr.Domain.Reporting.VerificationReport> VerificationReports => Set<MrvTr.Domain.Reporting.VerificationReport>();
     public DbSet<MrvTr.Domain.Reporting.InitialComplianceBalance> InitialComplianceBalances => Set<MrvTr.Domain.Reporting.InitialComplianceBalance>();
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
+    public DbSet<AccountEvent> AccountEvents => Set<AccountEvent>();
+    public DbSet<UserMessage> UserMessages => Set<UserMessage>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
@@ -152,6 +155,29 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         {
             e.Property(x => x.UserName).HasMaxLength(256);
             e.Property(x => x.Entity).HasMaxLength(40);
+        });
+        // H50: hesap işlemleri denetim kaydı
+        builder.Entity<AccountEvent>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.Property(x => x.Action).HasMaxLength(40);
+            e.Property(x => x.ByUserName).HasMaxLength(256);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.HasIndex(x => new { x.UserId, x.At });
+        });
+        // H19 / H67: mesaj panosu ve duyurular
+        builder.Entity<UserMessage>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(450);
+            e.Property(x => x.Text).HasMaxLength(2000);
+            e.Property(x => x.Link).HasMaxLength(300);
+            e.HasIndex(x => new { x.UserId, x.DismissedAt, x.CreatedAt });
+        });
+        builder.Entity<Announcement>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(2000);
+            e.Property(x => x.Audience).HasMaxLength(40);
+            e.Property(x => x.ByUserName).HasMaxLength(256);
         });
 
         builder.Entity<VerifierAuthorization>(e =>

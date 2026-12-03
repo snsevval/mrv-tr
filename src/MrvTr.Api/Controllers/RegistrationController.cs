@@ -23,6 +23,7 @@ public class RegistrationController(
     IWebHostEnvironment env,
     IConfiguration config,
     MrvTr.Api.Services.EmailSender mail,
+    MrvTr.Api.Services.MessageBoard board,
     ILogger<RegistrationController> log) : ControllerBase
 {
     private const string HelpDesk = "If you need any further support please contact THETIS MRV Help Desk through the email "
@@ -196,6 +197,10 @@ public class RegistrationController(
                 await mail.SendAsync(adminEmail, "[THETIS-MRV] New Flag State account pending confirmation",
                     $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
                     + "<p>Please confirm or reject the legal mandate in Flag States.</p>", ct);
+        if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
+            await board.ToUsersAsync(await db.Users.Where(u => db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi))
+                .Select(u => u.Id).ToListAsync(ct), MessageLevel.Warning,
+                $"New Flag State account pending confirmation: {reg.Name} ({reg.Country}).", "#private/flagstates");
         // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
         await mail.SendAsync(reg.Email, "[THETIS-MRV] Activation confirmation for THETIS MRV",
             reg.RegisteringAs == OrganizationType.YetkiliIdare

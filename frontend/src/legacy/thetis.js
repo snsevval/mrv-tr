@@ -570,14 +570,23 @@ const ICONS = {
 };
 const mbState = { open: false, filter: 'all' };
 
+// H19 / H67: oturum açmış kullanıcıda pano sunucudaki mesajları gösterir (sistem olayları + yönetici duyuruları);
+// oturumsuz prototip ekranlarında eski örnek mesajlar kalır.
+const BOARD = { active: [], history: [], at: 0, loading: null };
+const LEVEL_SEV = { Info: 'info', Warning: 'warn', Error: 'err' };
+const SEV_TEXT = { info: 'Info', warn: 'Warning', err: 'Error' };
+const boardMessages = pid => CURRENT_ME
+  ? BOARD.active.map(m => ({ id: m.id, sev: LEVEL_SEV[m.level] || 'info', text: m.text, link: m.link, at: m.createdAt }))
+  : (MESSAGES[pid] || []);
 function messageBoardHtml(pid) {
-  const msgs = MESSAGES[pid] || [];
+  const msgs = boardMessages(pid);
   const count = s => msgs.filter(m => s === 'all' || m.sev === s).length;
   const shown = msgs.filter(m => mbState.filter === 'all' || m.sev === mbState.filter);
+  const stamp = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
   return `
-  <section class="mb${mbState.open ? ' open' : ''}">
+  <section class="mb${mbState.open ? ' open' : ''}" data-pid="${esc(pid)}">
     <div class="mb-head">
-      <button class="mb-toggle" id="mbToggle" aria-label="Show or hide messages"><span class="chev"></span></button>
+      <button class="mb-toggle" id="mbToggle" aria-label="Show or hide messages" aria-expanded="${mbState.open}"><span class="chev"></span></button>
       <span class="mb-title" id="mbTitle">Message Boards</span>
       ${SEVERITIES.map(([s, l]) => `<button class="mb-pill ${s}${mbState.filter === s ? ' on' : ''}" data-sev="${s}">${ICONS[s] || ''}${l}<span class="cnt">${count(s)}</span></button>`).join('')}
       <span class="mb-tools">
@@ -587,40 +596,67 @@ function messageBoardHtml(pid) {
     </div>
     <div class="mb-body">${shown.map(m => `
       <div class="mb-row ${m.sev}">
-        <input type="checkbox" class="mb-chk" data-id="${m.id}" aria-label="Select message">${ICONS[m.sev]}
-        <span class="mb-text">${esc(m.text)}</span>
-        <button class="mb-x" data-id="${m.id}" aria-label="Dismiss">×</button>
+        <input type="checkbox" class="mb-chk" data-id="${esc(m.id)}" aria-label="Select message">${ICONS[m.sev]}
+        <span class="mb-text">${m.at ? `<span class="mb-at">${esc(stamp(m.at))}</span> ` : ''}${esc(m.text)}${m.link ? ` <a class="mb-link" href="${esc(m.link)}">Open</a>` : ''}</span>
+        <button class="mb-x" data-id="${esc(m.id)}" aria-label="Dismiss">×</button>
       </div>`).join('') || '<div class="mb-empty">No messages.</div>'}
     </div>
   </section>`;
 }
-// My Fleet › Alert history: gemi uyarıları (ör. MP için zorunlu gemi bilgisi eksik)
-function openAlertHistory() {
-  const rows = SHIPS.filter(s => s.alert);
-  const w = modal('Alert history', `<table class="grid cfg-grid"><thead><tr><th>IMO</th><th>Name</th><th>Alert</th></tr></thead>
-    <tbody>${rows.length ? rows.map(s => `<tr><td>${esc(s.imo)}</td><td>${esc(s.name)}</td><td>${esc(s.alert)}</td></tr>`).join('')
-      : '<tr><td colspan="3">No records found!</td></tr>'}</tbody></table>`,
+// panoyu sayfayı yeniden çizmeden yerinde güncelle
+function redrawBoard() {
+  const sec = document.querySelector('#view section.mb'); if (!sec) return;
+  const pid = sec.dataset.pid;
+  sec.outerHTML = messageBoardHtml(pid);
+  bindMessageBoard(pid, false);
+}
+async function refreshBoard(force = false) {
+  if (!CURRENT_ME) return;
+  if (!force && BOARD.at && Date.now() - BOARD.at < 15000) return;
+  BOARD.loading ||= api.messages()
+    .then(r => { BOARD.active = r.active || []; BOARD.history = r.history || []; BOARD.at = Date.now(); })
+    .catch(() => {}).finally(() => { BOARD.loading = null; });
+  await BOARD.loading;
+  redrawBoard();
+}
+// Alert history: kapatılanlar dahil mesaj geçmişi; My Fleet'te gemi uyarıları (ör. eksik zorunlu gemi bilgisi) da
+async function openAlertHistory(pid) {
+  if (CURRENT_ME) await refreshBoard(true);
+  const hist = CURRENT_ME ? BOARD.history : (MESSAGES[pid] || []).map(m => ({ level: SEV_TEXT[m.sev], text: m.text }));
+  const stamp = v => v ? `${fmtDMY(v)} ${new Date(v).toTimeString().slice(0, 5)}` : '';
+  const ships = pid === 'myfleet' ? SHIPS.filter(s => s.alert) : [];
+  const w = modal('Alert history', `<table class="grid cfg-grid"><thead><tr><th>Date</th><th>Type</th><th>Message</th><th>Dismissed</th></tr></thead>
+      <tbody>${hist.length ? hist.map(m => `<tr><td>${esc(stamp(m.createdAt))}</td><td>${esc(m.level || '')}</td><td>${esc(m.text)}${m.link
+        ? ` <a href="${esc(m.link)}" data-ah-link>Open</a>` : ''}</td><td>${esc(stamp(m.dismissedAt))}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
+    ${ships.length ? `<h4 class="feu-icb-title">Ship alerts</h4><table class="grid cfg-grid"><thead><tr><th>IMO</th><th>Name</th><th>Alert</th></tr></thead>
+      <tbody>${ships.map(s => `<tr><td>${esc(s.imo)}</td><td>${esc(s.name)}</td><td>${esc(s.alert)}</td></tr>`).join('')}</tbody></table>` : ''}`,
     '<button type="button" class="btn" id="ahClose">Close</button>', { className: 'cfg-dialog' });
   $('#ahClose', w.el).onclick = w.close;
+  w.el.querySelectorAll('[data-ah-link]').forEach(a => a.addEventListener('click', () => w.close()));
 }
-function bindMessageBoard(pid) {
-  const toggle = () => { mbState.open = !mbState.open; route(); };
-  $('#mbToggle').onclick = toggle;
-  $('#mbTitle').onclick = toggle;
-  document.querySelectorAll('.mb-pill').forEach(p => p.onclick = () => { mbState.filter = p.dataset.sev; mbState.open = true; route(); });
-  $('#alertHistory').onclick = () => toast('No alerts in the history.');
-  const dismiss = ids => {
-    MESSAGES[pid] = MESSAGES[pid].filter(m => !ids.includes(m.id));
-    route();
+function bindMessageBoard(pid, load = true) {
+  const toggle = () => { mbState.open = !mbState.open; redrawBoard(); };
+  const head = document.querySelector('#view section.mb'); if (!head) return;
+  $('#mbToggle', head).onclick = toggle;
+  $('#mbTitle', head).onclick = toggle;
+  head.querySelectorAll('.mb-pill').forEach(p => p.onclick = () => { mbState.filter = p.dataset.sev; mbState.open = true; redrawBoard(); });
+  $('#alertHistory', head).onclick = () => openAlertHistory(pid);
+  const dismiss = async ids => {
+    if (CURRENT_ME) {
+      try { await api.dismissMessages(ids); } catch (e) { toast((e && e.message) || 'The messages could not be dismissed.'); return; }
+      BOARD.active = BOARD.active.filter(m => !ids.includes(m.id));
+      refreshBoard(true);
+    } else { MESSAGES[pid] = (MESSAGES[pid] || []).filter(m => !ids.includes(String(m.id))); redrawBoard(); }
     toast(ids.length === 1 ? 'Message dismissed.' : `${ids.length} messages dismissed.`);
   };
-  $('#dismissSel')?.addEventListener('click', () => {
-    const ids = [...document.querySelectorAll('.mb-chk:checked')].map(c => +c.dataset.id);
+  $('#dismissSel', head)?.addEventListener('click', () => {
+    const ids = [...head.querySelectorAll('.mb-chk:checked')].map(c => c.dataset.id);
     if (ids.length) return dismiss(ids);
-    mbState.open = true; route();
+    mbState.open = true; redrawBoard();
     toast('Tick the messages you want to dismiss.');
   });
-  document.querySelectorAll('.mb-x').forEach(b => b.onclick = () => dismiss([+b.dataset.id]));
+  head.querySelectorAll('.mb-x').forEach(b => b.onclick = () => dismiss([b.dataset.id]));
+  if (load) refreshBoard();
 }
 
 /* ===================== List pages (My Fleet, My Companies) ===================== */
@@ -917,7 +953,7 @@ function renderListPage(pid) {
   const rows = all.slice(from, from + state.pageSize);
 
   $('#view').innerHTML = `
-  ${P.public || pid === 'flagfleet' ? '' : pid === 'myfleet' && CURRENT_ME ? '<div class="mb-lite"><button class="btn" id="alertHistory">Alert history</button></div>' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
+  ${P.public || (pid === 'flagfleet' && !CURRENT_ME) ? '' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
   <section class="search${P.flatSearch ? ' flat' : ''}${pid === 'flagfleet' ? ' five' : ''}">
     <div class="grid">${P.filters.map(col => `<div class="col">${col.map(f => filterFieldHtml(f, S.filters[f.id])).join('')}</div>`).join('')}</div>
     <div class="actions">
@@ -947,8 +983,7 @@ function renderListPage(pid) {
   </div>
   ${P.footer ? P.footer() : ''}`;
 
-  if (pid === 'myfleet' && CURRENT_ME) $('#alertHistory').onclick = () => openAlertHistory();
-  else if (!P.public && pid !== 'flagfleet') bindMessageBoard(pid);
+  if (!P.public && (pid !== 'flagfleet' || CURRENT_ME)) bindMessageBoard(pid);
   if (pid === 'myfleet') fillPartnerBand();
   const view = $('#view');
   const rerender = () => { readFilters(); renderListPage(pid); };
@@ -2319,6 +2354,137 @@ function cfgDrawVerifierDocs(pane, v) {
 }
 
 // ---- Sistem yöneticisi: Flag State hesapları — yetkili makamlara danışarak yasal yetkiyi onaylar ----
+// H50: sistem yöneticisinin hesap yönetimi — bütün kullanıcılar; askıya al / yeniden etkinleştir / kilidi aç /
+// parola sıfırlama e-postası / işlem geçmişi. İş verisine (rapor, plan) erişim yok.
+const ADM_USER_STATUS_CLASS = { Active: 'adm-ok', Suspended: 'adm-bad', Locked: 'adm-bad', Expired: 'adm-warn', 'Flag State not confirmed': 'adm-warn' };
+const ADM_ACTION_TEXT = { Suspended: 'Suspended', Reactivated: 'Reactivated', Unlocked: 'Unlocked', PasswordResetSent: 'Password reset email sent' };
+async function renderAdminUsers() {
+  $('#view').innerHTML = messageBoardHtml('users') + '<section class="detail cfg"><h2 class="pub-title">Users</h2><div id="admUsers"><p role="status">Loading…</p></div></section>';
+  bindMessageBoard('users');
+  let users;
+  try { users = (await api.adminUsers()).users || []; }
+  catch (e) { $('#admUsers').innerHTML = `<p role="alert">${esc((e && e.message) || 'The users could not be loaded.')}</p>`; return; }
+  const box = $('#admUsers'); if (!box) return;
+  const f = state.admUsers ||= { q: '', type: '', status: '' };
+  const types = uniq(users.map(u => u.organizationType).filter(Boolean)).sort();
+  const statuses = uniq(users.map(u => u.status)).sort();
+  const opt = (list, cur, all) => `<option value="">${all}</option>${list.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}`;
+  const COLS = [{ key: 'userName', label: 'Username' }, { key: 'name', label: 'Name' }, { key: 'email', label: 'Email' }, { key: 'organization', label: 'Organization' },
+    { key: 'organizationType', label: 'Type' }, { key: 'status', label: 'Status' }, { key: 'lastLogin', label: 'Last login', value: u => u.lastLogin ? fmtDMY(u.lastLogin) : '' }];
+  let shown = [];
+  const draw = () => {
+    const q = f.q.trim().toLowerCase();
+    shown = users.filter(u => (!q || [u.userName, u.name, u.email, u.organization].some(v => (v || '').toLowerCase().includes(q)))
+      && (!f.type || u.organizationType === f.type) && (!f.status || u.status === f.status));
+    $('#admUserRows', box).innerHTML = shown.length ? shown.map((u, i) => `<tr><td><button type="button" class="btn split" data-adm-user="${i}">Actions<i></i></button></td>
+        <td>${esc(u.userName)}${u.isMe ? ' <span class="adm-me">(you)</span>' : ''}</td><td>${esc(u.name || '')}</td><td class="cfg-ellipsis" title="${esc(u.email || '')}">${esc(u.email || '')}</td>
+        <td class="cfg-ellipsis" title="${esc(u.organization || '')}">${esc(u.organization || '')}</td><td>${esc(u.organizationType)}</td>
+        <td><span class="${ADM_USER_STATUS_CLASS[u.status] || ''}">${esc(u.status)}</span></td><td>${u.lastLogin ? `${fmtDMY(u.lastLogin)} ${new Date(u.lastLogin).toTimeString().slice(0, 5)}` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="8">No records found!</td></tr>';
+    $('#admUserCount', box).textContent = shown.length ? `Displaying 1 - ${shown.length} of ${shown.length}` : 'No data to display';
+  };
+  box.innerHTML = `<form class="cfg-filter" id="admUserFilter">
+      <label>Search<input name="q" value="${esc(f.q)}" placeholder="Username, name, email or organization"></label>
+      <label>Type<select name="type">${opt(types, f.type, 'All')}</select></label>
+      <label>Status<select name="status">${opt(statuses, f.status, 'All')}</select></label>
+      <div class="cfg-filter-btns"><button class="btn" type="submit">Search</button><button class="btn" type="button" id="admUserReset">Reset</button></div></form>
+    <table class="grid cfg-grid"><thead><tr><th></th><th>Username</th><th>Name</th><th>Email</th><th>Organization</th><th>Type</th><th>Status</th><th>Last login</th></tr></thead>
+      <tbody id="admUserRows"></tbody></table>
+    <div class="pager">${pagerHtml(1, 1)}<a class="exp" data-adm-exp="pdf">PDF</a><a class="exp" data-adm-exp="xls">XLS</a><a class="exp" data-adm-exp="csv">CSV</a><span class="cfg-count" id="admUserCount"></span></div>`;
+  draw();
+  $('#admUserFilter', box).onsubmit = e => { e.preventDefault(); Object.assign(f, Object.fromEntries(new FormData(e.target))); draw(); };
+  $('#admUserReset', box).onclick = () => { Object.assign(f, { q: '', type: '', status: '' }); renderAdminUsers(); };
+  box.querySelectorAll('[data-adm-exp]').forEach(a => a.onclick = () => {
+    const t = a.dataset.admExp;
+    if (t === 'pdf') exportPdf(COLS, shown, 'users.pdf', 'Users');
+    else if (t === 'xls') exportXls(COLS, shown, 'users.xls'); else exportCsv(COLS, shown, 'users.csv');
+  });
+  const act = async (u, action, reason) => {
+    try {
+      const r = await api.adminUserAction(u.id, action, reason);
+      toast(r.message || `${u.userName}: ${r.status || 'done'}`);
+      renderAdminUsers();
+      return true;
+    } catch (e) { return (e && e.message) || 'The action could not be completed.'; }
+  };
+  // gerekçeli onay penceresi (askıya almada gerekçe zorunlu)
+  const confirmBox = (u, title, text, action, reasonRequired) => {
+    const w = modal(title, `<div class="er-confirm"><p>${text}</p>
+        <label class="l" for="admReason"><b>Reason${reasonRequired ? ' *' : ''}</b></label>
+        <textarea id="admReason" rows="4" maxlength="1000" style="width:100%;box-sizing:border-box"></textarea>
+        <p class="er-create-error" id="admErr" role="alert" hidden></p></div>`,
+      '<button type="button" class="btn dark" id="admOk">Confirm</button><button type="button" class="btn" id="admCancel">Cancel</button>');
+    $('#admCancel', w.el).onclick = w.close;
+    $('#admReason', w.el).focus();
+    $('#admOk', w.el).onclick = async () => {
+      const reason = $('#admReason', w.el).value.trim(), err = $('#admErr', w.el);
+      if (reasonRequired && !reason) { err.textContent = 'Please enter the reason.'; err.hidden = false; return; }
+      $('#admOk', w.el).disabled = true;
+      const r = await act(u, action, reason);
+      if (r === true) w.close(); else { err.textContent = r; err.hidden = false; $('#admOk', w.el).disabled = false; }
+    };
+  };
+  $('#admUserRows', box).onclick = e => {
+    const b = e.target.closest('[data-adm-user]'); if (!b) return; e.stopPropagation();
+    const u = shown[Number(b.dataset.admUser)];
+    const item = (go, label, on) => `<div class="item${on ? '' : ' disabled'}"${on ? '' : ' aria-disabled="true"'} data-go="${go}">${label}</div>`;
+    const flag = u.managedInFlagStates;
+    popup(b, item('suspend', 'Suspend account', u.status !== 'Suspended' && !u.isMe && !flag)
+      + item('reactivate', 'Reactivate account', u.status === 'Suspended' && !flag)
+      + item('unlock', 'Unlock account', u.status === 'Locked')
+      + item('reset', 'Send password reset email', Boolean(u.email) && !flag)
+      + item('history', 'History', true), async go => {
+      if (go === 'suspend') confirmBox(u, 'Suspend account', `The account <b>${esc(u.userName)}</b> (${esc(u.organization || '')}) will be suspended. The user will be logged out and will not be able to log in until the account is reactivated. The user is informed by email.`, 'suspend', true);
+      else if (go === 'reactivate') confirmBox(u, 'Reactivate account', `The account <b>${esc(u.userName)}</b> will be reactivated and the user will be able to log in again.`, 'reactivate', false);
+      else if (go === 'unlock') { const r = await act(u, 'unlock'); if (r !== true) toast(r); }
+      else if (go === 'reset') {
+        if (!window.confirm(`Send a password reset email to ${u.email}?`)) return;
+        const r = await act(u, 'send-password-reset'); if (r !== true) toast(r);
+      } else if (go === 'history') {
+        let ev = [];
+        try { ev = (await api.adminUserHistory(u.id)).events || []; } catch (err) { toast((err && err.message) || 'The history could not be loaded.'); return; }
+        const w = modal(`Account history — ${u.userName}`, `<table class="grid cfg-grid"><thead><tr><th>Date</th><th>Action</th><th>By</th><th>Reason</th></tr></thead>
+          <tbody>${ev.length ? ev.map(x => `<tr><td>${accStamp(x.at)}</td><td>${esc(ADM_ACTION_TEXT[x.action] || x.action)}</td><td>${esc(x.byUserName)}</td><td>${esc(x.reason || '')}</td></tr>`).join('')
+            : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>`, '<button type="button" class="btn" id="admHClose">Close</button>', { className: 'cfg-dialog' });
+        $('#admHClose', w.el).onclick = w.close;
+      }
+    });
+  };
+}
+
+// H19: sistem yöneticisi duyurusu (ör. planlı bakım) — hedef kitlenin mesaj panosuna düşer
+const AUDIENCE_TEXT = { All: 'All users', Sirket: 'Companies', Dogrulayici: 'Verifiers', YetkiliIdare: 'Administering Authority and Flag States' };
+async function renderAdminAnnouncements() {
+  $('#view').innerHTML = messageBoardHtml('announcements') + `<section class="detail cfg"><h2 class="pub-title">Announcements</h2>
+    <form class="adm-ann" id="annForm">
+      <div class="cfg-row"><label for="annText">Message *</label><div><textarea id="annText" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box"
+        placeholder="e.g. The system will be unavailable on Sunday from 02:00 to 04:00 for planned maintenance."></textarea></div></div>
+      <div class="cfg-row"><label for="annLevel">Type *</label><div><select id="annLevel"><option>Info</option><option>Warning</option><option>Error</option></select></div></div>
+      <div class="cfg-row"><label for="annAud">Send to *</label><div><select id="annAud">${Object.entries(AUDIENCE_TEXT).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div></div>
+      <p class="er-create-error" id="annErr" role="alert" hidden></p>
+      <div class="formbtns"><button type="submit" class="btn dark" id="annSend">Publish</button></div></form>
+    <h3 class="wsec-title">Published announcements</h3><div id="annList"><p role="status">Loading…</p></div></section>`;
+  bindMessageBoard('announcements');
+  $('#annForm').onsubmit = async e => {
+    e.preventDefault();
+    const text = $('#annText').value.trim(), err = $('#annErr');
+    err.hidden = true;
+    if (!text) { err.textContent = 'Please enter the message.'; err.hidden = false; return; }
+    if (!window.confirm(`Publish this announcement to: ${AUDIENCE_TEXT[$('#annAud').value]}?`)) return;
+    $('#annSend').disabled = true;
+    try {
+      const r = await api.announce({ text, level: $('#annLevel').value, audience: $('#annAud').value });
+      toast(`Announcement published to ${r.recipients} user(s).`); renderAdminAnnouncements();
+    } catch (ex) { err.textContent = (ex && ex.message) || 'The announcement could not be published.'; err.hidden = false; $('#annSend').disabled = false; }
+  };
+  let list = [];
+  try { list = (await api.announcements()).announcements || []; } catch (e) { /* liste boş */ }
+  const box = $('#annList'); if (!box) return;
+  box.innerHTML = `<table class="grid cfg-grid"><thead><tr><th>Date</th><th>Type</th><th>Sent to</th><th>Recipients</th><th>By</th><th>Message</th></tr></thead>
+    <tbody>${list.length ? list.map(a => `<tr><td>${accStamp(a.createdAt)}</td><td>${esc(a.level)}</td><td>${esc(AUDIENCE_TEXT[a.audience] || a.audience)}</td>
+      <td>${a.recipients}</td><td>${esc(a.byUserName)}</td><td>${esc(a.text)}</td></tr>`).join('') : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>`;
+}
+
 async function renderAdminFlagStates() {
   $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Flag State accounts</h2><div id="admFs"><p role="status">Loading…</p></div></section>';
   let list;
@@ -6826,6 +6992,8 @@ function renderVerifier(sub) {
 const NAV_SVG = {
   accreditations: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21l4.5-2.5 4.5 2.5-1.5-7.5"/></svg>',
   flagstates: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+  users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.8 3.2-6 6.5-6s5.9 2.2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .8 3.2 2.8 3.5 6"/></svg>',
+  announcements: '<svg viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6L7 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   myfleet: '<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>',
   mycompanies: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 14.5h18M8 10v9"/></svg>',
   compliance: '<svg viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6.5h6zM19 7l-3 6.5h6zM2 13.5a3 3 0 0 0 6 0M16 13.5a3 3 0 0 0 6 0"/></svg>',
@@ -6841,7 +7009,7 @@ const NAV_SVG = {
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
-  accreditations: 'Accreditations', flagstates: 'Flag States', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
+  accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
   calculator: 'Calculator', quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
 };
@@ -6852,7 +7020,7 @@ const ROLES = {
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag, Self register',
                nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
-  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'support'], home: '#private/accreditations' },
+  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'users', 'announcements', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
                nav: ['oversight', 'config', 'support'], home: '#private/oversight' },
 };
@@ -9554,7 +9722,7 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');

@@ -30,12 +30,14 @@ public partial class FleetController : ControllerBase
     private readonly MrvTrDbContext db;
     private readonly UserManager<ApplicationUser> userManager;
     private readonly MrvTr.Api.Services.EmailSender mail;
+    private readonly MrvTr.Api.Services.MessageBoard board;
 
-    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager, MrvTr.Api.Services.EmailSender mail)
+    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager, MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board)
     {
         this.db = db;
         this.userManager = userManager;
         this.mail = mail;
+        this.board = board;
     }
 
     private static string ScopeText(LegalScope s) => s == LegalScope.FuelEu ? "Fuel EU" : "MRV/ETS";
@@ -83,6 +85,7 @@ public partial class FleetController : ControllerBase
         var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)} ({System.Net.WebUtility.HtmlEncode(me?.FullName ?? me?.UserName ?? "")}, "
             + $"{System.Net.WebUtility.HtmlEncode(me?.Email ?? "")}). Please follow up.</p><p>IMO numbers: {string.Join(", ", imos)}</p>" + MailFooter;
         foreach (var a in admins) await mail.SendAsync(a, "[THETIS-MRV] " + text, body);
+        await board.ToEmailsAsync(admins, MessageLevel.Warning, $"{text}: {string.Join(", ", imos)}.");
         return Ok(new { message = "Ships not found were reported to the System Administrator for follow-up actions", imos });
     }
     public record ReleaseShipRequest(LegalScope? Scope = null);
@@ -346,6 +349,7 @@ public partial class FleetController : ControllerBase
                 + "If your company is no longer responsible for this ship, please remove it from your fleet in THETIS-MRV.</p>" + MailFooter;
             foreach (var email in await db.Users.Where(u => u.OrganizationId == g.Key && u.Email != null).Select(u => u.Email!).ToListAsync())
                 await mail.SendAsync(email, "[THETIS-MRV] " + text, body);
+            await board.ToOrganizationAsync(g.Key, MessageLevel.Warning, $"{text} by company {org!.Name}.", "#private/myfleet");
         }
         return Ok(new { reported = holders.Select(h => h.Scope.ToString()) });
     }
@@ -387,6 +391,10 @@ public partial class FleetController : ControllerBase
             await mail.SendAsync(email, "[THETIS-MRV] " + text,
                 $"<p>{System.Net.WebUtility.HtmlEncode(text)}. You can now add the ship to your fleet.</p>" + MailFooter);
         }
+        // H19: talep eden kullanıcıların panosu (e-posta isteyip istemediklerinden bağımsız)
+        foreach (var g in requests.GroupBy(r => r.RequestedByUserId))
+            await board.ToUsersAsync([g.Key], MessageLevel.Info, $"Ship {ship.Name} (IMO {ship.Imo}) has been released from the current company for "
+                + $"{ScopesText(g.Select(x => x.Scope))}. You can now add the ship to your fleet.", "#private/myfleet");
         return Ok(new { message = "Responsibility released.", imo });
     }
 

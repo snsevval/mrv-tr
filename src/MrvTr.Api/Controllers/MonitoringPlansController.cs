@@ -21,7 +21,7 @@ namespace MrvTr.Api.Controllers;
 [ApiController]
 [Route("api/monitoring-plans")]
 public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
-    MrvTr.Api.Services.EmailSender mail) : ControllerBase
+    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -628,6 +628,10 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
             await mail.SendAsync(email, subject, $"<p>The monitoring plan of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) has been {title}.</p>"
                 + (string.IsNullOrWhiteSpace(note) ? "" : $"<p><b>Comments:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>")
                 + "<p>This is an automatic email and replies will not be received.</p>");
+        // H19: aynı kişilerin mesaj panosu
+        await board.ToEmailsAsync(to, trigger == MpTrigger.RevizyonIste ? MessageLevel.Warning : MessageLevel.Info,
+            $"Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}." + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"),
+            $"#private/myfleet/ship/{ship.Imo}/{(plan.Regime == Regime.FuelEu ? "feu-mp" : "mrv-mp")}/{plan.Id}/mp-particulars");
     }
 
     private async Task<IActionResult> TransitionAsync(Guid id, MpTrigger trigger, string? note, bool generateVersion)

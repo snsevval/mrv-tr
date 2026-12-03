@@ -59,6 +59,8 @@ public class AuthController(
             return Unauthorized(new { message = "Your user account has expired." });
 
         var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);
+        if (result.IsLockedOut)
+            return StatusCode(403, new { message = "Your account is temporarily locked after several failed login attempts. Please try again later or contact the System Administrator." });
         if (!result.Succeeded)
             return Unauthorized(new { message = "Invalid username or password." });
 
@@ -70,6 +72,13 @@ public class AuthController(
             if (claims.Any(c => c.Type == ConfigController.SuspendedClaim))
                 return StatusCode(403, new { message = "Your Flag State account has been suspended by the System Administrator." });
             return StatusCode(403, new { message = "Your Flag State account has not yet been confirmed by the System Administrator. You will be informed by email once your legal mandate is confirmed." });
+        }
+
+        // H50: sistem yöneticisinin askıya aldığı hesap giriş yapamaz
+        if (claims.Any(c => c.Type == ConfigController.SuspendedClaim))
+        {
+            await signInManager.SignOutAsync();
+            return StatusCode(403, new { message = "Your account has been suspended by the System Administrator. Please contact the support team." });
         }
 
         // Last Login (Config > Users listesi için)
@@ -97,6 +106,12 @@ public class AuthController(
         var user = await userManager.GetUserAsync(User);
         if (user is null)
             return Unauthorized();
+        // H50: oturum açıkken askıya alınan kullanıcı bir sonraki ekran geçişinde çıkarılır
+        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && c.ClaimType == ConfigController.SuspendedClaim))
+        {
+            await signInManager.SignOutAsync();
+            return Unauthorized();
+        }
 
         return Ok(await BuildMe(user));
     }

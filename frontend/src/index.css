@@ -2337,3 +2337,15 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
   .detail.cfg { overflow-x: hidden; }
   .detail.cfg .cfg-grid { display: block; max-width: 100%; overflow-x: auto; white-space: nowrap; }
 }
+
+/* H19 / H67: mesaj panosu — tarih ve ilgili ekran bağlantısı */
+.mb-row .mb-at { color: #66717c; font-size: 11px; margin-right: 4px; white-space: nowrap; }
+.mb-row .mb-link { margin-left: 6px; font-weight: 600; }
+/* H50: sistem yöneticisi kullanıcı listesi */
+.adm-bad { color: #b13a3a; font-weight: 600; }
+.adm-warn { color: #a86a00; font-weight: 600; }
+.adm-me { color: #66717c; font-size: 11px; }
+.adm-ann { max-width: 760px; margin: 10px 0 18px; }
+.adm-ann .cfg-row { display: grid; grid-template-columns: 140px 1fr; gap: 10px; align-items: start; margin-bottom: 8px; }
+@media (max-width: 600px) { .adm-ann .cfg-row { grid-template-columns: 1fr; } }
+.adm-ok { color: #2e8b3a; font-weight: 600; }

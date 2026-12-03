@@ -206,10 +206,13 @@ const TASKS: Task[] = [
     steps: [
       { title: 'Hoş geldin', text: 'Bu rehber sistemi kullanırken adım adım yol gösterir. Aydınlık kalan yere tıklarsın, rehber bir sonraki adıma kendisi geçer. İstediğin an kapatabilirsin.', next: true },
       { title: 'Ana menü', text: 'Üstteki menüden bölümler arasında geçersin. Gördüğün bölümler rolüne göre değişir.', next: true, find: () => hit(page('#privNav')) },
+      { title: 'Mesaj panosu', text: 'Sistemden sana gelen mesajlar burada toplanır (ör. rapor doğrulandı, ek bilgi istendi, duyurular). <b>Open</b> ilgili ekranı açar, <b>×</b> mesajı kapatır; kapattıkların <b>Alert history</b> bölümünde kalır.', next: true, find: () => hit(page('#view section.mb')) },
       navStep('myfleet', 'MY FLEET', 'Sorumlu olduğun gemiler. Her satırın <b>Actions</b> menüsünden gemiye, izleme planına ve emisyon raporuna ulaşırsın.'),
       navStep('mycompanies', 'MY COMPANIES', 'Şirket bilgilerin.'),
       navStep('oversight', 'OVERSIGHT', 'Sana sunulmuş raporlar ve izleme planları burada listelenir.'),
       navStep('accreditations', 'ACCREDITATIONS', 'Doğrulayıcı kuruluşların akreditasyonları.'),
+      navStep('users', 'USERS', 'Bütün kullanıcı hesapları: askıya alma, yeniden etkinleştirme, kilit açma ve parola sıfırlama e-postası. Her işlem gerekçesiyle kayda geçer.'),
+      navStep('announcements', 'ANNOUNCEMENTS', 'Kullanıcılara duyuru yayımla (ör. planlı bakım); seçtiğin kitlenin mesaj panosuna düşer.'),
       navStep('config', 'CONFIG', 'Şirket bilgileri, kullanıcılar ve bildirim ayarları.'),
       navStep('support', 'SUPPORT', 'Sık sorulan sorular.'),
       { title: 'Hesap', text: 'Sağ üstte kim olarak giriş yaptığın yazar. Çıkış butonu da burada.', next: true, find: () => hit(page('header .userbox')) },
