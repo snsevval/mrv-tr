@@ -3189,6 +3189,14 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     };
     const on = (id, fn, ev) => { const el = document.getElementById(id); if (el) el[ev || (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'time' ? 'onchange' : 'oninput')] = () => fn(el.value); };
     const unlock = () => { if (!VF.unlocked && locationReady()) render(); };
+    // seferde ATA kalkıştan, limanda ATD varıştan önceki bir güne seçilemez
+    function syncDateBounds() {
+      const atd = document.getElementById('vfAtdD'), ata = document.getElementById('vfAtaD');
+      if (!atd || !ata) return;
+      const [first, second] = portMode ? [ata, atd] : [atd, ata];
+      second.min = VF[portMode ? 'ataDate' : 'atdDate'] || '';
+      first.max = VF[portMode ? 'atdDate' : 'ataDate'] || '';
+    }
     on('vfDepC', v => { VF.dep.country = v; unlock(); }); on('vfDepP', v => { VF.dep.port = v; });
     if (portMode && VF.tab === 'voyage') {
       const syncPortTabs = () => {
@@ -3222,11 +3230,12 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
           if (invalid) input.setAttribute('aria-invalid', 'true');
           else input.removeAttribute('aria-invalid');
           syncPortTabs();
+          syncDateBounds();
         };
       }
     } else if (!portMode) {
       on('vfArrC', v => { VF.arr.country = v; unlock(); }); on('vfArrP', v => { VF.arr.port = v; });
-      on('vfAtdD', v => { VF.atdDate = v; unlock(); }); on('vfAtaD', v => { VF.ataDate = v; unlock(); });
+      on('vfAtdD', v => { VF.atdDate = v; syncDateBounds(); unlock(); }); on('vfAtaD', v => { VF.ataDate = v; syncDateBounds(); unlock(); });
     }
     on('vfAtdT', v => { VF.atdTime = v; }); on('vfAtaT', v => { VF.ataTime = v; });
     on('vfNotes', v => { VF.notes = v; });
@@ -3253,6 +3262,9 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Liman ve ülke gerekli'); return; }
     if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Kalkış ve varış ülkesi gerekli'); return; }
     if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD ve ATA tarihi gerekli'); return; }
+    const atd = `${VF.atdDate}T${VF.atdTime || '00:00'}`, ata = `${VF.ataDate}T${VF.ataTime || '00:00'}`;
+    if (!portMode && ata < atd) { showSaveError('Varış (ATA) kalkıştan (ATD) önce olamaz.'); return; }
+    if (portMode && atd < ata) { showSaveError('Limandan ayrılış (ATD) limana varıştan (ATA) önce olamaz.'); return; }
     if (!VF.emissions.length) { showSaveError('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
     if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
@@ -3301,10 +3313,16 @@ function vfVoyageHtml(VF, portMode, knownPorts) {
     </div>
   </div>`;
   };
+  // seferde ATA ≥ ATD, limanda ATD ≥ ATA: takvim önceki günleri seçtirmez
+  const bounds = id => {
+    const before = portMode ? 'Ata' : 'Atd';
+    const other = id === before ? (portMode ? VF.atdDate : VF.ataDate) : (portMode ? VF.ataDate : VF.atdDate);
+    return other ? (id === before ? ` max="${esc(other)}"` : ` min="${esc(other)}"`) : '';
+  };
   const dateField = (id, label, date, time) => `<div class="voyage-form-field">
     <label for="vf${id}D">${label} *</label>
     <div class="voyage-date-fields">
-      <input id="vf${id}D" type="date" value="${esc(date)}"${portMode ? ` aria-describedby="vf${id}DError"` : ''} required>
+      <input id="vf${id}D" type="date" value="${esc(date)}"${bounds(id)}${portMode ? ` aria-describedby="vf${id}DError"` : ''} required>
       <input id="vf${id}T" type="time" value="${esc(time)}" aria-label="${label} time">
       ${portMode ? `<small class="port-call-error" id="vf${id}DError" aria-live="polite" hidden>Enter a valid ${label} date.</small>` : ''}
     </div>
