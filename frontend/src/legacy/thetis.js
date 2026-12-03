@@ -2,6 +2,7 @@
 /* index.html THETIS-MRV prototipinden BİREBİR taşındı. Görsel/davranış 1:1. */
 import { api } from '../api'
 import { pdfTable, pdfFromHtml, pdfFromElement } from './pdf.js'
+import { t as i18n, originalText, sameText, toOriginal } from './i18n.js'
 
 export function boot() {
 /* ===================== Data ===================== */
@@ -547,7 +548,7 @@ document.addEventListener('click', e => {
   const host = a.closest('.pager')?.parentElement;
   const tables = host ? [...host.querySelectorAll('table')].filter(t => !a.closest('.pager').contains(t)) : [];
   const table = tables[tables.length - 1];
-  const type = a.textContent.trim().toLowerCase();
+  const type = originalText(a).trim().toLowerCase();
   if (!table) { toast('There is no data to export.'); return; }
   if (type === 'pdf') { pagePdf(table, document.querySelector('#view h2, #view .wsec-title, .overlay:last-of-type .modal h3')?.textContent?.trim() || 'MRV-TR export', 'export'); return; }
   const head = [...table.querySelectorAll('thead tr:last-child th')].map(th => th.innerText.trim());
@@ -597,7 +598,7 @@ function messageBoardHtml(pid) {
     <div class="mb-body">${shown.map(m => `
       <div class="mb-row ${m.sev}">
         <input type="checkbox" class="mb-chk" data-id="${esc(m.id)}" aria-label="Select message">${ICONS[m.sev]}
-        <span class="mb-text">${m.at ? `<span class="mb-at">${esc(stamp(m.at))}</span> ` : ''}${esc(m.text)}${m.link ? ` <a class="mb-link" href="${esc(m.link)}">Open</a>` : ''}</span>
+        <span class="mb-text">${m.at ? `<span class="mb-at">${esc(stamp(m.at))}</span> ` : ''}${esc(m.text)}${m.link ? ` <a class="mb-link" href="${esc(m.link)}">Open page</a>` : ''}</span>
         <button class="mb-x" data-id="${esc(m.id)}" aria-label="Dismiss">×</button>
       </div>`).join('') || '<div class="mb-empty">No messages.</div>'}
     </div>
@@ -627,7 +628,7 @@ async function openAlertHistory(pid) {
   const ships = pid === 'myfleet' ? SHIPS.filter(s => s.alert) : [];
   const w = modal('Alert history', `<table class="grid cfg-grid"><thead><tr><th>Date</th><th>Type</th><th>Message</th><th>Dismissed</th></tr></thead>
       <tbody>${hist.length ? hist.map(m => `<tr><td>${esc(stamp(m.createdAt))}</td><td>${esc(m.level || '')}</td><td>${esc(m.text)}${m.link
-        ? ` <a href="${esc(m.link)}" data-ah-link>Open</a>` : ''}</td><td>${esc(stamp(m.dismissedAt))}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
+        ? ` <a href="${esc(m.link)}" data-ah-link>Open page</a>` : ''}</td><td>${esc(stamp(m.dismissedAt))}</td></tr>`).join('') : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
     ${ships.length ? `<h4 class="feu-icb-title">Ship alerts</h4><table class="grid cfg-grid"><thead><tr><th>IMO</th><th>Name</th><th>Alert</th></tr></thead>
       <tbody>${ships.map(s => `<tr><td>${esc(s.imo)}</td><td>${esc(s.name)}</td><td>${esc(s.alert)}</td></tr>`).join('')}</tbody></table>` : ''}`,
     '<button type="button" class="btn" id="ahClose">Close</button>', { className: 'cfg-dialog' });
@@ -3478,7 +3479,7 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
       const syncCountry = value => {
         VF.portCountryQuery = value;
         const query = value.trim().toLowerCase();
-        const country = VF_COUNTRIES.find(item => [item.c, item.n, item.n.replace(' (EEA State)', '')].some(name => name.toLowerCase() === query));
+        const country = VF_COUNTRIES.find(item => [item.c, item.n, item.n.replace(' (EEA State)', '')].some(name => sameText(name, query)));
         const code = country?.c || '';
         if (VF.arr.country !== code) {
           VF.arr.country = code;
@@ -3813,10 +3814,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const entered = +control('emAmt').value || 0;
     const mass = byVolume() ? entered * (+densInput.value || 0) : entered;
     const enteredClass = classInput.value.trim();
-    const normalizedClass = enteredClass.toLowerCase();
     const classes = allowedClasses();
-    const match = classes.find(([label]) => label.toLowerCase() === normalizedClass)
-      || classes.find(([, key]) => key.toLowerCase() === normalizedClass);
+    const match = classes.find(([label]) => sameText(label, enteredClass)) || classes.find(([, key]) => sameText(key, enteredClass));
     const invalidClass = enteredClass && !match;
     const mach = match?.[1] || 'Not applicable';
     const em = fuel && !invalidClass ? calcEmissions(fuel, mass, mach) : { co2: 0, ch4: 0, n2o: 0, co2e: 0 };
@@ -3832,7 +3831,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
       criteriaMenu.setAttribute('aria-disabled', String(!fuel));
       if (!fuel) criteriaMenu.open = false;
     }
-    classInput.setCustomValidity(invalidClass ? 'Select an emission source class available for this fuel.' : '');
+    classInput.setCustomValidity(invalidClass ? i18n('Select an emission source class available for this fuel.') : '');
     save.disabled = !fuel || !(mass > 0) || !category || (portMode && !activityValue());
     control('emCalc').innerHTML = `<table class="voyage-emission-grid">
         <thead><tr><th scope="col">GHG</th><th scope="col">MRV<span>[m tonnes]</span></th><th scope="col">ETS<span>[m tonnes]</span></th><th scope="col">DCS<span>[m tonnes]</span></th></tr></thead>
@@ -3877,8 +3876,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     annualActivity.value = editing.category;
     annualPortActivity.value = /^(at berth|movement)$/i.test(editing.activity)
       ? (editing.activity.toLowerCase() === 'at berth' ? 'At berth' : 'Movement') : '';
-    control('emType').value = editing.sourceType || '';
-    classInput.value = editing.sourceClass === 'Not applicable' ? '' : editing.sourceClass;
+    control('emType').value = i18n(editing.sourceType || '');
+    classInput.value = editing.sourceClass === 'Not applicable' ? '' : i18n(editing.sourceClass);
     control('emName').value = editing.sourceName || '';
     control('emAmt').value = editing.amount;
     control('emLcv').value = editing.lcv || '';
@@ -3895,7 +3894,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount must be greater than 0.'); return; }
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
     const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
-    const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: control('emType').value.trim() || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
+    const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: toOriginal(control('emType').value.trim(), srcTypes) || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
       ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 };
     if (annualMode) {
       const line = { fuel, machine: mach, mass, category, redII: false };
@@ -6433,7 +6432,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     $('#mpCreNo', w.el).onclick = w.close;
     $('#mpCreYes', w.el).onclick = async () => {
       const input = $('#mpCreDate', w.el), err = $('#mpCreErr', w.el);
-      if (!input.value) { input.setCustomValidity('Enter the creation date.'); input.reportValidity(); return; }
+      if (!input.value) { input.setCustomValidity(i18n('Enter the creation date.')); input.reportValidity(); return; }
       const b = $('#mpCreYes', w.el); b.disabled = true;
       try { await api.setPlanParticulars(planId, input.value); w.close(); toast('Saved.'); rerender(); }
       catch (e) { b.disabled = false; err.textContent = (e && e.message) || 'Could not save.'; err.hidden = false; }
@@ -7527,7 +7526,7 @@ function openMonitoringTableForm(table, saveEntry, onSaved, item) {
     if (save.disabled) return;
     const value = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, text.trim()]));
     if (!value[required.name]) {
-      required.setCustomValidity('Enter a value for this field.');
+      required.setCustomValidity(i18n('Enter a value for this field.'));
       required.reportValidity();
       return;
     }
@@ -7942,7 +7941,7 @@ const erLoading = () => {
   return el;
 };
 const erFlashStatus = root => {
-  const dt = [...root.querySelectorAll('.er-detail-summary dt')].find(d => /ER status$/.test(d.textContent.trim()));
+  const dt = [...root.querySelectorAll('.er-detail-summary dt')].find(d => /ER status$/.test(originalText(d).trim()));
   const box = dt && dt.parentElement;
   if (!box) return;
   box.classList.add('er-flash');

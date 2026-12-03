@@ -2349,3 +2349,10 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .adm-ann .cfg-row { display: grid; grid-template-columns: 140px 1fr; gap: 10px; align-items: start; margin-bottom: 8px; }
 @media (max-width: 600px) { .adm-ann .cfg-row { grid-template-columns: 1fr; } }
 .adm-ok { color: #2e8b3a; font-weight: 600; }
+
+/* Dil seçici (üst menü) */
+.lang-sw { display: inline-flex; border: 1px solid rgba(255,255,255,.45); margin-right: 8px; }
+.lang-sw button { border: 0; background: transparent; color: #fff; font: inherit; font-size: 12px; padding: 5px 8px; cursor: pointer; }
+.lang-sw button.on { background: #fff; color: #00405e; font-weight: 700; }
+/* Türkçe etiketler daha uzun: değerden ayrılsın */
+.summary .k, .fields .k { padding-right: 8px; }

@@ -1,3 +1,4 @@
+import { originalText } from './i18n.js'
 // Rehber: sistemin içinde adım adım kullanım turu.
 // Ekran karartılır, tıklanacak yer aydınlık kalır; yanında cam görünümlü bir kart ne yapılacağını
 // numaralı adımlarla yazar. Kullanıcı kendisi tıklar, ekran değişince rehber kendiliğinden ilerler.
@@ -33,7 +34,7 @@ function q(css: string, text?: RegExp, scope?: Element | Document | null): HTMLE
   const root = scope ?? topOverlay() ?? document
   for (const el of root.querySelectorAll(css)) {
     if (!visible(el)) continue
-    if (text && !text.test((el.textContent || '').trim())) continue
+    if (text && !text.test(originalText(el).trim())) continue
     return el
   }
   return null
@@ -53,15 +54,15 @@ const mpTab = (tab: string) => !!page(`#view .mp-tabs [data-tab="${tab}"].active
 // Filo listesi (MY FLEET ana ekranı); başka sayfalardaki Actions menüleri sayılmaz
 const onFleet = () => /^#private\/myfleet\/?$/.test(hash())
 const onReport = () => /^#private\/ereports\/[^/]+/.test(hash())
-const tableRows = () => [...document.querySelectorAll('#view tbody tr')].filter(r => visible(r) && !/No records found/i.test(r.textContent || '')).length
-const dialogRows = () => { const o = topOverlay(); return o ? [...o.querySelectorAll('tbody tr')].filter(r => visible(r) && !/No records found/i.test(r.textContent || '')).length : 0 }
-const pageText = () => document.querySelector('#view')?.textContent || ''
+const tableRows = () => [...document.querySelectorAll('#view tbody tr')].filter(r => visible(r) && !/No records found/i.test(originalText(r))).length
+const dialogRows = () => { const o = topOverlay(); return o ? [...o.querySelectorAll('tbody tr')].filter(r => visible(r) && !/No records found/i.test(originalText(r))).length : 0 }
+const pageText = () => originalText(document.querySelector('#view'))
 const hit = (el: Element | null, at?: number, note?: string): Target => (el ? { el, at, note } : null)
 // Ekle butonunun ait olduğu tablodaki dolu satır sayısı
 function rowsNear(btn: Element | null): number {
   for (let el = btn?.parentElement; el && el.id !== 'view'; el = el.parentElement) {
     const body = el.querySelector('tbody')
-    if (body) return [...body.querySelectorAll('tr')].filter(r => visible(r) && !r.classList.contains('empty') && !/No records found/i.test(r.textContent || '')).length
+    if (body) return [...body.querySelectorAll('tr')].filter(r => visible(r) && !r.classList.contains('empty') && !/No records found/i.test(originalText(r))).length
   }
   return 0
 }
@@ -101,7 +102,7 @@ const navHit = (key: string, at: number) => hit(page(`#privNav a[data-nav="${key
 const openShipStep: Step = {
   title: 'Gemi sayfasını aç',
   text: 'Tüm kayıtlar gemi sayfasından girilir.',
-  path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Çalışacağın geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>Ship ›</b> üzerine gel.', 'Yanda açılan <b>Edit</b>\'e tıkla.'],
+  path: ['Üst menüden <b>MY FLEET</b> butonuna tıkla.', 'Çalışacağın geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>Ship ›</b> üzerine gel.', 'Yanda açılan <b>Edit</b> butonuna tıkla.'],
   find: () => onFleet() ? first(hit(menuItem('ship-edit'), 3), hit(menuParent(/^Ship/), 2), fleetActions(1)) : navHit('myfleet', 0),
   done: () => onShip(),
 }
@@ -118,7 +119,7 @@ const addRowsStep = (o: { title: string; text: string; example?: string; add: ()
   text: o.text,
   example: o.example,
   next: true,
-  path: [`<b>${o.addLabel}</b> butonuna tıkla.`, o.fill, 'Başka satır ekleyeceksen aynı butona tekrar tıkla, bitince <b>İleri</b>\'ye bas.'],
+  path: [`<b>${o.addLabel}</b> butonuna tıkla.`, o.fill, 'Başka satır ekleyeceksen aynı butona tekrar tıkla, bitince <b>İleri</b> butonuna bas.'],
   find: () => first(hit(dialogBox(o.dialog), 1), hit(o.add(), rowsNear(o.add()) ? 2 : 0)),
   ready: () => !present(o.dialog) && rowsNear(o.add()) > 0,
 })
@@ -149,9 +150,9 @@ const emissionRowsStep = (port: boolean): Step => ({
   next: true,
   path: [
     'Penceredeki <b>CO₂eq Emissions</b> sekmesine tıkla.',
-    '<b>Add emissions</b>\'a tıkla.',
+    '<b>Add emissions</b> butonuna tıkla.',
     `<b>Fuel type</b>: gemide gerçekten yaktığın yakıtı seç (izleme planındaki yakıtlarla aynı olmalı). Kaynak türü, adı ve miktarı (ton) yaz${port ? ', <b>Port activity</b> seç' : ''}, sonra <b>Save</b>.`,
-    'Başka yakıt varsa <b>Add emissions</b>\'a tekrar tıkla, bitince <b>İleri</b>\'ye bas.',
+    'Başka yakıt varsa <b>Add emissions</b> butonuna tekrar tıkla, bitince <b>İleri</b> butonuna bas.',
   ],
   ready: c => !present('#emFuel') && Number(c.rows) > 0,
   find: c => {
@@ -165,7 +166,7 @@ const emissionRowsStep = (port: boolean): Step => ({
 const saveRecordStep = (what: string): Step => ({
   title: 'Kaydet',
   text: `${what} kaydını kaydet. Pencere kapanınca kayıt tabloda görünür.`,
-  path: ['Büyük pencerenin altındaki <b>Save</b>\'e tıkla.'],
+  path: ['Büyük pencerenin altındaki <b>Save</b> butonuna tıkla.'],
   find: () => hit(inDialog('#vfSave'), 0),
   done: () => !present('#vfSave'),
 })
@@ -176,14 +177,14 @@ const resultStep = (text: string): Step => ({
 const openReportStep = (go: string, verb: string): Step => ({
   title: 'Raporu aç',
   text: 'Emisyon raporuna filodan ulaşılır.',
-  path: ['Üst menüden <b>MY FLEET</b>\'e tıkla.', 'Geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>MRV Emission Report ›</b> üzerine gel.', `Yanda açılan <b>${verb}</b>'e tıkla.`],
+  path: ['Üst menüden <b>MY FLEET</b> butonuna tıkla.', 'Geminin satırındaki <b>Actions</b> butonuna tıkla.', 'Açılan menüde <b>MRV Emission Report ›</b> üzerine gel.', `Yanda açılan <b>${verb}</b> butonuna tıkla.`],
   find: () => onFleet() ? first(hit(menuItem(go), 3), hit(menuParent(/^MRV Emission Report/), 2), fleetActions(1)) : navHit('myfleet', 0),
   done: () => onReport(),
 })
 const confirmTransition = (o: { title: string; text: string; trigger: string; label: string; ok: string; disabled: string }): Step => ({
   title: o.title,
   text: o.text,
-  path: [`Üst sağdaki <b>${o.label}</b> butonuna tıkla.`, 'Açılan pencerede açıklamayı oku ve <b>Confirm</b>\'e tıkla.'],
+  path: [`Üst sağdaki <b>${o.label}</b> butonuna tıkla.`, 'Açılan pencerede açıklamayı oku ve <b>Confirm</b> butonuna tıkla.'],
   find: c => {
     if (dialogOpen(o.ok)) { c.seen = true; return hit(inDialog(o.ok), 1) }
     const b = page(`#view [data-er-transition="${o.trigger}"]`) as HTMLButtonElement | null
@@ -227,7 +228,7 @@ const TASKS: Task[] = [
       {
         title: 'İzleme planını aç',
         text: 'İzleme planı, gemide emisyonun nasıl ölçüleceğini anlatır. Rapor bu plana dayanır.',
-        path: ['Üst bardaki <b>Monitoring Plan ▾</b> butonuna tıkla.', '<b>MRV Monitoring Plan</b>\'ı seç.', 'Gemi için henüz plan yoksa sorulur: <b>Confirm</b> ile oluştur.'],
+        path: ['Üst bardaki <b>Monitoring Plan ▾</b> butonuna tıkla.', '<b>MRV Monitoring Plan</b> seçeneğini seç.', 'Gemi için henüz plan yoksa sorulur: <b>Confirm</b> ile oluştur.'],
         find: () => first(hit(inDialog('#mpCreateYes'), 2), hit(menuItem('Mrv'), 1), hit(page('#view #mpMenu'), 0)),
         done: () => onMp(),
       },
@@ -242,7 +243,7 @@ const TASKS: Task[] = [
         title: 'Ekipman ekle', text: 'Gemideki her ölçüm cihazı için bir satır ekle.',
         example: 'Name: Flow meter ME · Applied to: Fuel line',
         add: () => page('#view [data-monitoring-add]'), addLabel: 'Add measurement equipment', dialog: '#eqName',
-        fill: 'Açılan pencerede cihazın adını yaz, nereye uygulandığını seç ve <b>Save</b>\'e bas.',
+        fill: 'Açılan pencerede cihazın adını yaz, nereye uygulandığını seç ve <b>Save</b> butonuna bas.',
       }),
       {
         title: 'Yakıt türleri', text: 'Gemide kullanılan yakıtlar ve emisyon faktörleri.',
@@ -252,7 +253,7 @@ const TASKS: Task[] = [
       },
       addRowsStep({
         title: 'Yakıt ekle',
-        text: 'Gemide kullandığın her yakıt için bir satır ekle. Factor reference olarak <b>Default</b> seçersen faktör standart değerle kendisi gelir.<br><b>Dikkat:</b> Buradaki yakıtlar, Emission sources\'ta seçeceğin yakıtlarla aynı olmalı, yoksa sistem hata verir.',
+        text: 'Gemide kullandığın her yakıt için bir satır ekle. Factor reference olarak <b>Default</b> seçersen faktör standart değerle kendisi gelir.<br><b>Dikkat:</b> Buradaki yakıtlar, emisyon kaynaklarında seçeceğin yakıtlarla aynı olmalı, yoksa sistem hata verir.',
         example: 'Fossil fuel · Heavy fuel oil (HFO) · Default: 3.114<br>Fossil fuel · Gas oil (MGO) · Default: 3.206',
         add: () => page('#view #mpAddFuel'), addLabel: 'Add fuel type', dialog: '#ftType',
         fill: 'Açılan pencerede <b>Fuel origin</b>, <b>Fuel type</b> ve <b>Factor reference</b> seç, sonra <b>Save</b>.',
@@ -289,13 +290,13 @@ const TASKS: Task[] = [
         title: 'Kalkış ve varış',
         text: 'Sistem seferin AB kapsamında olup olmadığını limanlardan kendisi belirler.',
         example: 'Türkiye · Istanbul · 01-03-2025 08:00<br>Netherlands (EEA State) · Rotterdam · 09-03-2025 14:00',
-        path: ['Kalkış ülkesi, limanı, tarihi ve saatini (ATD) gir.', 'Varış ülkesi, limanı, tarihi ve saatini (ATA) gir.', "Tüm alanlar doldu: <b>İleri</b>'ye bas."],
+        path: ['Kalkış ülkesi, limanı, tarihi ve saatini (ATD) gir.', 'Varış ülkesi, limanı, tarihi ve saatini (ATA) gir.', "Tüm alanlar doldu: <b>İleri</b> butonuna bas."],
         first: ['#vfDepC', '#vfDepP', '#vfAtdD', '#vfAtdT'],
         all: ['#vfDepC', '#vfDepP', '#vfAtdD', '#vfAtdT', '#vfArrC', '#vfArrP', '#vfAtaD', '#vfAtaT'],
       }),
-      vfTabStep('sea', 'Time at sea', 'Denizde geçen süre (saat).', 'Normal seyir ve demirde bekleme saatlerini gir, sonra <b>İleri</b>\'ye bas.', '#vfSeaR', 'Regular navigation 192 · At anchorage 6'),
-      vfTabStep('dist', 'Distance travelled', 'Kat edilen mesafe (deniz mili).', 'Mesafeyi gir, sonra <b>İleri</b>\'ye bas.', '#vfDistR', 'Regular navigation 3050 · On laden voyage 3050'),
-      vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b>\'ye bas.', '#vfCargo', 'Cargo 18000'),
+      vfTabStep('sea', 'Time at sea', 'Denizde geçen süre (saat).', 'Normal seyir ve demirde bekleme saatlerini gir, sonra <b>İleri</b> butonuna bas.', '#vfSeaR', 'Regular navigation 192 · At anchorage 6'),
+      vfTabStep('dist', 'Distance travelled', 'Kat edilen mesafe (deniz mili).', 'Mesafeyi gir, sonra <b>İleri</b> butonuna bas.', '#vfDistR', 'Regular navigation 3050 · On laden voyage 3050'),
+      vfTabStep('cargo', 'Cargo and transport work', 'Taşınan yük (ton). Taşıma işi ve verimlilik bundan hesaplanır.', 'Yük miktarını gir, sonra <b>İleri</b> butonuna bas.', '#vfCargo', 'Cargo 18000'),
       emissionRowsStep(false),
       saveRecordStep('Sefer'),
       resultStep('Sefer tabloya eklendi. MRV, ETS ve DCS emisyonlarını sistem kendisi hesapladı.<br>Sıradaki görev: <b>Liman emisyonu gir</b>.'),
@@ -316,7 +317,7 @@ const TASKS: Task[] = [
       locationStep({
         title: 'Liman ve tarihler', text: 'Hangi limanda, ne zaman vardı ve ne zaman ayrıldı.',
         example: 'Netherlands (EEA State) · Rotterdam · varış 09-03-2025 14:00 · ayrılış 11-03-2025 10:00',
-        path: ['Ülke ve limanı gir.', 'Varış (ATA) ve ayrılış (ATD) tarihini ve saatini gir.', "Tüm alanlar doldu: <b>İleri</b>'ye bas."],
+        path: ['Ülke ve limanı gir.', 'Varış (ATA) ve ayrılış (ATD) tarihini ve saatini gir.', "Tüm alanlar doldu: <b>İleri</b> butonuna bas."],
         first: ['#vfArrC', '#vfArrP'],
         all: ['#vfArrC', '#vfArrP', '#vfAtaD', '#vfAtaT', '#vfAtdD', '#vfAtdT'],
       }),
@@ -341,7 +342,7 @@ const TASKS: Task[] = [
         title: 'Dönem ve otomatik doldurma',
         text: '<b>Automatic data filling</b> o yılın sefer ve liman kayıtlarını toplar, elle girmen gerekmez.',
         example: 'Reporting period: 2025',
-        path: ['<b>Reporting period</b> listesinden yılı seç.', '<b>Automatic data filling</b> butonuna tıkla.', 'Açılan pencerede <b>Confirm</b>\'e tıkla.', 'Toplamlar doldu: <b>Save</b>\'e tıkla.'],
+        path: ['<b>Reporting period</b> listesinden yılı seç.', '<b>Automatic data filling</b> butonuna tıkla.', 'Açılan pencerede <b>Confirm</b> butonuna tıkla.', 'Toplamlar doldu: <b>Save</b> butonuna tıkla.'],
         find: c => {
           if (dialogOpen('#afConfirm')) { c.auto = true; return hit(inDialog('#afConfirm'), 2) }
           const period = inDialog('#afPeriod') as HTMLSelectElement | null
@@ -361,14 +362,14 @@ const TASKS: Task[] = [
       openShipStep,
       {
         title: 'Yeni rapor', text: 'Yıllık verilerden resmi emisyon raporu oluşturulur.',
-        path: ['Üst bardaki <b>Emission Report ▾</b> butonuna tıkla.', 'Açılan menüde <b>MRV ›</b> üzerine gel.', 'Yanda açılan <b>Create</b>\'e tıkla.'],
+        path: ['Üst bardaki <b>Emission Report ▾</b> butonuna tıkla.', 'Açılan menüde <b>MRV ›</b> üzerine gel.', 'Yanda açılan <b>Create</b> butonuna tıkla.'],
         find: () => first(hit(menuItem('create-report'), 2), hit(menuParent(/^MRV/), 1), hit(page('#view #erMenu'), 0)),
         done: () => present('#erParticularsPeriod') || onReport(),
       },
       {
         title: 'Raporlama dönemi', text: 'Bu yıl için yıllık emisyon kaydı olmalı.',
         example: 'Period: 2025',
-        path: ['Dönemi seç ve <b>Save</b>\'e bas.', 'Çıkan uyarıda <b>Confirm</b>\'e tıkla.'],
+        path: ['Dönemi seç ve <b>Save</b> butonuna bas.', 'Çıkan uyarıda <b>Confirm</b> butonuna tıkla.'],
         find: () => first(hit(inDialog('#erPeriodConfirm'), 1), hit(dialogBox('#erParticularsPeriod'), 0)),
         done: () => onReport(),
       },
@@ -377,7 +378,7 @@ const TASKS: Task[] = [
         title: 'Ekipman ve kaynakları plandan al',
         text: 'Ölçüm ekipmanları ve emisyon kaynakları izleme planından tek tıkla gelir, tekrar girilmez.',
         next: true,
-        path: ['<b>Measuring equipment</b> sekmesine tıkla.', '<b>Load table from MP</b> butonuna tıkla.', 'Açılan pencerede <b>Confirm</b>\'e tıkla.', 'Tablolar plandan geldi: <b>İleri</b>\'ye bas.'],
+        path: ['<b>Measuring equipment</b> sekmesine tıkla.', '<b>Load table from MP</b> butonuna tıkla.', 'Açılan pencerede <b>Confirm</b> butonuna tıkla.', 'Tablolar plandan geldi: <b>İleri</b> butonuna bas.'],
         find: c => {
           const ok = dialogOpen('.modal-foot .btn') ? q('.modal-foot button', /^Confirm$/) : null
           if (ok) return hit(ok, 2)
@@ -422,7 +423,7 @@ const TASKS: Task[] = [
       {
         title: 'Sonuç ver',
         text: 'Üç seçeneğin var:<br><b>Verified as Satisfactory</b>: rapor uygun, onayla.<br><b>Submit to Company</b>: düzeltme iste, rapor şirkete döner.<br><b>Not Compliant</b>: rapor uygun değil.',
-        path: ['Rapor uygunsa <b>Verified as Satisfactory</b>\'e tıkla.', 'Açılan pencerede <b>Confirm</b>\'e tıkla.'],
+        path: ['Rapor uygunsa <b>Verified as Satisfactory</b> butonuna tıkla.', 'Açılan pencerede <b>Confirm</b> butonuna tıkla.'],
         find: c => {
           if (dialogOpen('#erVOk')) { c.seen = true; return hit(inDialog('#erVOk'), 1) }
           const b = page('#view [data-er-transition="Dogrula"]') as HTMLButtonElement | null
@@ -437,7 +438,7 @@ const TASKS: Task[] = [
     id: 'oversight', roles: ['authority'],
     title: 'Sunulan raporları incele', desc: 'Yetkili İdareye sunulmuş raporlar',
     steps: [
-      { title: 'Denetim ekranı', text: 'Şirketlerin sunduğu raporlar burada listelenir. Yalnız sana sunulmuş raporları görürsün.', path: ['Üst menüden <b>OVERSIGHT</b>\'a tıkla.'], find: () => navHit('oversight', 0), done: () => /^#private\/oversight/.test(hash()) },
+      { title: 'Denetim ekranı', text: 'Şirketlerin sunduğu raporlar burada listelenir. Yalnız sana sunulmuş raporları görürsün.', path: ['Üst menüden <b>OVERSIGHT</b> butonuna tıkla.'], find: () => navHit('oversight', 0), done: () => /^#private\/oversight/.test(hash()) },
       { title: 'Rapor listesi', text: 'Her satırda gemi, dönem ve raporun durumu yer alır (ör. <b>Submitted to Administering Authority</b>). Satırdaki <b>View</b> düğmesiyle raporu açarsın; ek bilgi isteme ve idari karar düğmeleri raporun sayfasındadır. Sana sunulan izleme planları da aynı ekranda listelenir.', next: true, find: () => hit(page('#view table')) },
     ],
   },

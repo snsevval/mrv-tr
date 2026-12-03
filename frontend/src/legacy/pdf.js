@@ -11,6 +11,8 @@
  * alan-değer ızgaraları (.kv / .kv3 / label + alan) ve imza blokları. Metin seçilebilir ve aranabilir kalır.
  */
 
+import { t as tr, currentLang } from './i18n.js'
+
 let libPromise = null;
 const toBase64 = buf => {
   const bytes = new Uint8Array(buf); let s = '';
@@ -34,7 +36,9 @@ function loadLib() {
 
 const M = 14;               // kenar boşluğu (mm)
 const FONT = 'DejaVu';
-const norm = s => String(s ?? '').replace(/[ \t\r\f\v ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+const norm0 = s => String(s ?? '').replace(/[ \t\r\f\v ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+// Türkçe arayüzde PDF de Türkçe: her satır sözlükten geçer
+const norm = s => norm0(s).split(String.fromCharCode(10)).map(x => tr(x)).join(String.fromCharCode(10));
 
 function newDoc(L, orientation) {
   const doc = new L.jsPDF({ orientation, unit: 'mm', format: 'a4', compress: true });
@@ -142,7 +146,8 @@ function toBlocks(root, live) {
 }
 
 /* ---------- bloklar → PDF ---------- */
-function render(L, blocks, { title = 'MRV-TR', orientation = 'portrait' } = {}) {
+function render(L, blocks, { title: title0 = 'MRV-TR', orientation = 'portrait' } = {}) {
+  const title = tr(title0);
   const doc = newDoc(L, orientation);
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   let y = M + 8;
@@ -181,8 +186,10 @@ function render(L, blocks, { title = 'MRV-TR', orientation = 'portrait' } = {}) 
   const pages = doc.getNumberOfPages(), stamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i); doc.setFont(FONT, 'normal'); doc.setFontSize(7.5); doc.setTextColor(90);
+    const trk = currentLang() === 'tr';
     doc.text('MRV-TR', M, M); doc.text(doc.splitTextToSize(title, W / 2)[0], W - M, M, { align: 'right' });
-    doc.text(`Generated ${stamp}`, M, H - M + 4); doc.text(`Page ${i} of ${pages}`, W - M, H - M + 4, { align: 'right' });
+    doc.text(trk ? `Oluşturulma: ${stamp}` : `Generated ${stamp}`, M, H - M + 4);
+    doc.text(trk ? `Sayfa ${i} / ${pages}` : `Page ${i} of ${pages}`, W - M, H - M + 4, { align: 'right' });
     doc.setTextColor(20);
   }
   return doc;
