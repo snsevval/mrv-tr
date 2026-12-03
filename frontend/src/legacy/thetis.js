@@ -6465,11 +6465,13 @@ function renderPublic(page, sub, sub2) {
     bindPublicLinks();
   } else if (page === 'emission-report') {
     renderListPage('emissionReport');
-  } else if (page === 'register' && sub === 'form') {
+  } else if (page === 'register' && sub === 'form' && state.registerAgreed) {
     renderRegistrationForm();
   } else if (page === 'register') {
+    // H9: kayıt formu yalnız sözleşme kabul edildikten sonra açılır (adres çubuğuyla atlanamaz)
+    if (sub === 'form') { location.replace('#public/register'); return; }
     $('#view').innerHTML = registerPage();
-    $('#agreeBtn').onclick = () => { location.hash = '#public/register/form'; };
+    $('#agreeBtn').onclick = () => { state.registerAgreed = true; location.hash = '#public/register/form'; };
     bindPublicLinks();
   } else if (page === 'activate') {
     renderActivateAccount(sub || '');
