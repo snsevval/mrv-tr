@@ -32,6 +32,7 @@ public partial class MonitoringPlansController
         // My Fleet kontrolleri: gemi filoda mı, MP açılabilir mi, mevcut plan güncellenebilir mi
         var targets = new Dictionary<int, (Ship Ship, MonitoringPlan? Plan)>();
         var seen = new HashSet<string>();
+        var withPlan = new HashSet<int>();   // H65: atılan planlar yeni / mevcut diye ayrı sayılır
         int found = 0, notFound = 0;
         foreach (var p in plans.Where(p => p.Imo.Length == 7))
         {
@@ -49,6 +50,7 @@ public partial class MonitoringPlansController
                 .Where(x => x.ShipId == ship.Id && x.Regime == req.Regime
                     && x.Status != MonitoringPlanStatus.GuncelligiYitirdi && x.Status != MonitoringPlanStatus.Silindi)
                 .OrderByDescending(x => x.Version).FirstOrDefaultAsync();
+            if (current is not null) withPlan.Add(p.Index);
             if (current is not null && !EquipmentIsEditable(current.Status))
             { Err($"Monitoring Plan with status {StatusEn(current.Status)} cannot be updated"); continue; }
             targets[p.Index] = (ship, current);
@@ -59,6 +61,7 @@ public partial class MonitoringPlansController
         var newReady = ok.Count(p => targets[p.Index].Plan is null);
         var existingReady = ok.Count - newReady;
         var discarded = plans.Count - ok.Count;
+        var discardedExisting = plans.Count(p => !ok.Contains(p) && withPlan.Contains(p.Index));
         var errors = log.Count(l => l.Level == "ERROR");
         var warnings = log.Count(l => l.Level == "WARNING");
 
@@ -111,7 +114,7 @@ public partial class MonitoringPlansController
         return Ok(new
         {
             fileName, plans = plans.Count, shipsFound = found, shipsNotFound = notFound, errors, warnings,
-            newReady, discarded, existingReady, submitted,
+            newReady, discarded, discardedNew = discarded - discardedExisting, discardedExisting, existingReady, submitted,
             uploaded = ok.Where(_ => submitted).Select(p => new { imo = p.Imo, name = targets[p.Index].Ship.Name }),
             log = log.OrderBy(l => l.Level == "ERROR" ? 0 : 1).ThenBy(l => l.Line ?? 0)
                 .Select(l => new { l.Level, l.Imo, l.Line, l.Message }),

@@ -48,7 +48,7 @@ const menuItem = (go: string) => page(`body > .menu [data-go="${go}"]`)
 const menuParent = (text: RegExp) => page('body > .menu > .item', text)
 const hash = () => decodeURIComponent(location.hash)
 const onShip = (tab?: string) => new RegExp(`^#private/myfleet/ship/[^/]+/edit/${tab ?? ''}`).test(hash())
-const onMp = () => /^#private\/myfleet\/ship\/[^/]+\/mrv-mp\//.test(hash())
+const onMp = () => /^#private\/myfleet\/ship\/[^/]+\/(mrv|feu)-mp\//.test(hash())
 const mpTab = (tab: string) => !!page(`#view .mp-tabs [data-tab="${tab}"].active`)
 // Filo listesi (MY FLEET ana ekranı); başka sayfalardaki Actions menüleri sayılmaz
 const onFleet = () => /^#private\/myfleet\/?$/.test(hash())

@@ -1,5 +1,5 @@
-MRV-TR — Bulk upload material (Monitoring Plans)
-================================================
+MRV-TR — Bulk upload material (MRV Monitoring Plans / FEU Monitoring Plans)
+===========================================================================
 
 Contents
 --------
@@ -11,7 +11,7 @@ Readme.txt                          This file
 How to upload
 -------------
 1. My Fleet › "Upload data in bulk" (underneath the main list).
-2. Data type: Monitoring Plan. Browse for the XML file.
+2. Data type: MRV Monitoring Plans or FEU Monitoring Plans. Browse for the XML file.
 3. "Validate file": technical validation only (mandatory fields and formats). The content is not assessed.
    The "Data upload validation" window shows the ships found / not found in My Fleet, warnings, errors and how many
    Monitoring Plans will be added, discarded or updated. "Open log file" lists every error, e.g.

@@ -671,8 +671,9 @@ const LIST_PAGES = {
          (r, v) => r.companyName === v || (r._scopeCompanies || []).some(x => x.company === v)),
        fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],
       [fSelect('name', 'Ship Name', () => uniq(SHIPS.map(s => s.name)), eq('name')), fSelect('flag', 'Flag', () => uniq(SHIPS.map(s => s.flag)), eq('flag')),
-       fSelect('verifier', 'Verifier', () => uniq([...SHIPS.map(s => s.verifier), ...SHIPS.map(fleetFeuVerifier)].filter(Boolean)),
-         (r, v) => r.verifier === v || fleetFeuVerifier(r) === v),
+       // H60: seçenekler tek tek doğrulayıcı adlarıdır (MRV + FEU birleşik metni ayrı seçenek olmaz)
+       fSelect('verifier', 'Verifier', () => uniq(SHIPS.flatMap(s => [...String(s.verifier || '').split(', '), fleetFeuVerifier(s)]).filter(Boolean)),
+         (r, v) => String(r.verifier || '').split(', ').includes(v) || fleetFeuVerifier(r) === v),
        fSelect('inFleet', 'In Fleet', () => ['Both', 'Yes', 'No'], (r, v) => v === 'Both' || r.inFleet === (v === 'Yes'), 'Yes')],
       [fSelect('er', 'MRV ER Status', () => ER_STATUSES, (r, v) => String(r.er || '').toLowerCase() === v.toLowerCase()),
        fSelect('vr', 'MRV VR Status', () => VR_STATUSES, prefixed('vr')),
@@ -842,6 +843,49 @@ function listRows(P, S) {
   return rows;
 }
 
+// H18: kayıtlı filtreler (tarayıcıda, liste başına); çoklu seçimler (Set) JSON için diziye çevrilir
+const SAVED_FILTERS_KEY = pid => `mrvFilters:${pid}`;
+const filtersToJson = f => JSON.stringify(f, (k, v) => v instanceof Set ? { __set: [...v] } : v);
+const filtersFromJson = t => JSON.parse(t, (k, v) => v && typeof v === 'object' && Array.isArray(v.__set) ? new Set(v.__set) : v);
+function readSavedFilters(pid) {
+  try { return (JSON.parse(localStorage.getItem(SAVED_FILTERS_KEY(pid)) || '[]') || []).filter(x => x && x.name && x.filters); } catch (e) { return []; }
+}
+function writeSavedFilters(pid, list) {
+  try { localStorage.setItem(SAVED_FILTERS_KEY(pid), JSON.stringify(list)); return true; } catch (e) { return false; }
+}
+function openSavedFilters(anchor, pid, P, S) {
+  const saved = readSavedFilters(pid);
+  const html = (saved.length ? saved.map((x, i) => `<div class="item" data-go="load:${i}">${esc(x.name)}</div>`).join('')
+      : '<div class="item disabled" aria-disabled="true">No saved filters</div>')
+    + '<div class="item" data-go="save">Save current filter…</div>'
+    + `<div class="item${saved.length ? '' : ' disabled'}"${saved.length ? '' : ' aria-disabled="true"'} data-go="clear">Delete saved filters</div>`;
+  popup(anchor, html, go => {
+    if (go.startsWith('load:')) {
+      const x = saved[+go.slice(5)];
+      try { S.filters = { ...filterDefaults(P), ...filtersFromJson(x.filters) }; } catch (e) { toast('The saved filter could not be read.'); return; }
+      S.applied = structuredClone(S.filters); S.page = 1; renderListPage(pid); toast(`Filter "${x.name}" applied`);
+    } else if (go === 'save') {
+      const m = modal('Save filter', `<div class="form-row"><label for="sfName">Filter name *</label><div class="fr-field"><input id="sfName" maxlength="60"></div></div>
+        <p class="er-create-error" id="sfErr" role="alert" hidden></p>`,
+        '<button type="button" class="btn dark" id="sfOk">Save</button><button type="button" class="btn" id="sfCancel">Cancel</button>');
+      const input = $('#sfName', m.el); input.focus();
+      $('#sfCancel', m.el).onclick = m.close;
+      const ok = () => {
+        const name = input.value.trim(), err = $('#sfErr', m.el);
+        if (!name) { err.textContent = 'Please enter a filter name.'; err.hidden = false; return; }
+        const list = readSavedFilters(pid).filter(x => x.name !== name);
+        list.push({ name, filters: filtersToJson(S.filters) });
+        if (!writeSavedFilters(pid, list)) { err.textContent = 'The filter could not be saved in this browser.'; err.hidden = false; return; }
+        m.close(); toast(`Filter "${name}" saved`);
+      };
+      $('#sfOk', m.el).onclick = ok;
+      input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+    } else if (go === 'clear') {
+      writeSavedFilters(pid, []); toast('Saved filters deleted');
+    }
+  });
+}
+
 function filterFieldHtml(f, v) {
   let input;
   if (f.type === 'text') input = `<input data-f="${f.id}" value="${esc(v)}">`;
@@ -908,7 +952,8 @@ function renderListPage(pid) {
   };
   const search = () => { readFilters(); S.applied = structuredClone(S.filters); S.page = 1; renderListPage(pid); };
   $('#doSearch').onclick = search;
-  $('#doFilter').onclick = search;
+  // H18: Filter ▾ ayrı bir iş görür — kayıtlı filtreler (THETIS): mevcut filtreyi kaydet, kayıtlıyı uygula, kayıtlıları sil
+  $('#doFilter').onclick = e => { e.stopPropagation(); readFilters(); openSavedFilters(e.currentTarget, pid, P, S); };
   $('#doReset').onclick = () => { S.filters = filterDefaults(P); S.applied = filterDefaults(P); S.page = 1; renderListPage(pid); };
   view.querySelectorAll('.search input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') search(); });
   view.querySelectorAll('.multi').forEach(el => {
@@ -1037,6 +1082,12 @@ function openRealCompanyActions(btn, r) {
       // My Fleet bu şirket (ve ER satırında dönem) ile süzülür
       const S = state.lists.myfleet;
       S.filters = { ...S.filters, company: r.company }; S.applied = { ...S.applied, company: r.company };
+      // H21: Ships ERs yalnız rapor satırlarını gösterir (satırın dönemi ya da raporu olan tüm dönemler)
+      if (go === 'shipsers') {
+        const periods = r.period ? [String(r.period)] : PERIODS.map(String);
+        S.filters.period = periods; S.applied.period = [...periods];
+      } else { S.filters.period = filterDefaults(LIST_PAGES.myfleet).period; S.applied.period = filterDefaults(LIST_PAGES.myfleet).period; }
+      S.page = 1;
       location.hash = '#private/myfleet';
     }
   });
@@ -1767,7 +1818,13 @@ function partnerBandHtml() {
   const fresh = list.find(p => p.status === 'Established' && !p.noticeDismissed);
   if (fresh) return `<div class="cfg-band info cfg-band-x"><b>ℹ Info!</b> Verifier ${esc(fresh.name)} has accepted your partnership request.
     You can now add ships to your fleet and associate the Verifier to each relevant ship.<button type="button" class="cfg-band-close" data-pdismiss="${esc(fresh.id)}" aria-label="Close">×</button></div>`;
-  return list.some(p => p.status === 'Established') ? '' : '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
+  if (list.some(p => p.status === 'Established')) return '';
+  // H31: sona ermiş ortaklık varsa "hiç kurulmadı" denmez; ne olduğu söylenir
+  const ended = list.find(p => p.status === 'Revoked') || list.find(p => p.status === 'Terminated');
+  if (ended) return `<div class="cfg-band warn"><b>⚠ Warning!</b> ${ended.status === 'Revoked'
+    ? `Verifier ${esc(ended.name)} has revoked the partnership with your company.` : `The partnership with verifier ${esc(ended.name)} has been terminated.`}
+    There is no active verifier partnership. Please establish a partnership to associate a verifier to your ships.</div>`;
+  return '<div class="cfg-band info"><b>ℹ Info!</b> No verifier partnership has yet been configured</div>';
 }
 // THETIS C02 (şirket ilk giriş): şirket bilgileri girilmeden My Fleet'te uyarı; Add Ship, şirket bilgileri + kurulmuş
 // doğrulayıcı ortaklığı olmadan kapalı
@@ -5069,9 +5126,10 @@ const mpxBusy = (dialogEl, text) => {
 const mpxCounts = (r, done) => `<div class="mpx-sum">
     <p>${r.shipsFound} Ships found in My Fleet list</p><p>${r.shipsNotFound} Ships not found in My Fleet list</p>
     <p class="gap">${r.warnings} Warnings were found</p><p>${r.errors} Errors were found</p>
-    <p class="gap">${r.newReady} New MP ${done ? 'added' : 'ready to be added'}</p><p>${r.discarded} New MP ${done ? 'discarded' : 'will be discarded'}</p>
-    <p>${r.existingReady} Existing MP ${done ? 'updated' : 'ready to be updated'}</p>
-    <p class="gap">Please check Log file for more details</p></div>`;
+    <p class="gap">${r.newReady} New MP ${done ? 'added' : 'ready to be added'}</p><p>${r.discardedNew ?? r.discarded} New MP ${done ? 'discarded' : 'will be discarded'}</p>
+    <p>${r.existingReady} Existing MP ${done ? 'updated' : 'ready to be updated'}</p>${r.discardedExisting
+      ? `<p>${r.discardedExisting} Existing MP ${done ? 'discarded' : 'will be discarded'}</p>` : ''}
+    ${(r.log || []).length ? '<p class="gap">Please check Log file for more details</p>' : ''}</div>`;
 async function mpXmlValidate(file, regime, btn, uploadDialog) {
   let r;
   const done = mpxBusy(uploadDialog.el, 'Validating...');
@@ -5761,7 +5819,8 @@ function printMpAllTabs(plan, ship, R, verifier, mp) {
       ['Monitoring plan status', status], ['Version', mpVersionLabel(plan)], ['', '']])}
     ${mpDocSections(plan, ship, mp)}${mpDocTables(plan, mp)}</div>`);
 }
-const mpPath = (imo, plan, tab = 'mp-particulars') => `#private/myfleet/ship/${encodeURIComponent(imo)}/mrv-mp/${plan.id || plan}/${tab}`;
+// H60: FuelEU planının adresi feu-mp (MRV planı mrv-mp); ikisi de aynı ekranı açar
+const mpPath = (imo, plan, tab = 'mp-particulars') => `#private/myfleet/ship/${encodeURIComponent(imo)}/${plan?.regime === 'FuelEu' ? 'feu-mp' : 'mrv-mp'}/${plan.id || plan}/${tab}`;
 
 async function shipPlans(imo) {
   const list = ((await api.monitoringPlans()).plans || []).filter(p => String(p.imo) === String(imo) && p.status !== 'GuncelligiYitirdi');
@@ -6080,7 +6139,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
       go => { if (go !== plan.regime) openRealPlan(isVerifier ? { ...ship, _imo: imo } : ship, go); });
   };
   $('#reportsMenu').onclick = e => { e.stopPropagation(); openShipEmissionReportMenu(e.currentTarget, String(imo)); };
-  view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { location.hash = mpPath(imo, planId, b.dataset.tab); });
+  view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { location.hash = mpPath(imo, plan, b.dataset.tab); });
   $('#mpHistory').onclick = () => {
     const w = modal(`Data history — ${R.title}`, historyTable(), '<button type="button" class="btn" id="mpHistClose">Close</button>', { className: 'cfg-dialog' });
     $('#mpHistClose', w.el).onclick = w.close;
@@ -8806,7 +8865,7 @@ async function renderEmissionReportDetail(id, tab) {
     } else if (erTransition === 'YenidenDuzenle') {
       // THETIS C18 "Company Revises ER" → Under Revision
       const m = modal('Revise Report', `<div class="er-confirm">
-          <p>Emission Report status will be changed to <b>Under Revision</b>.</p>
+          <p>${isFeu ? 'FuelEU Report' : 'Emission Report'} status will be changed to <b>Under Revision</b>.</p>
           <p>The company will be able to amend the report and submit it again to the verifier.</p></div>`,
         '<button type="button" class="btn dark" id="erRevOk">Confirm</button><button type="button" class="btn" id="erRevCancel">Cancel</button>');
       $('#erRevCancel').onclick = m.close;
@@ -9508,7 +9567,7 @@ function route() {
   if (section === 'mycompanies' && parts[2] === 'company') renderCompany(parts[3], parts[4]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'edit') renderShipEdit(parts[3], parts[5]);
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'monitoring-plan') renderMonitoringPlan(parts[3], parts[5], parts[6]);
-  else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'mrv-mp') renderRealMonitoringPlan(decodeURIComponent(parts[3]), parts[5], parts[6]);
+  else if (section === 'myfleet' && parts[2] === 'ship' && (parts[4] === 'mrv-mp' || parts[4] === 'feu-mp')) renderRealMonitoringPlan(decodeURIComponent(parts[3]), parts[5], parts[6]);
   else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (section === 'myfleet' && state.role === 'flagstate') renderListPage('flagfleet');
