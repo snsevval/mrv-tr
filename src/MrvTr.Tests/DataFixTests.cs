@@ -207,4 +207,15 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
         Assert.Contains("Ship type", J(await r.Content.ReadAsStringAsync()).GetProperty("message").GetString());
     }
+
+    /// <summary>H15: demo gemilerinin tipi THETIS listesinden (İngilizce); listede olmayan tip reddedilir.</summary>
+    [Fact]
+    public async Task H15_ship_types_come_from_the_fixed_list()
+    {
+        var sirket = await LoginAsync("sirket");
+        var ships = J(await sirket.GetStringAsync("/api/ships")).GetProperty("ships").EnumerateArray().ToList();
+        Assert.All(ships, s => Assert.Equal("Container ship", s.GetProperty("shipType").GetString()));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await sirket.PostAsJsonAsync("/api/fleet/ships", new { imo = "9999989", name = "X", shipType = "Konteyner gemisi", flag = "Malta" })).StatusCode);
+    }
 }

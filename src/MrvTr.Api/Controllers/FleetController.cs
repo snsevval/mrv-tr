@@ -221,6 +221,10 @@ public partial class FleetController : ControllerBase
         return Ok(new { verifiers });
     }
 
+    internal static readonly string[] ShipTypes = ["Bulk carrier", "Chemical tanker", "Combination carrier", "Container ship",
+        "Container/ro-ro cargo ship", "Gas carrier", "General cargo ship", "LNG carrier", "Oil tanker", "Other ship types",
+        "Passenger ship", "Refrigerated cargo carrier", "Ro-pax ship", "Ro-ro ship", "Vehicle carrier"];
+
     // --- Gemiyi filoya kaydet (yeni sorumluluk dönemi; şirket değişimi dahil) ---
     [HttpPost("ships")]
     public async Task<IActionResult> RegisterShip(RegisterShipRequest req)
@@ -234,6 +238,9 @@ public partial class FleetController : ControllerBase
         if (string.IsNullOrWhiteSpace(req.Name))
             return BadRequest(new { message = "Gemi adı gerekli." });
 
+        // H15: gemi tipi serbest metin değil, THETIS listesinden
+        if (!string.IsNullOrWhiteSpace(req.ShipType) && !ShipTypes.Contains(req.ShipType.Trim()))
+            return UnprocessableEntity(new { message = $"Unknown ship type '{req.ShipType}'. Choose one of: {string.Join(", ", ShipTypes)}." });
         var scopes = (req.Scopes is { Count: > 0 } ? req.Scopes : LegalScopes.All.ToList()).Distinct().ToList();
         var ship = await db.Ships.FirstOrDefaultAsync(s => s.Imo == imo);
         if (ship is not null)

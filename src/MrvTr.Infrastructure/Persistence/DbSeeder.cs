@@ -99,10 +99,10 @@ public static class DbSeeder
         db.Organizations.AddRange(company1, company2, verifier, authority, sysAdmin);
 
         // --- Gemiler ---
-        var s1 = new Ship { Imo = "9308182", Name = "TURKON EGYPT", ShipType = "Konteyner gemisi", Flag = "Türkiye" };
-        var s2 = new Ship { Imo = "9126742", Name = "ROZA A", ShipType = "Konteyner gemisi", Flag = "Türkiye" };
-        var s3 = new Ship { Imo = "9127459", Name = "ALLEGRI", ShipType = "Konteyner gemisi", Flag = "Malta" };
-        var s4 = new Ship { Imo = "9238064", Name = "DANIEL A", ShipType = "Konteyner gemisi", Flag = "Türkiye" };
+        var s1 = new Ship { Imo = "9308182", Name = "TURKON EGYPT", ShipType = "Container ship", Flag = "Türkiye" };
+        var s2 = new Ship { Imo = "9126742", Name = "ROZA A", ShipType = "Container ship", Flag = "Türkiye" };
+        var s3 = new Ship { Imo = "9127459", Name = "ALLEGRI", ShipType = "Container ship", Flag = "Malta" };
+        var s4 = new Ship { Imo = "9238064", Name = "DANIEL A", ShipType = "Container ship", Flag = "Türkiye" };
         db.Ships.AddRange(s1, s2, s3, s4);
 
         var start = new DateOnly(2026, 1, 1);
