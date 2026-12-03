@@ -1,8 +1,8 @@
 // @ts-nocheck
-// Türkçe sözlük: İngilizce arayüz metni → Türkçe. Tam ifadeler frontend/i18n/*.json dosyalarındadır.
-import server from '../../i18n/tr-server.json'
-import ui from '../../i18n/tr-ui.json'
-import ui2 from '../../i18n/tr-ui2.json'
+// Türkçe sözlük: İngilizce arayüz metni → Türkçe. Tam ifadeler frontend/src/i18n/*.json dosyalarındadır.
+import server from '../i18n/tr-server.json'
+import ui from '../i18n/tr-ui.json'
+import ui2 from '../i18n/tr-ui2.json'
 
 export const TR = { ...ui2, ...ui, ...server }
 
