@@ -56,7 +56,10 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
             OrganizationType.Dogrulayici =>
                 db.VerifierAssignments
                     .Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
-                        && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
+                        && a.StartDate <= today && (a.EndDate == null || a.EndDate > today)
+                        // B18: akreditasyonu askıya alınmış / geri çekilmiş doğrulayıcı atandığı gemileri My Fleet'te de görmez
+                        && !db.VerifierAccreditations.Any(ac => ac.VerifierId == a.VerifierId && ac.IsActive
+                            && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)))
                     .Select(a => a.Ship).Distinct(),
 
             // RAPORA BİREBİR (Tablo 42): yetkili idare YALNIZ "yetki alanı + kendisine SUNULMUŞ rapor"

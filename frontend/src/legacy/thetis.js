@@ -5892,6 +5892,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   tab = TABS.some(([k]) => k === tab) ? tab : 'mp-particulars';
   const rerender = () => renderRealMonitoringPlan(imo, planId, tab);
   const triggers = new Set(plan.availableTriggers || []);
+  // H32: boş MRV planı doğrulayıcıya gönderilemez (sunucu da reddeder)
+  const mpEmpty = !feu && !(plan.sources || []).length;
   const isCompany = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
   const isVerifier = CURRENT_ME?.workspace === 'Dogrulayici' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
   const status = MP_STATUS_EN[plan.status] || plan.status;
@@ -6013,7 +6015,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
         <button class="btn" id="mpHistory">Data history</button>${isVerifier ? `
         <button class="btn" id="mpReqRevision"${canV('RevizyonIste') ? '' : ' disabled'}>Submit to Company</button>
         <button class="btn" id="mpAssess"${canV('Degerlendir') ? '' : ' disabled'}>Assessed</button>` : `
-        <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') ? '' : ' disabled'}>Submit to Verifier</button>
+        <button class="btn" id="mpSubmit"${can('DogrulayiciyaGonder') && !mpEmpty ? '' : ' disabled'}${can('DogrulayiciyaGonder') && mpEmpty ? ' title="Add at least one emission source before submitting."' : ''}>Submit to Verifier</button>
         ${feu ? '' : `<button class="btn" id="mpSubmitAuthority"${can('IdareyeSun') ? '' : ' disabled'}>Submit to Admin Authority</button>`}
         <button class="btn" id="mpRevise"${can('RevizyonaAl') ? '' : ' disabled'}>Revise plan</button>
         <button class="btn" id="mpRevalidate"${can('YenidenDogrula') ? '' : ' disabled'}>Revalidate</button>
@@ -8443,7 +8445,7 @@ async function renderEmissionReportDetail(id, tab) {
           : role === 'flagstate' ? '' : `
         ${available.has('EkBilgiYanitla') ? '<button type="button" class="btn dark" data-er-transition="EkBilgiYanitla">Respond to information request</button>' : ''}
         ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Administering Authority</button>` : ''}
-        <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
+        <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') && !report.stale ? '' : ' disabled'}${report.stale ? ' title="Recalculate the report before submitting."' : ''}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
         <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status)) ? '' : ' disabled'}>Delete</button>`}
       </div>

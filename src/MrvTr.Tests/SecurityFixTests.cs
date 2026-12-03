@@ -156,6 +156,8 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
             Assert.Equal(HttpStatusCode.NotFound, (await dogrulayici.GetAsync($"/api/emission-reports/{id}")).StatusCode);
             Assert.DoesNotContain(J(await dogrulayici.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray(),
                 r => r.GetProperty("id").GetString() == id);
+            // gemi listesi (My Fleet) de boşalır
+            Assert.Empty(J(await dogrulayici.GetStringAsync("/api/ships")).GetProperty("ships").EnumerateArray());
         }
         finally
         {
