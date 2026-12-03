@@ -69,7 +69,7 @@ public class RegistrationController(
         if (!req.NotRobot)
             return UnprocessableEntity(new { message = "Please confirm that you are not a robot." });
         // H8: telefon yalnız rakam, boşluk, +, -, ( ) içerir (en fazla 40 karakter)
-        if (!System.Text.RegularExpressions.Regex.IsMatch(T(req.Telephone), @"^\+?[0-9 ()\-]{3,40}$"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(T(req.Telephone), @"^\+?[0-9 ()\-]{1,40}$"))
             return UnprocessableEntity(new { message = "Please enter a valid telephone number (digits, spaces, +, - and brackets only)." });
 
         var email = T(req.Email);

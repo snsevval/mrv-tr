@@ -6356,7 +6356,7 @@ function registerPage() {
 // THETIS "User registration form" (V01 Registration)
 function renderRegistrationForm() {
   // H8: telefon alanı en fazla 40 karakter ve yalnız telefon karakterleri
-  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" maxlength="${type === 'email' ? 256 : type === 'tel' ? 40 : 200}"${type === 'tel' ? ' pattern="[+]?[0-9 ()-]{3,40}" inputmode="tel"' : ''} autocomplete="off">`;
+  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" maxlength="${type === 'email' ? 256 : type === 'tel' ? 40 : 200}"${type === 'tel' ? ' pattern="[+]?[0-9 ()-]{1,40}" inputmode="tel"' : ''} autocomplete="off">`;
   const row = (label, field) => `<label class="k">${label} *</label>${field}`;
   $('#view').innerHTML = `<section class="public-page reg-page">
       <h2 class="pub-title">User registration form</h2>
