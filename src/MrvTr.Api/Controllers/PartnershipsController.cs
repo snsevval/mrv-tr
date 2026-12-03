@@ -43,7 +43,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
             await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
         // H19: e-posta aboneliğinden bağımsız olarak kurumun bütün kullanıcılarının panosuna düşer
-        await board.ToOrganizationAsync(orgId, level, text + ".", "#private/config");
+        await board.ToOrganizationAsync(orgId, level, text.EndsWith('.') ? text : text + ".", "#private/config");
     }
 
     private async Task<(ApplicationUser? me, Organization? org)> CurrentAsync()
@@ -177,7 +177,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (p.VerifierId is not Guid vid) return;
         if (await db.VerifierPartnerships.AnyAsync(x => x.Id != p.Id && x.CompanyId == p.CompanyId && x.VerifierId == vid
                 && x.Status == PartnershipStatus.Established)) return;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         var ships = db.ResponsibilityPeriods.Where(rp => rp.CompanyId == p.CompanyId && rp.StartDate <= today
             && (rp.EndDate == null || rp.EndDate > today)).Select(rp => rp.ShipId);
         var open = await db.VerifierAssignments.Where(a => a.VerifierId == vid && ships.Contains(a.ShipId)

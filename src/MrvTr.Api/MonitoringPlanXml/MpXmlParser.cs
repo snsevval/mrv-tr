@@ -265,7 +265,7 @@ public static class MpXmlParser
         if (created.Length > 0)
         {
             if (DateOnly.TryParseExact(created, "dd-MM-yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-                && d <= DateOnly.FromDateTime(DateTime.UtcNow)) plan.CreationDate = d;
+                && d <= TurkeyTime.Today) plan.CreationDate = d;
             else c.Error(Child(particulars, "creationDate"), "particulars -> monitoringPlanParticulars.creationDate", "Please enter a valid past date (dd-MM-yyyy)");
         }
 

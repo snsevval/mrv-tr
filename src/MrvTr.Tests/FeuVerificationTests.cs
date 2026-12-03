@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -52,7 +53,7 @@ public class FeuVerificationTests(PostgresApiFactory factory) : IClassFixture<Po
 
         // VR yokken ICB üretilemez
         Assert.False(J(await dogrulayici.GetStringAsync($"/api/emission-reports/{id}/icb")).GetProperty("canGenerate").GetBoolean());
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         var vr = await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports",
             new { mpNotInThetis = true, vrDate = today, leadAuditor = "Chris, Verifier, lead auditor", docIssueDate = today });
         vr.EnsureSuccessStatusCode();

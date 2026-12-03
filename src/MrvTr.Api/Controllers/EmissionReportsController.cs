@@ -89,7 +89,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"), link);
     }
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => TurkeyTime.Today;
 
     public record CreateReportRequest(string Imo, Regime Regime, int Period, bool FromAnnual = false,
         DateOnly? PartialFrom = null, DateOnly? PartialTo = null);
@@ -786,7 +786,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var reportIds = plans.Select(p => p.Id).ToList();
         var lastVr = (await db.VerificationReports.AsNoTracking().Where(v => reportIds.Contains(v.ReportId)).ToListAsync())
             .GroupBy(v => v.ReportId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.Version).First());
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         // H41: son revizyon açılış anı (DoC bundan önce üretildiyse geçersiz)
         var revisedAt = (await db.EmissionReportEvents.AsNoTracking()
                 .Where(e => reportIds.Contains(e.EmissionReportId) && !e.Rejected && RevisionTriggers.Contains(e.Trigger))

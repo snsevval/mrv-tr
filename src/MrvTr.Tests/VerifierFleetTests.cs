@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Json;
@@ -58,7 +59,7 @@ public class VerifierCompaniesTests(PostgresApiFactory factory) : IClassFixture<
             db.VerifierAssignments.Add(new MrvTr.Domain.VerifierAssignment
             {
                 ShipId = ship.Id, VerifierId = verifierId, Regime = MrvTr.Domain.Regime.Mrv,
-                StartDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1),
+                StartDate = TurkeyTime.Today.AddDays(-1),
             });
             await db.SaveChangesAsync();
         }

@@ -49,7 +49,7 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         var claims = (await db.UserClaims.AsNoTracking().Where(c => c.ClaimType != null && c.ClaimType.StartsWith(ConfigController.ClaimPrefix)).ToListAsync())
             .GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.ToList());
         string? Claim(string id, string type) => claims.TryGetValue(id, out var l) ? l.FirstOrDefault(c => c.ClaimType == type)?.ClaimValue : null;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         var now = DateTimeOffset.UtcNow;
         return Ok(new
         {

@@ -80,7 +80,7 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     {
         var (me, org, error) = await VerifierAccountAsync(false);
         if (error is not null) return error;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         // THETIS "Registered by": Ad (e-posta)
         var registeredBy = await db.Users.Where(u => u.OrganizationId == org!.Id && u.Role == OrgRole.KurumYoneticisi)
             .OrderBy(u => u.UserName).Select(u => u.FullName + (u.Email != null && u.Email != "" ? " (" + u.Email + ")" : "")).FirstOrDefaultAsync();
@@ -176,7 +176,7 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
         var claims = await db.UserClaims.AsNoTracking()
             .Where(c => ids.Contains(c.UserId) && c.ClaimType!.StartsWith(ClaimPrefix)).ToListAsync();
         string? Claim(string id, string type) => claims.FirstOrDefault(c => c.UserId == id && c.ClaimType == type)?.ClaimValue;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         var flagOrg = await FlagOrg(me);
         // kayıtlı (self register) kullanıcının oluşturulma tarihi = hesabın aktive edildiği an
         var emails = users.Select(u => u.Email).ToList();

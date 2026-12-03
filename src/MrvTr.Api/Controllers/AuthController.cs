@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -55,7 +56,7 @@ public class AuthController(
         // Config > Users: son kullanma tarihi geçmiş kullanıcı giriş yapamaz
         var claims = await userManager.GetClaimsAsync(user);
         var expiry = claims.FirstOrDefault(c => c.Type == ConfigController.ExpiryClaim)?.Value;
-        if (expiry is not null && string.CompareOrdinal(expiry, DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd")) < 0)
+        if (expiry is not null && string.CompareOrdinal(expiry, TurkeyTime.Today.ToString("yyyy-MM-dd")) < 0)
             return Unauthorized(new { message = "Your user account has expired." });
 
         var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);

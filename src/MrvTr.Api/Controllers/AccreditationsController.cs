@@ -56,7 +56,7 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
         if (missing.Count > 0) return UnprocessableEntity(new { message = $"Please fill in the mandatory fields: {string.Join(", ", missing)}." });
         if (req.Number!.Trim().Length > 100 || req.Nab!.Trim().Length > 200 || (req.Observations ?? "").Length > 2000)
             return UnprocessableEntity(new { message = "One or more fields are too long." });
-        if (req.AccreditationDate > DateOnly.FromDateTime(DateTime.UtcNow))
+        if (req.AccreditationDate > TurkeyTime.Today)
             return UnprocessableEntity(new { message = "The date of accreditation cannot be in the future." });
         return null;
     }

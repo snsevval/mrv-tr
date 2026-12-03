@@ -23,7 +23,7 @@ namespace MrvTr.Api.Controllers;
 public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
     MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => TurkeyTime.Today;
 
     public record CreatePlanRequest(string Imo, Regime Regime, string? Title, bool CloneFromMrv = false);
 
@@ -571,7 +571,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         if (plan is null) return NotFound();
         if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Forbid();
         if (!EquipmentIsEditable(plan.Status)) return Conflict(new { message = "Only a plan in Draft or Under Revision status can be edited." });
-        if (body.CreationDate > DateOnly.FromDateTime(DateTime.UtcNow)) return UnprocessableEntity(new { message = "Creation date cannot be in the future." });
+        if (body.CreationDate > TurkeyTime.Today) return UnprocessableEntity(new { message = "Creation date cannot be in the future." });
         plan.CreationDate = body.CreationDate;
         plan.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
@@ -616,7 +616,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         };
         if (title is null) return;
         var ship = await db.Ships.AsNoTracking().Where(x => x.Id == plan.ShipId).Select(x => new { x.Name, x.Imo }).FirstAsync();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         List<string> to = trigger == MpTrigger.DogrulayiciyaGonder
             ? await db.Users.Where(u => u.Email != null && db.VerifierAssignments.Any(a => a.ShipId == plan.ShipId && a.Regime == plan.Regime
                     && a.StartDate <= today && (a.EndDate == null || a.EndDate > today)
@@ -781,7 +781,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         {
             plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
             plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
-            creationDate = plan.CreationDate ?? DateOnly.FromDateTime(plan.CreatedAt),
+            creationDate = plan.CreationDate ?? TurkeyTime.DateOf(plan.CreatedAt),
             sections = string.IsNullOrEmpty(plan.SectionsJson) ? (System.Text.Json.JsonElement?)null : System.Text.Json.JsonDocument.Parse(plan.SectionsJson).RootElement,
             documentVersions = (await db.MonitoringPlanDocumentVersions.AsNoTracking()
                 .Where(v => v.MonitoringPlanId == id && !v.Deleted).OrderBy(v => v.Number).ToListAsync())

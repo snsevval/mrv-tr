@@ -35,7 +35,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
         // Erişim ilişkisi ZAMANLIDIR: yalnız bugün AKTİF olan dönem/atama hak doğurur
         // (rapor YG-006/014/016: "dönem/atama bitince yetki kalkar, geçmiş korunur").
         // Yarı-açık aralık [StartDate, EndDate): EndDate = bugün ise bugünden itibaren erişim yok.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         // THETIS Flag State: kayıtlı kullanıcı ülkenin tüm bayraklarını, oluşturulan kullanıcı yalnız atanan bayrakları görür
         string[] flags = [];
         if (org.Type == OrganizationType.YetkiliIdare && !string.IsNullOrWhiteSpace(org.Country) && org.IsApproved)   // askıdaki: hiçbir gemi (H46)

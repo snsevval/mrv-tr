@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -78,6 +79,10 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
 
         // S9: idareye sun → İdareyeSunuldu
         Assert.Equal("IdareyeSunuldu", (await (await Tr(sirket, id, "IdareyeSun")).Content.ReadFromJsonAsync<ReportDto>(J))!.Status);
+        // idare, kendisine sunulmuş raporun bulgularını okur; ekleyemez
+        Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}/findings")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await idare.PostAsJsonAsync($"/api/emission-reports/{id}/findings",
+            new { finding = "Misstatement", status = "Open", description = "x" })).StatusCode);
 
         // S10/S11: ek bilgi iste (idare) / yanıtla (şirket) → durum DEĞİŞMEZ
         Assert.Equal("IdareyeSunuldu", (await (await Tr(idare, id, "EkBilgiIste")).Content.ReadFromJsonAsync<ReportDto>(J))!.Status);
@@ -166,7 +171,7 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
 
         await Tr(sirket, id, "Gonder");
         await Tr(dogrulayici, id, "Dogrula");
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         // DoC issue date zorunlu (Satisfactory)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports",
             new { mpNotInThetis = true, vrDate = today })).StatusCode);

@@ -32,7 +32,7 @@ public static class AccreditationSync
             AccreditationStatus.Pending => VerifierAuthorizationStatus.Basvuruldu,
             _ => null,
         };
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         var current = await db.VerifierAuthorizations
             .Where(va => va.VerifierId == verifierId && va.StartDate <= today && (va.EndDate == null || va.EndDate > today))
             .ToListAsync();

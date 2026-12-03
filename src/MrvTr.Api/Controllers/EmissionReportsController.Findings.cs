@@ -5,7 +5,7 @@ using MrvTr.Domain.Reporting;
 
 namespace MrvTr.Api.Controllers;
 
-/// <summary>THETIS "Misstatements or Non-conformities" sekmesi: rapora erişen şirket ve atanmış doğrulayıcı ekler / düzenler.</summary>
+/// <summary>THETIS "Misstatements or Non-conformities" sekmesi: rapora erişen şirket ve atanmış doğrulayıcı ekler / düzenler; idare sunulmuş raporda okur.</summary>
 public partial class EmissionReportsController
 {
     public record FindingRequest(FindingType? Finding, string? RegulationReference, FindingStatus? Status, string? Description);
@@ -21,8 +21,8 @@ public partial class EmissionReportsController
     {
         var (_, org, error) = await ActorAsync();
         if (error is not null) return error;
-        if (org!.Type is not (OrganizationType.Sirket or OrganizationType.Dogrulayici)
-            || !await Visible(db.EmissionReports, org).AnyAsync(r => r.Id == id)) return NotFound();
+        // İdare, kendisine sunulmuş raporun bulgularını salt okunur görür (ekleme / düzenleme şirket ve doğrulayıcıda)
+        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
         var list = await db.ReportFindings.Where(f => f.ReportId == id).OrderByDescending(f => f.ReportedAt).ToListAsync();
         return Ok(new { findings = list.Select(FindingDto) });
     }

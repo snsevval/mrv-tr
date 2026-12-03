@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -107,7 +108,7 @@ public class ReportV2FixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
         (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
         (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/verification-reports",
             new { mpNotInThetis = true, vrDate = today, docIssueDate = today })).EnsureSuccessStatusCode();
         JsonElement Row(JsonElement list) => list.GetProperty("reports").EnumerateArray().First(r => r.GetProperty("id").GetString() == id);

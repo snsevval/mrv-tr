@@ -46,7 +46,7 @@ public partial class FleetController : ControllerBase
         + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
 
     private const string InPortCategory = "Within port";
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => TurkeyTime.Today;
 
     public record RegisterShipRequest(string Imo, string Name, string? ShipType, string? Flag, DateOnly? EffectiveDate = null, List<LegalScope>? Scopes = null,
         string? Nature = null, string? CompanyName = null);

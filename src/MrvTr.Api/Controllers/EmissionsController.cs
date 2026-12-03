@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MrvTr.Domain.Emissions;
@@ -31,7 +32,7 @@ public class EmissionsController : ControllerBase
             string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
             f.RedII)).ToList();
 
-        var year = req.EtsYear == 0 ? DateTime.UtcNow.Year : req.EtsYear;
+        var year = req.EtsYear == 0 ? TurkeyTime.Today.Year : req.EtsYear;
         return Ok(new
         {
             mrv = EmissionCalculator.MrvTotalCo2e(lines),       // tüm gazlar, CO₂e

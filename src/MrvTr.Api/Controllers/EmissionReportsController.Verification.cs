@@ -44,7 +44,7 @@ public partial class EmissionReportsController
 
     private static object VrDto(VerificationReport v, bool current = true)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         return new
         {
             v.Id, v.Version, v.CreatedAt, v.CreatedBy, v.EntityName, v.EditedAt, v.EditedBy,
@@ -139,7 +139,7 @@ public partial class EmissionReportsController
         if (req.VrDate is null) missing.Add("VR Date");
         if (status == VerificationReportStatus.Satisfactory && req.DocIssueDate is null) missing.Add("DoC issue date");
         if (missing.Count > 0) return UnprocessableEntity(new { message = $"Please fill in the mandatory fields: {string.Join(", ", missing)}." });
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         if (req.VrDate > today) return UnprocessableEntity(new { message = "The VR date cannot be in the future." });
         if (req.DocIssueDate is { } d && (d < req.VrDate || d > today))
             return UnprocessableEntity(new { message = "The DoC issue date must be between the VR date and today." });

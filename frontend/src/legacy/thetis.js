@@ -2305,7 +2305,7 @@ async function cfgDrawAccreditations(pane, v, changed) {
 function openAccreditation(v, a, first, onSaved) {
   const x = a || { number: '', nab: '', accreditationDate: '', observations: '', status: null, active: true, history: [] };
   const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const m = modal('Accreditation', `<form class="cfg-form acc-form" onsubmit="return false" autocomplete="off">
       ${row('acNum', 'Accreditation Number', true, `<input id="acNum" maxlength="100" value="${esc(x.number)}">`)}
       ${row('acNab', 'NAB', true, `<input id="acNab" maxlength="200" value="${esc(x.nab)}">`)}
@@ -2920,7 +2920,10 @@ function emissionsTabHtml(voyages) {
       <tbody>${body}</tbody></table></div>`;
 }
 // ISO tarihi (YYYY-MM-DD) → DD-MM-YYYY (THETIS gösterimi)
-function fmtDMY(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : (d || ''); }
+// Bugün (Türkiye saati; sunucuyla aynı) ve zaman damgasının yerel günü: gece 00:00–03:00 arasında bir önceki gün görünmesin
+const todayISO = () => new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10);
+const localDay = v => /T.*(Z|[+-]\d\d:\d\d)$/.test(v || '') ? new Date(new Date(v).getTime() + 3 * 36e5).toISOString().slice(0, 10) : String(v || '').slice(0, 10);
+function fmtDMY(d) { d = /T.*(Z|[+-]\d\d:\d\d)$/.test(d || '') ? localDay(d) : d; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : (d || ''); }
 
 function bindShipVoyageTab(imo, tab, box, refresh = () => renderShipTab(imo, tab), knownPorts) {
   const portMode = tab === 'port';
@@ -6423,8 +6426,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
 
   if (tab === 'mp-particulars') $('#mpPartEdit')?.addEventListener('click', () => {
     const w = modal('Monitoring Plan particulars', `<div class="mp-docv-form">
-        <label class="k" for="mpCreDate">Creation date *</label><input type="date" id="mpCreDate" required max="${new Date().toISOString().slice(0, 10)}"
-          value="${esc(String(plan.creationDate || plan.createdAt || '').slice(0, 10))}">
+        <label class="k" for="mpCreDate">Creation date *</label><input type="date" id="mpCreDate" required max="${todayISO()}"
+          value="${esc(localDay(plan.creationDate || plan.createdAt))}">
         <span class="k">${esc(R.planStatus)}</span><span class="v">${esc(status)}</span>
         <p class="er-create-error" id="mpCreErr" role="alert" hidden></p></div>`,
       '<button type="button" class="btn" id="mpCreYes">Save</button><button type="button" class="btn" id="mpCreNo">Cancel</button>',
@@ -9437,7 +9440,7 @@ function vrPrint(info, v, kind) {
       ${block('REFERENCES', pair('Emission Report', v.erReference) + pair('Reporting Period', info.period) + pair('Standards used', v.standardsUsed),
         pair('Monitoring Plan', v.mpNotInThetis ? 'Not in THETIS MRV' : v.mpReference))}
       <h3>DESCRIPTIVE ELEMENTS</h3>${VR_DESC.slice(1).map(([k, l]) => `<h4>${l}</h4><p class="t">${esc(v[k] || '')}</p>`).join('')}
-      ${signed(v.vrSignatory, v.vrDate)}<div class="foot">${esc(s.name)} Verification Report, version ${v.version}, ${esc(vrD(v.createdAt.slice(0, 10)))}</div>`;
+      ${signed(v.vrSignatory, v.vrDate)}<div class="foot">${esc(s.name)} Verification Report, version ${v.version}, ${esc(vrD(localDay(v.createdAt)))}</div>`;
   } else {
     title = 'DOCUMENT OF COMPLIANCE';
     body = `${head}<h1>${title}</h1>
@@ -9446,7 +9449,7 @@ function vrPrint(info, v, kind) {
       <p class="c">This document of compliance is linked to emissions report ER ${esc(info.period)} ${esc((v.erReference || '').split(' / ')[0].replace('ER ', ''))} and is valid until ${esc(vrD(v.docExpiryDate))}</p>
       <p class="c">This document shall be kept on board the vessel from 30 June ${Number(info.period) + 1}</p>
       ${block('', pair('Issue date', vrD(v.docIssueDate)) + pair('Expiry date', vrD(v.docExpiryDate)) + pair('Issued by', v.docSignatory),
-        pair('Reporting period', info.period) + pair('Emission Report', v.erReference) + pair('Verification Report', `Version ${v.version}, generated on ${vrD(v.createdAt.slice(0, 10))}`))}
+        pair('Reporting period', info.period) + pair('Emission Report', v.erReference) + pair('Verification Report', `Version ${v.version}, generated on ${vrD(localDay(v.createdAt))}`))}
       ${shipBlock}${coBlock}${signed(v.docSignatory, v.docIssueDate)}`;
   }
   // gerçek PDF belgesi (yazdırma penceresi değil)
@@ -10062,7 +10065,7 @@ function openAddShip() {
 }
 
 function openAddShipPreview(results) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   // THETIS: Config › Companies'te tanımlı şirketler (yoksa hesabın kurumu)
   const configured = [...new Set(cfgCompanies().map(c => c.name).filter(Boolean))];
   const org = configured[0] || CURRENT_ME?.organizationName || '';

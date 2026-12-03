@@ -1,3 +1,4 @@
+using MrvTr.Domain;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -30,7 +31,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
     {
         var sirket = await LoginAsync("sirket");
         var dogrulayici = await LoginAsync("dogrulayici");
-        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = DateTime.UtcNow.Year });
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = TurkeyTime.Today.Year });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
         var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
 
@@ -56,7 +57,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var sirket = await LoginAsync("sirket");
         var diger = await LoginAsync("digersirket");
         (await sirket.PostAsJsonAsync("/api/fleet/ships/9127459/release", new { })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TurkeyTime.Today;
         object Reg(DateOnly d) => new { imo = "9127459", name = "ALLEGRI", shipType = "Container ship", flag = "Malta", effectiveDate = d.ToString("yyyy-MM-dd") };
         var overlap = await diger.PostAsJsonAsync("/api/fleet/ships", Reg(new DateOnly(today.Year, 1, 1)));
         Assert.Equal(HttpStatusCode.Conflict, overlap.StatusCode);
@@ -73,7 +74,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9126742", regime = "Mrv", period = 2025 });
         Assert.True(create.IsSuccessStatusCode, await create.Content.ReadAsStringAsync());
         var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var today = TurkeyTime.Today.ToString("yyyy-MM-dd");
         async Task Verify()
         {
             (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
@@ -237,4 +238,9 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
             password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
         Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("New Flag State account pending confirmation"));
     }
+
+    /// <summary>Gece 00:00–03:00 arasında da Türkiye'nin günü kullanılır.</summary>
+    [Fact]
+    public void Today_follows_turkish_time() =>
+        Assert.Equal(new DateOnly(2026, 12, 4), TurkeyTime.DateOf(new DateTime(2026, 12, 3, 21, 30, 0, DateTimeKind.Utc)));
 }
