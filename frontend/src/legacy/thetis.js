@@ -623,7 +623,8 @@ const LIST_PAGES = {
        fSelect('feuVr', 'FEU VR Status', () => VR_STATUSES, (r, v) => r.vr === 'FEU: ' + v),
        fSelect('feuMp', 'FEU MP Status', () => MP_FLEET_STATUSES, (r, v) => mpStatusOf(r, 'FEU') === v)],
       [{ ...fMulti('period', 'Reporting Period', () => ['None', ...PERIODS], (r, v) => v.includes(String(r.period || 'None'))), none: true },
-       fSelect('doc', 'DoC Status', () => DOC_STATUSES, eq('doc')), fSelect('scope', 'Legal scope', () => SCOPES, (r, v) => String(r.scope || '').split(', ').includes(v))],
+       fSelect('doc', 'DoC Status', () => DOC_STATUSES, eq('doc')), fSelect('scope', 'Legal scope', () => SCOPES, (r, v) => r._imo   // H16: gerçek gemide kapsam _scopes (MrvEts / FuelEu)
+         ? fleetHasScope(r, v === 'FuelEU' ? 'FuelEu' : 'MrvEts') : String(r.scope || '').split(', ').includes(v))],
     ],
     cols: [
       { key: 'imo', label: 'IMO' },
@@ -747,7 +748,17 @@ const LIST_PAGES = {
     ],
     actions: (btn, r) => popup(btn,
       '<div class="item" data-go="ship">Ship details</div><div class="item" data-go="report">Emission report details</div>',
-      (go, it) => toast(`${it.textContent} — ${r.name} (${r.period})`)),
+      // H5: ayrıntı seçenekleri gerçekten bir pencere açar (yalnız bildirim balonu değil)
+      go => {
+        const pairs = go === 'ship'
+          ? [['IMO', r.imo], ['Name', r.name], ['Ship type', r.type], ['Company', r.company]]
+          : [['Ship', `${r.name} (IMO ${r.imo})`], ['Reporting period', r.period], ['Report coverage', r.coverage || 'Full Reporting Period'],
+             ['Total CO₂ emissions [m tonnes]', r.co2], ['Total CO₂eq emissions [m tonnes]', r.co2eq]];
+        const w = modal(go === 'ship' ? 'Ship details' : 'Emission report details',
+          `<div class="cfg-summary">${pairs.map(([k, v]) => field(k, v ?? '')).join('')}</div>`,
+          '<button type="button" class="btn" id="pubDetClose">Close</button>', { className: 'cfg-dialog' });
+        $('#pubDetClose', w.el).onclick = w.close;
+      }),
   },
 };
 
@@ -957,7 +968,7 @@ function openRealCompanyActions(btn, r) {
       <div class="item" data-go="ships">Ships</div><div class="item" data-go="shipsers">Ships ERs</div></div></div>
     <div class="item disabled" aria-disabled="true">Company Emission Report</div>
     <div class="item" data-go="download">Download</div>`, go => {
-    if (go === 'edit') { state.cfgTab = 'companies'; location.hash = '#private/config'; }
+    if (go === 'edit') { state.cfgTab = 'companies'; state.cfgEditCompany = r.company || r.name || r.imo; location.hash = '#private/config'; }
     else if (go === 'download') exportCsv(LIST_PAGES.mycompanies.cols, [r], `${r.imo || 'company'}-${r.period ?? 'all'}.csv`);
     else {
       // My Fleet bu şirket (ve ER satırında dönem) ile süzülür
@@ -1462,6 +1473,13 @@ function renderConfig(tab) {
       ? `Displaying 1 - ${companies.length} of ${companies.length}` : 'No data to display'}</span></div>
     <div class="pagebtns"><button class="btn" id="cfgAddCo"${CFG_CAN_WRITE ? '' : ' disabled'}>Add Company</button></div>`;
   $('#cfgAddCo', body).onclick = () => openCfgCompany();
+  // H20: My Companies › Actions › Company › Edit doğrudan o şirketin düzenleme penceresini açar
+  if (state.cfgEditCompany) {
+    const target = companies.find(x => x.name === state.cfgEditCompany || x.number === state.cfgEditCompany);
+    // şirket künyesi henüz girilmemişse (Details pending) düzenleme = künyeyi ekleme penceresi
+    state.cfgEditCompany = null;
+    setTimeout(() => (target ? openCfgCompany(target) : CFG_CAN_WRITE && openCfgCompany()), 0);
+  }
   body.onclick = e => {
     const b = e.target.closest('[data-cfg-co]'); if (!b) return; e.stopPropagation();
     const c = companies.find(x => x.id === b.dataset.cfgCo);
