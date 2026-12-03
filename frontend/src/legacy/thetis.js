@@ -3942,19 +3942,19 @@ function openShipEmissionReportMenu(anchor, imo) {
   const canCreate = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';
   const sh = SHIPS.find(x => x._imo === imo || x.imo === imo);
   const ers = sh?._ers || [], feus = sh?._feus || [];
-  const create = go => canCreate && fleetHasScope(sh || {}, go === 'create-feu' ? 'FuelEu' : 'MrvEts')
-    ? `<div class="item" data-go="${go}">Create new</div>` : '<div class="item" data-go="open-reports">View reports</div>';
+  // H29: "View reports" menüde olmayan Türkçe iç sayfaya (#private/ereports) gitmez; raporlar doğrudan listelenir
+  const create = (go, list) => canCreate && fleetHasScope(sh || {}, go === 'create-feu' ? 'FuelEu' : 'MrvEts')
+    ? `<div class="item" data-go="${go}">Create new</div>` : list.length ? '' : '<div class="item disabled" aria-disabled="true">No reports</div>';
   popup(anchor, `<div class="item">MRV <span>›</span><div class="menu sub">
-    ${create('create-report')}
+    ${create('create-report', ers)}
     ${ers.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
     </div></div><div class="item">FEU <span>›</span><div class="menu sub">
-    ${create('create-feu')}
+    ${create('create-feu', feus)}
     ${feus.map(r => `<div class="item" data-go="er:${esc(r.id)}">Edit ${esc(r.period)}</div>`).join('')}
     </div></div>`, action => {
     if (action === 'create-report') openEmissionReportParticulars(imo);
     else if (action === 'create-feu') openFeuReportParticulars(imo);
     else if (action.startsWith('er:')) showShipEmissionReport(action.slice(3));
-    else location.hash = '#private/ereports';
   });
 }
 
@@ -8616,13 +8616,17 @@ async function renderEmissionReportDetail(id, tab) {
       };
     } else if (erMenu) {
       event.stopPropagation();
-      const menus = {
-        mp: ['Monitoring plans', () => { location.hash = '#private/mplans'; }],
-        reports: ['Emission reports', () => { location.hash = '#private/ereports'; }],
-        download: ['Print to PDF', () => window.print()],
-      };
-      const [label, onPick] = menus[erMenu];
-      popup(button, `<div class="item" data-go="open">${label}</div>`, onPick);
+      // H29: menüler geminin kendi planını / raporlarını açar (Türkçe iç sayfalar #private/mplans, #private/ereports değil)
+      const sh = SHIPS.find(x => x._imo === report.imo || x.imo === report.imo);
+      if (erMenu === 'mp') {
+        const plan = (sh?._mpPlans || {})[isFeu ? 'FuelEu' : 'Mrv'];
+        popup(button, plan ? `<div class="item" data-go="open">${isFeu ? 'FEU' : 'MRV'} Monitoring Plan</div>`
+          : '<div class="item disabled" aria-disabled="true">No monitoring plan</div>', () => { location.hash = mpPath(report.imo, plan); });
+      } else if (erMenu === 'reports') {
+        const list = [...(sh?._ers || []), ...(sh?._feus || [])];
+        const items = (list.length ? list : [report]).map(r => `<div class="item" data-go="${esc(r.id)}">${esc(r.regime === 'FuelEu' ? 'FEU' : 'MRV')} ${esc(r.period)}${r.id === report.id ? ' (current)' : ''}</div>`).join('');
+        popup(button, items, go => { if (go !== report.id) location.hash = erDetailPath(go); });
+      } else popup(button, '<div class="item" data-go="open">Print to PDF</div>', () => window.print());
     } else if (button.hasAttribute('data-er-history')) {
       const history = modal('Data history', erDetailHistory(report.events), '<button type="button" class="btn" data-er-close>Close</button>');
       $('[data-er-close]', history.el).onclick = history.close;
@@ -9420,7 +9424,11 @@ function route() {
     bindMessageBoard(section);
   }
 }
-window.addEventListener('hashchange', () => { state.editingVerifier = false; state.mpEdit = null; state.mpSub = null; route(); });
+window.addEventListener('hashchange', () => {
+  // H76: Geri tuşu / gezinme açık pencereyi de kapatır (alttaki sayfa değişirken pencere ekranda takılı kalmaz)
+  openModals.slice().reverse().forEach(m => m.close());
+  state.editingVerifier = false; state.mpEdit = null; state.mpSub = null; route();
+});
 
 document.querySelectorAll('.navtoggle').forEach(b => b.onclick = e => {
   e.stopPropagation();
