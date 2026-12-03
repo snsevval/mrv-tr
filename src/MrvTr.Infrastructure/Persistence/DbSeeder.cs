@@ -86,7 +86,10 @@ public static class DbSeeder
         await MigrateAsync(services);
         var db = services.GetRequiredService<MrvTrDbContext>();
         if (await db.Organizations.AnyAsync())
+        {
+            await DemoUserDetailsAsync(services);   // önceden tohumlanmış veritabanında da eksikler tamamlanır
             return; // zaten tohumlanmış
+        }
 
         // --- Kurumlar (rol adları işlevsel; AK-02 açık karar) ---
         var company1 = new Organization { Type = OrganizationType.Sirket, Name = "Örnek Denizcilik A.Ş.", ImoCompanyNumber = "1000001", IsApproved = true };
@@ -144,6 +147,26 @@ public static class DbSeeder
         await CreateUser(userManager, "dogrulayici", "dogrulayici@mrv.local", "Doğrulayıcı Yöneticisi", verifier);
         await CreateUser(userManager, "idare", "idare@mrv.local", "İdare Yetkilisi", authority);
         await CreateUser(userManager, "sistem", "sistem@mrv.local", "Sistem İşletmecisi", sysAdmin);
+        await DemoUserDetailsAsync(services);
+    }
+
+    /// <summary>
+    /// Demo kullanıcılarının iletişim bilgileri (Config › Users'ta telefon / adres / şehir / ülke zorunlu): boş kalırsa kullanıcı
+    /// kendi kaydını (ör. e-posta bildirim aboneliğini) kaydedemez. Yalnız boş alanlar doldurulur.
+    /// </summary>
+    private static async Task DemoUserDetailsAsync(IServiceProvider services)
+    {
+        var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+        foreach (var name in new[] { "sirket", "digersirket", "dogrulayici", "idare", "sistem" })
+        {
+            var user = await userManager.FindByNameAsync(name);
+            if (user is null) continue;
+            if (string.IsNullOrWhiteSpace(user.PhoneNumber)) { user.PhoneNumber = "+90 212 000 00 00"; await userManager.UpdateAsync(user); }
+            var claims = await userManager.GetClaimsAsync(user);
+            foreach (var (type, value) in new[] { ("mrv:address", "Rıhtım Caddesi 1"), ("mrv:city", "İstanbul"), ("mrv:country", "Türkiye") })
+                if (!claims.Any(c => c.Type == type && !string.IsNullOrWhiteSpace(c.Value)))
+                    await userManager.AddClaimAsync(user, new System.Security.Claims.Claim(type, value));
+        }
     }
 
     private static async Task CreateUser(UserManager<ApplicationUser> userManager, string userName, string email, string fullName, Organization org)

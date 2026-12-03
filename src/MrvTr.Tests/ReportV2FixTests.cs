@@ -124,3 +124,49 @@ public class ReportV2FixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(JsonValueKind.Null, after.GetProperty("docIssueDate").ValueKind);
     }
 }
+
+/// <summary>H68 (ayrı veritabanı: ortaklık silinince atamalar kapanır, diğer testleri etkilemesin).</summary>
+public class PartnershipNotificationTests(PostgresApiFactory factory) : IClassFixture<PostgresApiFactory>
+{
+    private static JsonElement J(string s) => JsonDocument.Parse(s).RootElement;
+
+    private async Task<HttpClient> LoginAsync(string user)
+    {
+        var c = factory.CreateClient();
+        (await c.PostAsJsonAsync("/api/auth/login", new { username = user, password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
+        return c;
+    }
+
+    private static async Task<string> PartnershipAsync(HttpClient sirket, HttpClient dogrulayici, string reference)
+    {
+        var verifierId = J(await dogrulayici.GetStringAsync("/api/auth/me")).GetProperty("organizationId").GetString();
+        var pr = await sirket.PostAsJsonAsync("/api/partnerships", new
+        {
+            companyRef = reference, companyNumber = "1", companyName = "Örnek Denizcilik", companyCountry = "Türkiye",
+            verifierNumber = "343", verifierName = "Örnek Doğrulama Kuruluşu", verifierCountry = "Türkiye", accreditation = "x", verifierId,
+        });
+        pr.EnsureSuccessStatusCode();
+        var id = J(await pr.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await dogrulayici.PostAsync($"/api/partnerships/{id}/accept", null)).EnsureSuccessStatusCode();
+        return id;
+    }
+
+    /// <summary>H68: "Logged company has deleted partnership" bildirimine abone doğrulayıcı, şirket ortaklığı silince e-posta alır.</summary>
+    [Fact]
+    public async Task H68_subscribed_verifier_is_emailed_when_company_deletes_partnership()
+    {
+        var sirket = await LoginAsync("sirket");
+        var dogrulayici = await LoginAsync("dogrulayici");
+        var me = J(await dogrulayici.GetStringAsync("/api/config/users")).GetProperty("users")[0];
+        // arayüzdeki doğrulayıcı listesinde 1 = "Logged company has deleted partnership with verifier"
+        (await dogrulayici.PutAsJsonAsync($"/api/config/users/{me.GetProperty("id").GetString()}", new
+        {
+            fullName = "Doğrulayıcı Yöneticisi", email = "dogrulayici@mrv.local", telephone = "+90 212 000 00 00", address = "Rıhtım Caddesi 1",
+            city = "İstanbul", country = "Türkiye", notifications = new[] { 1 },
+        })).EnsureSuccessStatusCode();
+        var partnership = await PartnershipAsync(sirket, dogrulayici, "h68");
+        var before = factory.Mail?.Sent.Count ?? 0;
+        (await sirket.DeleteAsync($"/api/partnerships/{partnership}")).EnsureSuccessStatusCode();
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.To == "dogrulayici@mrv.local" && m.Subject.Contains("deleted the partnership"));
+    }
+}

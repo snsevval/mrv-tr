@@ -435,7 +435,7 @@ const TASKS: Task[] = [
     title: 'Sunulan raporları incele', desc: 'Yetkili İdareye sunulmuş raporlar',
     steps: [
       { title: 'Denetim ekranı', text: 'Şirketlerin sunduğu raporlar burada listelenir. Yalnız sana sunulmuş raporları görürsün.', path: ['Üst menüden <b>OVERSIGHT</b>\'a tıkla.'], find: () => navHit('oversight', 0), done: () => /^#private\/oversight/.test(hash()) },
-      { title: 'Rapor listesi', text: 'Her satırda gemi, dönem ve raporun durumu yer alır (ör. <b>Submitted to Administering Authority</b>). Satırdaki <b>Actions</b> menüsünden raporu açabilirsin.', next: true, find: () => hit(page('#view table')) },
+      { title: 'Rapor listesi', text: 'Her satırda gemi, dönem ve raporun durumu yer alır (ör. <b>Submitted to Administering Authority</b>). Satırdaki <b>View</b> düğmesiyle raporu açarsın; ek bilgi isteme ve idari karar düğmeleri raporun sayfasındadır. Sana sunulan izleme planları da aynı ekranda listelenir.', next: true, find: () => hit(page('#view table')) },
     ],
   },
 ]

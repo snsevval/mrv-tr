@@ -14,10 +14,22 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
     /// <summary>B11: son gönderim SMTP hatasıyla başarısız oldu mu? (istek başına servis; çağıran kullanıcıya bildirir)</summary>
     public bool LastSendFailed { get; private set; }
 
+    /// <summary>
+    /// H70: e-postalardaki destek adresi yer tutucusu; gönderimde App:SupportEmail (yoksa gönderen adres) ile değiştirilir.
+    /// THETIS'in (EMSA) adresi MRV-TR e-postalarında kullanılmaz.
+    /// </summary>
+    public const string Support = "{{support-email}}";
+    public const string SupportLink = "<a href=\"mailto:" + Support + "\">" + Support + "</a>";
+    private string SupportAddress => WebUtility.HtmlEncode(
+        new[] { config["App:SupportEmail"], config["Email:Smtp:From"] }.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "support@mrv-tr.local");
+
     public virtual async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
     {
+        htmlBody = htmlBody.Replace(Support, SupportAddress);
         if (!Configured)
         {
+            // Canlıda e-posta sunucusu yoksa gönderim başarısız sayılır: kullanıcıya "e-posta gitti" denmez (B11)
+            LastSendFailed = env?.IsDevelopment() != true;
             // İçerik (aktivasyon / sıfırlama belirteçleri) yalnız geliştirmede loglanır; canlıda yalnız alıcı ve konu (B21, H2)
             if (env?.IsDevelopment() == true)
                 log.LogInformation("[THETIS-MRV] email (SMTP not configured, not sent) → {To} · {Subject}\n{Body}", to, subject, htmlBody);

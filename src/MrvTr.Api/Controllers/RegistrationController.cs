@@ -26,7 +26,7 @@ public class RegistrationController(
     ILogger<RegistrationController> log) : ControllerBase
 {
     private const string HelpDesk = "If you need any further support please contact THETIS MRV Help Desk through the email "
-        + "<a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a>";
+        + MrvTr.Api.Services.EmailSender.SupportLink;
     private const string NoReply = "This is an automatic email and replies will not be received.";
 
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26

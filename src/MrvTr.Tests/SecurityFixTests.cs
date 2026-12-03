@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Tests;
@@ -132,6 +133,16 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var name = await prod.PostAsJsonAsync("/api/auth/forgot-username", new { email = "digersirket@mrv.local" });
         name.EnsureSuccessStatusCode();
         Assert.Equal(JsonValueKind.Null, J(await name.Content.ReadAsStringAsync()).GetProperty("username").ValueKind);
+
+        // B11: canlıda e-posta sunucusu yoksa kayıt "başarılı, e-postanızı kontrol edin" demez (gerçek gönderici ile)
+        var prodMail = factory.WithWebHostBuilder(b => b.UseEnvironment("Production")
+            .ConfigureServices(s => s.AddScoped<MrvTr.Api.Services.EmailSender>())).CreateClient();
+        var reg = await prodMail.PostAsJsonAsync("/api/registration", new
+        {
+            name = "Prod", email = "prod@example.com", retypeEmail = "prod@example.com", registeringAs = "Company",
+            telephone = "123456", address = "Street 1", city = "City", country = "Malta", notRobot = true,
+        });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, reg.StatusCode);
     }
 
     /// <summary>H35: idarenin oluşturduğu kullanıcı profilinde ülke olsa da bayrak devleti sayılmaz; bayrak devleti kurumun ülkesine bağlıdır.</summary>

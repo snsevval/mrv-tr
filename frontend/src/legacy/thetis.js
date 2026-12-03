@@ -1156,9 +1156,11 @@ function openShipActions(btn, s) {
   popup(btn, `${real}
     <div class="item">Ship <span>›</span>${sub([['ship-edit', 'Edit'], ['ship-rm-mrv', 'Remove from MRV/ETS fleet', !hasMrv], ['ship-rm-feu', 'Remove from Fuel EU fleet', !hasFeu]])}</div>
     ${blocked || !hasMrv ? off('MRV Monitoring Plan') : `<div class="item">MRV Monitoring Plan <span>›</span>${sub(planItems('mp', 'Mrv'))}</div>`}
-    ${blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete', !erDeletable(s._er)]] : [['er-create', 'Create']])}</div>`}
+    ${!hasMrv && s._er ? `<div class="item">MRV Emission Report <span>›</span>${sub([['er-edit', 'View']])}</div>`   /* B17: kapsamı bırakılmış geminin kısmi raporu açılıp gönderilebilir */
+      : blocked || !hasMrv ? off('MRV Emission Report') : `<div class="item">MRV Emission Report <span>›</span>${sub(!s._imo || s._er ? [['er-edit', 'Edit'], ['er-delete', 'Delete', !erDeletable(s._er)]] : [['er-create', 'Create']])}</div>`}
     ${blocked || !hasFeu ? off('FEU Monitoring Plan') : `<div class="item">FEU Monitoring Plan <span>›</span>${sub(planItems('feu', 'FuelEu'))}</div>`}
-    ${s._imo ? (blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete', !erDeletable(s._feu)]] : [['feu-rp-create', 'Create']])}</div>`) : ''}
+    ${s._imo ? (!hasFeu && s._feu ? `<div class="item">FEU Report <span>›</span>${sub([['feu-rp-edit', 'View']])}</div>`
+      : blocked || !hasFeu ? off('FEU Report') : `<div class="item">FEU Report <span>›</span>${sub(s._feu ? [['feu-rp-edit', 'Edit'], ['feu-rp-delete', 'Delete', !erDeletable(s._feu)]] : [['feu-rp-create', 'Create']])}</div>`) : ''}
     ${blocked ? off('Download') : `<div class="item">Download <span>›</span>${sub([['dl-mp', 'Monitoring plan'], ['dl-csv', 'Ship data (CSV)'],
       ...(s._er?.vrVersion ? [['dl-vr', `Verification Report v${s._er.vrVersion}`], ['dl-doc', 'DoC', !s._er.docStatus || s._er.docStatus === 'Invalid']] : [])])}</div>`}`,
   async (go, it) => {
@@ -9557,7 +9559,9 @@ function route() {
   const section = parts[1] || ROLES[state.role].home.split('/')[1];
   // H73: rolün menüsünde olmayan ekran adres çubuğundan açılmaz (rapor / plan listeleri yalnız akışın kullandığı rollerde)
   // E3 / H29: prototipten kalan Türkçe plan / rapor listeleri kullanılmaz (idare için Oversight); yalnız rapor ayrıntısı (#private/ereports/{id}) açılır
-  const ROUTE_EXTRA = parts[2] ? { company: ['ereports'], verifier: ['ereports'], flagstate: ['ereports'], authority: ['ereports'] } : {};
+  // idare, Oversight'tan açtığı planın ayrıntısını görür (yalnız plan sayfası; şirketin filo ekranları değil)
+  const mpView = parts[1] === 'myfleet' && parts[2] === 'ship' && /^(mrv|feu)-mp$/.test(parts[4] || '');
+  const ROUTE_EXTRA = parts[2] ? { company: ['ereports'], verifier: ['ereports'], flagstate: ['ereports'], authority: ['ereports', ...(mpView ? ['myfleet'] : [])] } : {};
   if (![...ROLES[state.role].nav, ...(ROUTE_EXTRA[state.role] || [])].includes(section)) {
     location.replace(ROLES[state.role].home);
     return;
@@ -9936,7 +9940,9 @@ function openAddShipPreview(results) {
   const toAdd = () => rows.filter(r => r.addable && scopeKeys().some(k => r.free.includes(k)));
   const valid = () => {
     const add = toAdd();
-    return add.length > 0 && add.every(r => r.date && r.date <= today) && $('#asCo', el).value && msValues(nature).length && msValues(scope).length;
+    // B22: devir tarihi önceki şirketin sorumluluğunun bittiği günden önce olamaz
+    return add.length > 0 && add.every(r => r.date && r.date <= today && (!r.lastEndDate || r.date >= r.lastEndDate))
+      && $('#asCo', el).value && msValues(nature).length && msValues(scope).length;
   };
   const sync = () => { $('#asAdd', el).disabled = !valid(); };
   const draw = () => {
@@ -9944,7 +9950,7 @@ function openAddShipPreview(results) {
         <td>${esc(r.imo)}</td><td class="ell" title="${esc(r.name || '')}">${esc(r.name || '')}</td><td>${r.flag ? flag(r.flag) : ''}</td>
         <td class="ell" title="${esc(r.shipType || '')}">${esc(r.shipType || '')}</td>
         <td class="ell" title="${esc(r.ism)}">${esc(r.ism)}</td><td class="ell" title="${esc(r.owner)}">${esc(r.owner)}</td>
-        <td>${r.addable ? `<input type="date" data-as-date="${i}" value="${esc(r.date)}" max="${today}">` : ''}</td>
+        <td>${r.addable ? `<input type="date" data-as-date="${i}" value="${esc(r.date)}" max="${today}"${r.lastEndDate ? ` min="${esc(r.lastEndDate)}" title="On or after ${esc(fmtDMY(r.lastEndDate))} (end of the previous company's responsibility)"` : ''}>` : ''}</td>
         <td>${r.found ? 'THETIS-MRV' : '-'}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
         <td>${r.claimed.length ? `<button type="button" class="btn split" data-as-act="${i}">Actions<i></i></button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="10" class="none">No records found!</td></tr>';

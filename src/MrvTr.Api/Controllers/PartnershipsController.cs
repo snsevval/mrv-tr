@@ -29,7 +29,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
 {
     // THETIS e-posta bildirimleri: kullanıcı Config › Edit User › Email Notifications'ta ilgili mesajı seçtiyse gönderilir.
     // Sıra numaraları arayüzdeki listelerle aynı (şirket: 1 accepts, 2 re-establishes, 3 rejects, 4 revokes · doğrulayıcı: 3 requests)
-    private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierDeleted = 2, VerifierRequests = 3;
+    private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierDeleted = 1, VerifierRequests = 3;
 
     private async Task NotifyAsync(Guid orgId, int message, string text)
     {
@@ -39,7 +39,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
                 .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync())
             .Where(c => (c.ClaimValue ?? "").Split(',').Contains(message.ToString())).Select(c => c.UserId).ToHashSet();
         var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)}</p><p>This is an automatically generated email, please do not reply. "
-            + "For additional support please contact THETIS-MRV support team through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
+            + "For additional support please contact THETIS-MRV support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
             await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
     }
