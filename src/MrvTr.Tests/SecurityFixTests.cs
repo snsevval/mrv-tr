@@ -38,11 +38,27 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         return c;
     }
 
-    private async Task<HttpClient> TurkiyeFlagState()
+    /// <summary>Malta bayrak devleti (H45: Türkiye bayrağını ulusal Yetkili İdare izler; Türkiye için bayrak devleti hesabı açılmaz).</summary>
+    private async Task<HttpClient> MaltaFlagState()
     {
         var c = factory.CreateClient();
-        var login = await c.PostAsJsonAsync("/api/auth/login", new { username = "h52turkiye", password = "Deneme!123" });
-        return login.IsSuccessStatusCode ? c : await FlagState("h52turkiye", "Türkiye");
+        var login = await c.PostAsJsonAsync("/api/auth/login", new { username = "h52malta", password = "Deneme!123" });
+        return login.IsSuccessStatusCode ? c : await FlagState("h52malta", "Malta");
+    }
+
+    /// <summary>Malta bayraklı ALLEGRI (9127459) için MRV doğrulayıcısı atanır (THETIS: önce ortaklık).</summary>
+    private async Task AssignAllegriVerifierAsync(HttpClient sirket, HttpClient dogrulayici)
+    {
+        var verifierId = J(await dogrulayici.GetStringAsync("/api/auth/me")).GetProperty("organizationId").GetString();
+        var pr = await sirket.PostAsJsonAsync("/api/partnerships", new
+        {
+            companyRef = "allegri", companyNumber = "1", companyName = "Örnek Denizcilik", companyCountry = "Türkiye",
+            verifierNumber = "343", verifierName = "Örnek Doğrulama Kuruluşu", verifierCountry = "Türkiye", accreditation = "x", verifierId,
+        });
+        if (pr.IsSuccessStatusCode)
+            await dogrulayici.PostAsync($"/api/partnerships/{J(await pr.Content.ReadAsStringAsync()).GetProperty("id").GetString()}/accept", null);
+        var assign = await sirket.PostAsJsonAsync("/api/fleet/ships/9127459/assign-verifier", new { verifierId, regime = "Mrv" });
+        Assert.True(assign.IsSuccessStatusCode || assign.StatusCode == HttpStatusCode.Conflict, await assign.Content.ReadAsStringAsync());
     }
 
     private static Task<HttpResponseMessage> Tr(HttpClient c, string id, string trigger) =>
@@ -64,22 +80,42 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
         (await Tr(sirket, id, "IdareyeSun")).EnsureSuccessStatusCode();
 
-        // Malta bayrak devleti: listede yok, ayrıntı 404, işlem yapamaz
-        var malta = await FlagState("h52malta", "Malta");
+        // Malta bayrak devleti: Türk bayraklı raporu listede görmez, ayrıntı 404, işlem yapamaz
+        var malta = await MaltaFlagState();
         var maltaList = J(await malta.GetStringAsync("/api/emission-reports")).GetProperty("reports").EnumerateArray();
         Assert.DoesNotContain(maltaList, r => r.GetProperty("id").GetString() == id);
         Assert.Equal(HttpStatusCode.NotFound, (await malta.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Tr(malta, id, "EkBilgiIste")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Tr(malta, id, "IdariKararVer")).StatusCode);
 
-        // Türkiye bayrak devleti: görür ama idari karar veremez
-        var turkiye = await TurkiyeFlagState();
-        Assert.Equal(HttpStatusCode.OK, (await turkiye.GetAsync($"/api/emission-reports/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(turkiye, id, "IdariKararVer")).StatusCode);
+        // Malta bayraklı ALLEGRI raporunu görür ama idari karar veremez
+        await AssignAllegriVerifierAsync(sirket, dogrulayici);
+        var own = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9127459", regime = "Mrv", period = 2023 });
+        Assert.Equal(HttpStatusCode.Created, own.StatusCode);
+        var ownId = J(await own.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
+        (await Tr(sirket, ownId, "Gonder")).EnsureSuccessStatusCode();
+        (await Tr(dogrulayici, ownId, "Dogrula")).EnsureSuccessStatusCode();
+        (await Tr(sirket, ownId, "IdareyeSun")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await malta.GetAsync($"/api/emission-reports/{ownId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tr(malta, ownId, "IdariKararVer")).StatusCode);
 
         // İdare (ülkesiz Yetkili İdare) görmeye ve karar vermeye devam eder
         Assert.Equal(HttpStatusCode.OK, (await idare.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal("IdariKararVerildi", J(await (await Tr(idare, id, "IdariKararVer")).Content.ReadAsStringAsync()).GetProperty("status").GetString());
+    }
+
+    /// <summary>H45: ulusal Yetkili İdarenin ülkesi (Türkiye) için bayrak devleti başvurusu kabul edilmez.</summary>
+    [Fact]
+    public async Task H45_flag_state_registration_for_authority_country_is_rejected()
+    {
+        var c = factory.CreateClient();
+        var reg = await c.PostAsJsonAsync("/api/registration", new
+        {
+            name = "TR", email = "trflag@flag.example", retypeEmail = "trflag@flag.example", registeringAs = "Flag State",
+            telephone = "123456", address = "Street 1", city = "Ankara", country = "Türkiye", notRobot = true,
+        });
+        Assert.Equal(HttpStatusCode.Conflict, reg.StatusCode);
+        Assert.Contains("Administering Authority", J(await reg.Content.ReadAsStringAsync()).GetProperty("message").GetString());
     }
 
     /// <summary>H2: canlı ortamda (SMTP olsun olmasın) şifre sıfırlama bağlantısı ve kullanıcı adı yanıtta asla dönmez.</summary>
@@ -252,16 +288,17 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
     {
         var sirket = await LoginAsync("sirket");
         var dogrulayici = await LoginAsync("dogrulayici");
-        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = 2024 });
+        await AssignAllegriVerifierAsync(sirket, dogrulayici);
+        var create = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9127459", regime = "Mrv", period = 2024 });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var id = J(await create.Content.ReadAsStringAsync()).GetProperty("id").GetString()!;
         (await Tr(sirket, id, "Gonder")).EnsureSuccessStatusCode();
         (await Tr(dogrulayici, id, "Dogrula")).EnsureSuccessStatusCode();
 
-        var flag = await TurkiyeFlagState();
+        var flag = await MaltaFlagState();
         Assert.Equal(HttpStatusCode.OK, (await flag.GetAsync($"/api/emission-reports/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await flag.GetAsync($"/api/emission-reports/{id}/verification-reports")).StatusCode);
-        var row = J(await flag.GetStringAsync("/api/ships")).GetProperty("ships").EnumerateArray().First(x => x.GetProperty("imo").GetString() == "9308182");
+        var row = J(await flag.GetStringAsync("/api/ships")).GetProperty("ships").EnumerateArray().First(x => x.GetProperty("imo").GetString() == "9127459");
         Assert.Equal(id, row.GetProperty("reportId").GetString());
         // yalnız görüntüler; doğrulayıcı / şirket işlemi yapamaz
         Assert.Equal(HttpStatusCode.Forbidden, (await Tr(flag, id, "IdareyeSun")).StatusCode);

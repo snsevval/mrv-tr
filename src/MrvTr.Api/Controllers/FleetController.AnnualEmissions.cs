@@ -101,7 +101,7 @@ public partial class FleetController
         var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
         if (error is not null) return error;
         if (!ValidAnnualRange(req.Period, req.FromDate, req.ToDate))
-            return UnprocessableEntity(new { message = "Raporlama tarihleri seçilen yıl içinde ve kronolojik sırada olmalı." });
+            return UnprocessableEntity(new { message = "Reporting dates must be within the selected year and in chronological order." });
 
         var partial = req.FromDate != new DateOnly(req.Period, 1, 1) || req.ToDate != new DateOnly(req.Period, 12, 31);
         var sources = await GetAnnualSourcesAsync(shipId, company!.Id, req.FromDate, req.ToDate, null, token);
@@ -115,10 +115,10 @@ public partial class FleetController
         var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
         if (error is not null) return error;
         if (!ValidAnnualRange(req.Period, req.FromDate, req.ToDate))
-            return UnprocessableEntity(new { message = "Raporlama tarihleri seçilen yıl içinde ve kronolojik sırada olmalı." });
+            return UnprocessableEntity(new { message = "Reporting dates must be within the selected year and in chronological order." });
 
         if (!ValidAnnualMeasurements(req.Measurements) || !ValidAnnualOverrides(req.TotalsOverrides))
-            return UnprocessableEntity(new { message = "Yıllık ölçümler ve toplamlar için geçerli, negatif olmayan değerler girin." });
+            return UnprocessableEntity(new { message = "Enter valid, non-negative values for annual measurements and totals." });
 
         var manualRows = new List<AnnualManualRow>();
         foreach (var row in req.ManualRows ?? [])
@@ -131,7 +131,7 @@ public partial class FleetController
                 row.Mass is <= 0 or >= 10_000_000_000m || !EmissionCalculator.CategoryFactor.ContainsKey(category) ||
                 !string.Equals(report, FuelConsumption, StringComparison.OrdinalIgnoreCase) ||
                 !ValidAnnualActivity(category, activity))
-                return UnprocessableEntity(new { message = "Yakıt satırı için geçerli yakıt türü, miktar, kapsam ve yakıt tüketimi rapor türü gerekli." });
+                return UnprocessableEntity(new { message = "A fuel line requires a valid fuel type, amount, scope and fuel consumption report type." });
 
             manualRows.Add(row with
             {
@@ -145,14 +145,14 @@ public partial class FleetController
         var sourceIds = req.SourceIds?.Distinct().ToArray() ?? [];
         var sources = await GetAnnualSourcesAsync(shipId, companyId, req.FromDate, req.ToDate, sourceIds, token);
         if (sources.Count != sourceIds.Length)
-            return Conflict(new { message = "Seçilen faaliyet kayıtları değişti. Otomatik doldurmayı yeniden çalıştırın." });
+            return Conflict(new { message = "The selected activity records have changed. Run the automatic fill again." });
 
         var details = await BuildAnnualDetailsAsync(
             req.Period, req.FromDate, req.ToDate, req.Partial, req.DiscriminateIce, sources, manualRows, token);
         var excluded = (req.ExcludedSourceKeys ?? []).ToHashSet(StringComparer.Ordinal);
         var availableSourceKeys = details.Rows.Where(row => !row.Manual).Select(row => row.SourceKey!).ToHashSet(StringComparer.Ordinal);
         if (!excluded.IsSubsetOf(availableSourceKeys))
-            return Conflict(new { message = "Seçilen emisyon satırları değişti. Otomatik doldurmayı yeniden çalıştırın." });
+            return Conflict(new { message = "The selected emission lines have changed. Run the automatic fill again." });
 
         details = details with
         {
@@ -200,7 +200,7 @@ public partial class FleetController
 
         if (await db.EmissionReports.AnyAsync(report => report.ShipId == shipId && report.CompanyId == companyId &&
                 report.Regime == Regime.Mrv && report.Period == period.Value, token))
-            return Conflict(new { message = "Bu yıllık kayıtla ilişkili bir MRV emisyon raporu var." });
+            return Conflict(new { message = "An MRV emission report is linked to this annual record." });
 
         await records.ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
@@ -250,7 +250,7 @@ public partial class FleetController
             .FirstOrDefaultAsync(token);
         return shipId is { } id
             ? (id, company, null)
-            : (Guid.Empty, null, NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." }));
+            : (Guid.Empty, null, NotFound(new { message = "You have no active responsibility for this ship." }));
     }
 
     private async Task<Dictionary<int, string>> GetAnnualReportStatusesAsync(

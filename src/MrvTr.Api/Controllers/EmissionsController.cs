@@ -20,10 +20,10 @@ public class EmissionsController : ControllerBase
     public IActionResult Compute(ComputeRequest req)
     {
         if (req.Fuels is null || req.Fuels.Count == 0)
-            return BadRequest(new { message = "En az bir yakıt satırı gerekli." });
+            return BadRequest(new { message = "At least one fuel line is required." });
         foreach (var f in req.Fuels)
             if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
-                return UnprocessableEntity(new { message = $"Bilinmeyen yakıt türü: {f.FuelKey}" });
+                return UnprocessableEntity(new { message = $"Unknown fuel type: {f.FuelKey}" });
 
         var lines = req.Fuels.Select(f => new FuelLine(
             f.FuelKey, f.Mass,

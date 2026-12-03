@@ -239,10 +239,10 @@ const FAQ = [
   { q: 'To whom can I address questions on THETIS-MRV system?',
     a: `<p>Questions related to THETIS-MRV shall be sent to EMSA by using the following email address:<br>${pub('maritimesupportservices@emsa.europa.eu', 'maritimesupportservices@emsa.europa.eu')}</p>` },
   { q: 'Where can I get information about the XML interface?',
-    a: `<p>The files below were updated on <b>14/09/2026</b> for v12.0.2 and contain the updated schemas for the bulk download and uploads.</p>
+    a: `<p>The files below were updated on <b>29/11/2026</b> and contain the updated schemas for the bulk download and uploads.</p>
        <p>The content of the XML files and the controls processed during the upload are described ${pub('here', 'XML interface documentation')}.</p>
-       <p>The XML Schemas and XML examples related to uploads can be find ${BULK_MATERIAL}.</p>
-       <p>The XML Schema related to downloads can be find ${pub('here', 'XML download schema')}.</p>
+       <p>The XML Schemas and XML examples related to uploads can be found ${BULK_MATERIAL}.</p>
+       <p>The XML Schema related to downloads can be found ${pub('here', 'XML download schema')}.</p>
        <p>Please note that the system is not supporting web services. The XML files should be generated outside the system and uploaded through the system interface.</p>` },
 ];
 
@@ -445,6 +445,7 @@ function popup(anchor, html, onPick) {
     e.stopPropagation();
     const it = e.target.closest('[data-go]');
     if (!it) return open(e.target.closest('.item'));   // touch: tap opens the submenu
+    if (it.classList.contains('disabled')) return;     // pasif öğe hiçbir işlem başlatmaz
     closeMenu();
     onPick(it.dataset.go, it);
   });
@@ -490,11 +491,44 @@ function exportCsv(cols, rows, name) {
     .map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
   download(name, new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
 }
+// A2: XLS bağlantıları gerçek Excel dosyası (.xlsx, Office Open XML) indirir — HTML tablo değil.
+// Bağımlılıksız küçük yazıcı: sıkıştırmasız ZIP (STORE) + tek çalışma sayfası, metinler satır içi dize.
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  const u16 = v => [v & 0xFF, (v >>> 8) & 0xFF], u32 = v => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
+  for (const [path, text] of files) {
+    const name = enc.encode(path), data = enc.encode(text), crc = crc32(data);
+    const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+    const local = new Uint8Array([...u32(0x04034b50), ...common, ...name]);
+    parts.push(local, data);
+    central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset), ...name]));
+    offset += local.length + data.length;
+  }
+  const size = central.reduce((n, c) => n + c.length, 0);
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(size), ...u32(offset), ...u16(0)]);
+  return new Blob([...parts, ...central, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
 function exportXls(cols, rows, name) {
-  const tr = (cells, tag) => '<tr>' + cells.map(v => `<${tag}>${esc(v)}</${tag}>`).join('') + '</tr>';
-  const html = `<html><head><meta charset="utf-8"></head><body><table border="1">${tr(cols.map(colText), 'th')}${
-    rows.map(r => tr(cols.map(c => colValue(c, r)), 'td')).join('')}</table></body></html>`;
-  download(name, new Blob([html], { type: 'application/vnd.ms-excel' }));
+  const x = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const ref = (c, r) => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s + (r + 1); };
+  const cell = (v, c, r, style = '') => typeof v === 'number' && Number.isFinite(v)
+    ? `<c r="${ref(c, r)}"${style}><v>${v}</v></c>`
+    : `<c r="${ref(c, r)}" t="inlineStr"${style}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  const data = [cols.map(colText), ...rows.map(r => cols.map(c => colValue(c, r)))];
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${
+    data.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cell(v, c, r, r === 0 ? ' s="1"' : '')).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files = [
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ['xl/worksheets/sheet1.xml', sheet],
+  ];
+  download(String(name).replace(/\.xls$/i, '.xlsx'), zipStore(files));
 }
 
 // H74: kendi işleyicisi olmayan PDF / XLS / CSV bağlantıları, üstlerindeki tabloyu dışa aktarır (tıklanınca boşa gitmez)
@@ -661,8 +695,8 @@ const LIST_PAGES = {
       { key: 'vr', label: 'VR Status', tip: true },
       { key: 'period', label: 'Reporting Period', html: r => r.period ? r.period + (r.periodNote ? `<br>(${esc(r.periodNote)})` : '') : '',
         value: r => r.period ? r.period + (r.periodNote ? ` (${r.periodNote})` : '') : '' },
-      { key: 'verifier', label: 'Verifier', html: r => esc(fleetVerifierText(r)).split('\n').join('<br>'), value: fleetVerifierText },
-      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)).split('\n').join('<br>'), value: fleetCompanyText },
+      { key: 'verifier', label: 'Verifier', html: r => esc(fleetVerifierText(r)).split('\n').join('<br>'), value: fleetVerifierText, sortBy: fleetVerifierText },
+      { key: 'companyName', label: 'Company', tip: true, wide: true, html: r => esc(fleetCompanyText(r)).split('\n').join('<br>'), value: fleetCompanyText, sortBy: fleetCompanyText },
     ],
     actions: openShipActions,
     // doğrulayıcı filosu şirketlerce kurulur → Add Ship / toplu veri yok
@@ -795,11 +829,15 @@ for (const [pid, P] of Object.entries(LIST_PAGES))
 function listRows(P, S) {
   let rows = P.data().filter(r => P.filters.flat().every(f => isEmpty(S.applied[f.id]) || f.match(r, S.applied[f.id])));
   const { col, dir } = S.sort;
+  // A6: sütun ekranda gösterilen değere göre sıralanır (ör. "MRV: …" doğrulayıcı / şirket metni); metinler alfabetik
+  const colDef = (P.cols || []).find(c => c.key === col);
+  const val = r => colDef?.sortBy ? colDef.sortBy(r) : r[col];
   if (col) rows = [...rows].sort((a, b) => {
-    const x = a[col], y = b[col];
+    const x = val(a), y = val(b);
     if (x == null || x === '') return 1;
     if (y == null || y === '') return -1;
-    return (x > y ? 1 : x < y ? -1 : 0) * dir;
+    if (typeof x === 'number' && typeof y === 'number') return (x - y) * dir;
+    return String(x).localeCompare(String(y), 'en', { numeric: true, sensitivity: 'base' }) * dir;
   });
   return rows;
 }
@@ -1076,12 +1114,12 @@ function openShipActions(btn, s) {
     // --- gerçek backend işlemleri (atama/dönem değişince erişim değişir) ---
     if (go === 'mrv-assign') return openAssignVerifier(s);
     if (go === 'mrv-release') {
-      if (!confirm(`Sorumluluğu bırak — ${s.name}? Gemi filodan düşer, aktif atamalar kapanır.`)) return;
-      try { await api.releaseShip(s._imo); await reloadFleet(); toast('Sorumluluk bırakıldı'); } catch (e) { toast((e && e.message) || 'Hata'); }
+      if (!confirm(`Release responsibility — ${s.name}? The ship leaves your fleet and active assignments are closed.`)) return;
+      try { await api.releaseShip(s._imo); await reloadFleet(); toast('Responsibility released'); } catch (e) { toast((e && e.message) || 'The action could not be completed.'); }
       return;
     }
     if (go.indexOf('mrv-unassign:') === 0) {
-      try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'Hata'); }
+      try { await api.unassignVerifier(s._imo, go.split(':')[1]); await reloadFleet(); toast('Atama bitirildi'); } catch (e) { toast((e && e.message) || 'The action could not be completed.'); }
       return;
     }
     // Ship › Edit → gemi sayfası, Ship sekmesi (THETIS)
@@ -2355,7 +2393,8 @@ async function cfgCompanyPartnershipDetails(id, onChange) {
   $('#pdMenu', w.el).onclick = e => {
     e.stopPropagation();
     if (!canAct) return;
-    popup(e.currentTarget, ITEMS.map(([k, l, on]) => `<div class="item${on ? '' : ' disabled'}" data-go="${k}">${l}</div>`).join(''), go => {
+    // Y1: yalnız ortaklığın durumuna uygun seçenekler
+    popup(e.currentTarget, ITEMS.filter(([, , on]) => on).map(([k, l]) => `<div class="item" data-go="${k}">${l}</div>`).join(''), go => {
       const it = ITEMS.find(x => x[0] === go); if (!it || !it[2]) return;
       const [title, html] = TEXT[go];
       const c = modal(title, `<div class="cfg-pact">${html}<p>For clarity, you may add an observation to this action.</p>
@@ -2468,7 +2507,7 @@ function openCfgCompany(existing, startTab = 'details') {
   $('#ccSave', el) && ($('#ccSave', el).onclick = async () => {
     const v = id => ($('#' + id, el).value || '').trim();
     const nature = v('ccNature'), pre = CFG_PREFILL.includes(nature);
-    const need = [['ccNature', 'Nature'], ...(pre ? [['ccNumber', 'Number']] : []), ['ccName', 'Name'], ['ccAddress', 'Address'], ['ccCity', 'City'],
+    const need = [['ccNature', 'Nature'], ...(pre && !existing ? [['ccSearch', 'Search company']] : []), ...(pre ? [['ccNumber', 'Number']] : []), ['ccName', 'Name'], ['ccAddress', 'Address'], ['ccCity', 'City'],
       ['ccCountry', 'Country'], ['ccPpb', 'Principal place of business'], ['ccCPhone', 'Telephone'], ['ccCEmail', 'Email']];
     const miss = need.filter(([id]) => !v(id)).map(([, l]) => l);
     const err = $('#ccErr', el);
@@ -2658,13 +2697,13 @@ function bindShipVoyageTab(imo, tab, box, refresh = () => renderShipTab(imo, tab
   fi.onchange = async () => {
     const f = fi.files && fi.files[0]; if (!f) return;
     upload.disabled = true;
-    msg.textContent = 'yükleniyor…';
+    msg.textContent = 'Uploading…';
     try {
       const text = await f.text();
       const r = await api.uploadVoyages(imo, text, 0, false, portMode || undefined);
-      msg.innerHTML = `<span class="ok">✓ ${r.created} kayıt yüklendi</span>`
-        + (r.failed ? ` — ${r.failed} satır atlandı: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
-      toast(r.created + ' emisyon kaydı yüklendi');
+      msg.innerHTML = `<span class="ok">✓ ${r.created} record(s) uploaded</span>`
+        + (r.failed ? ` — ${r.failed} line(s) skipped: ${esc((r.errors || []).slice(0, 3).join('; '))}` : '');
+      toast(r.created + ' emission record(s) uploaded');
       if (box.isConnected) await refresh();
     } catch (e) { msg.innerHTML = '<span class="bad">✗ ' + esc((e && e.message) || e) + '</span>'; }
     finally { fi.value = ''; upload.disabled = false; }
@@ -3259,13 +3298,13 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
   $('#vfClose').onclick = m.close;
   $('#vfReset').onclick = () => openVoyageForm(imo, portMode, refresh, knownPorts);
   $('#vfSave').onclick = async () => {
-    if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Liman ve ülke gerekli'); return; }
-    if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Kalkış ve varış ülkesi gerekli'); return; }
-    if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD ve ATA tarihi gerekli'); return; }
+    if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Port and country are required.'); return; }
+    if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Departure and arrival countries are required.'); return; }
+    if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD and ATA dates are required.'); return; }
     const atd = `${VF.atdDate}T${VF.atdTime || '00:00'}`, ata = `${VF.ataDate}T${VF.ataTime || '00:00'}`;
-    if (!portMode && ata < atd) { showSaveError('Varış (ATA) kalkıştan (ATD) önce olamaz.'); return; }
-    if (portMode && atd < ata) { showSaveError('Limandan ayrılış (ATD) limana varıştan (ATA) önce olamaz.'); return; }
-    if (!VF.emissions.length) { showSaveError('CO₂eq Emissions sekmesinden en az bir emisyon satırı ekleyin'); return; }
+    if (!portMode && ata < atd) { showSaveError('Arrival (ATA) cannot be before departure (ATD).'); return; }
+    if (portMode && atd < ata) { showSaveError('Departure from port (ATD) cannot be before arrival at port (ATA).'); return; }
+    if (!VF.emissions.length) { showSaveError('Add at least one emission line in the CO₂eq Emissions tab.'); return; }
     if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
     const cat = portMode ? 'Within port' : vfCategory(VF);
@@ -3287,14 +3326,14 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
         etsYear: year(), iceClass: VF.ice, fuels,
       });
     } catch (e) {
-      showSaveError(e?.message || 'Kaydedilemedi');
+      showSaveError(e?.message || 'Could not be saved.');
       btn.disabled = false;
       return;
     }
     m.close();
     if (portMode) await refresh(created.id);
     else refresh();
-    toast(portMode ? 'Liman emisyonu kaydedildi' : 'Sefer kaydedildi');
+    toast(portMode ? 'Port emission saved' : 'Voyage saved');
   };
   render();
 }
@@ -3622,7 +3661,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const portActivity = activityValue();
     if (!fuel || !category || (portMode && !portActivity)) return;
     if (!classInput.reportValidity()) return;
-    if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount > 0 olmalı'); return; }
+    if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount must be greater than 0.'); return; }
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
     const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
     const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: control('emType').value.trim() || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
@@ -6033,8 +6072,8 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
 
   // H43: idare / bayrak devleti şirketin filo ekranına değil kendi ana ekranına döner
   const ownHome = ['authority', 'flagstate'].includes(state.role) ? ROLES[state.role].home : null;
-  $('#toFleet').onclick = () => { location.hash = ownHome || (isVerifier ? '#private/mplans' : '#private/myfleet'); };
-  $('#toShip').onclick = () => { if (ownHome) location.hash = ownHome; else if (isVerifier) location.hash = '#private/mplans'; else location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
+  $('#toFleet').onclick = () => { location.hash = ownHome || '#private/myfleet'; };
+  $('#toShip').onclick = () => { if (ownHome) location.hash = ownHome; else if (isVerifier) location.hash = '#private/myfleet'; else location.hash = `#private/myfleet/ship/${encodeURIComponent(imo)}/edit/ship`; };
   $('#mpMenu').onclick = e => {
     e.stopPropagation();
     popup(e.currentTarget, '<div class="item" data-go="Mrv">MRV Monitoring Plan</div><div class="item" data-go="FuelEu">FEU Monitoring Plan</div>',
@@ -6350,21 +6389,23 @@ const PUBLIC_TABS = [['eumrv', 'EU MRV'], ['emission-report', 'GHG Emission Repo
 const enterApp = () => { location.hash = '#private/mycompanies'; };
 
 function publicLanding() {
-  const link = (text, info) => `<a data-info="${esc(info)}">${esc(text)}</a>`;
+  // A1c / A1d / A1e: bağlantılar gerçek hedeflerine gider (yönetmelik metni EUR-Lex'te, SSS sekmesi, e-posta istemcisi)
+  const ext = (text, url) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+  const mail = addr => `<a href="mailto:${esc(addr)}">${esc(addr)}</a>`;
   return `
   <section class="public-page landing">
     <p>Welcome to the EU-MRV system to report GHG emissions from ships according to the
-      ${link('EU MRV Regulation', 'Regulation (EU) 2015/757')}, the
-      ${link('EU ETS Directive for the Maritime sector', 'Directive 2003/87/EC')}, and the
-      ${link('FuelEU Maritime Regulation', 'Regulation (EU) 2023/1805')}.</p>
+      ${ext('EU MRV Regulation', 'https://eur-lex.europa.eu/eli/reg/2015/757/oj')}, the
+      ${ext('EU ETS Directive for the Maritime sector', 'https://eur-lex.europa.eu/eli/dir/2003/87/oj')}, and the
+      ${ext('FuelEU Maritime Regulation', 'https://eur-lex.europa.eu/eli/reg/2023/1805/oj')}.</p>
     <p>To access the system, you should be either:</p>
     <ul>
       <li><b>Company</b> - a shipowner or any other organisation or persons which has assumed the responsibility for the operation of ships calling or departure from ports in the European Economic Area (EEA).</li>
       <li><b>Verifier</b> - a legal entity accredited by a national accreditation body under Regulation 765/2008, carrying out verification activities to assess the conformity of the documents transmitted by the Company.</li>
       <li><b>State</b> - state under whose laws the vessel is registered of licensed (Flag) or a MS Member State authority competent for EU MRV, ETS and Fuel EU legal frameworks.</li>
     </ul>
-    <p>If you need support please check the ${link('FAQs', 'See the FAQ tab.')} or contact the System Support team at
-      ${link('maritimesupportservices@emsa.europa.eu', 'maritimesupportservices@emsa.europa.eu')}</p>
+    <p>If you need support please check the <a href="#public/faq">FAQs</a> or contact the System Support team at
+      ${mail('maritimesupportservices@emsa.europa.eu')}</p>
     <div class="login-boxes">
       <div class="login-box">
         <h3>I am a registered user</h3>
@@ -6427,9 +6468,9 @@ function renderRegistrationForm() {
           ${row('Address', '<textarea id="rgAddress" rows="3" placeholder="Your address here" maxlength="500"></textarea>')}
           ${row('City', inp('rgCity', 'Your city of residence here'))}
           ${row('Country', `<select id="rgCountry" class="${''}"><option value="">Your country of residence here</option>${CFG_COUNTRIES.map(c => `<option>${esc(c)}</option>`).join('')}</select>`)}
-          <span></span><label class="reg-robot"><input type="checkbox" id="rgRobot"><span>I'm not a robot</span></label>
+          <span></span><label class="reg-robot"><input type="checkbox" id="rgRobot" aria-label="I'm not a robot"><span>I'm not a robot</span></label>
           <input type="text" id="rgWebsite" class="reg-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-          <span></span><div><button type="submit" class="btn" id="rgCreate">Create user account</button>
+          <span></span><div><button type="submit" class="btn" id="rgCreate">Create user account</button> <a href="#public/eumrv" class="plink" id="rgCancel">Cancel</a>
             <p class="er-create-error" id="rgErr" role="alert" hidden></p></div>
         </div>
       </form></section>`;
@@ -6448,7 +6489,7 @@ function renderRegistrationForm() {
           <div class="reg-done">You have successfully created an account in THETIS-MRV.<br>
             Please check your email for more instruction on how to Activate your account.<br>
             In case the account is not activated within 24 hours, the registration will be automatically discarded.<br>
-            If you do not get any email, please contact EMSA through the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact EMSA through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
           ${r.activationLink ? `<p class="reg-dev">No mail server is configured yet — <a href="${esc(r.activationLink)}">open the activation link</a>.</p>` : ''}
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
@@ -6483,7 +6524,7 @@ async function renderActivateAccount(token) {
       await api.activateRegistration(token, $('#acUser').value.trim(), $('#acPw').value, $('#acPw2').value);
       $('#view').innerHTML = `<section class="public-page reg-page">
           <div class="reg-done">Your password has been recorded and your account is now activated.<br>Please check your email for further instructions.<br>
-            If you do not get any email, please contact EMSA through the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact EMSA through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
     } catch (ex) { err.textContent = (ex && ex.message) || 'The account could not be activated.'; err.hidden = false; b.disabled = false; }
@@ -6752,9 +6793,9 @@ const ROLES = {
                nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
   sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
-               nav: ['oversight', 'mplans', 'ereports', 'config', 'support'], home: '#private/oversight' },
+               nav: ['oversight', 'config', 'support'], home: '#private/oversight' },
 };
-const ROLE_LABEL = { company: 'Company (Şirket)', verifier: 'Verifier (Doğrulayıcı)', flagstate: 'Flag State (Bayrak Devleti)', authority: 'Authority (Kurum)', sysadmin: 'System admin (Sistem Yönetimi)' };
+const ROLE_LABEL = { company: 'Company', verifier: 'Verifier', flagstate: 'Flag State', authority: 'Administering Authority', sysadmin: 'System admin' };
 
 function renderNav() {
   const R = ROLES[state.role];
@@ -8178,7 +8219,7 @@ async function renderEmissionReportDetail(id, tab) {
   try {
     report = await api.emissionReport(id);
   } catch (error) {
-    if (detail.isConnected) detail.innerHTML = `<a href="#private/ereports">Emission reports</a>
+    if (detail.isConnected) detail.innerHTML = `<a href="${ROLES[state.role]?.home || '#private/myfleet'}">Back</a>
       <p role="alert">${esc(error.message || 'The emission report could not be loaded.')}</p>`;
     return;
   }
@@ -9448,12 +9489,16 @@ function route() {
   const parts = (location.hash.replace(/^#/, '') || ROLES[state.role].home.replace(/^#/, '')).split('/');
   // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir
   if (parts[0] !== 'public' && !CURRENT_ME) { location.replace('#public/login'); return; }
+  // H77: sunucuya istek atmayan ekranlarda da oturum düşmüşse giriş ekranına dönülür
+  if (parts[0] !== 'public') fetch('/api/auth/me', { credentials: 'include' })
+    .then(r => { if (r.status === 401) window.dispatchEvent(new Event('mrv:unauthorized')); }).catch(() => {});
   document.body.classList.toggle('public', parts[0] === 'public');
   if (parts[0] === 'public') return renderPublic(parts[1] || 'eumrv', parts[2], parts[3]);
   renderNav();
   const section = parts[1] || ROLES[state.role].home.split('/')[1];
   // H73: rolün menüsünde olmayan ekran adres çubuğundan açılmaz (rapor / plan listeleri yalnız akışın kullandığı rollerde)
-  const ROUTE_EXTRA = { company: ['ereports', 'mplans'], verifier: ['ereports', 'mplans'], flagstate: ['ereports', 'mplans'] };
+  // E3 / H29: prototipten kalan Türkçe plan / rapor listeleri kullanılmaz (idare için Oversight); yalnız rapor ayrıntısı (#private/ereports/{id}) açılır
+  const ROUTE_EXTRA = parts[2] ? { company: ['ereports'], verifier: ['ereports'], flagstate: ['ereports'], authority: ['ereports'] } : {};
   if (![...ROLES[state.role].nav, ...(ROUTE_EXTRA[state.role] || [])].includes(section)) {
     location.replace(ROLES[state.role].home);
     return;
@@ -9492,7 +9537,7 @@ document.querySelectorAll('.navtoggle').forEach(b => b.onclick = e => {
 // ===================== GERÇEK kimlik + veri (MRV-TR backend) =====================
 // Sahte rol anahtarı yerine gerçek giriş: kim olduğun (çalışma alanın) rolü belirler.
 const WS_ROLE = { Sirket: 'company', Dogrulayici: 'verifier', YetkiliIdare: 'authority', SistemYonetimi: 'sysadmin' };
-const WS_LABEL = { Sirket: 'Şirket', Dogrulayici: 'Doğrulayıcı', YetkiliIdare: 'Yetkili İdare', SistemYonetimi: 'Sistem Yönetimi' };
+const WS_LABEL = { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System admin' };
 let CURRENT_ME = null;
 
 function applyUser(me) {
@@ -9694,7 +9739,7 @@ function renderLoginForm() {
       <form class="login-form" id="lgForm" novalidate><div class="login-grid">
         <label for="lgUser">Username</label><input id="lgUser" autocomplete="username" maxlength="256">
         <label for="lgPass">Password</label><input id="lgPass" type="password" autocomplete="current-password">
-        <span></span><label class="reg-robot"><input type="checkbox" id="lgRobot"><span>I'm not a robot</span></label>
+        <span></span><label class="reg-robot"><input type="checkbox" id="lgRobot" aria-label="I'm not a robot"><span>I'm not a robot</span></label>
         <span></span><div class="login-links">
           <a class="plink" href="#public/forgot-password">I have forgotten my password</a>
           <a class="plink" href="#public/forgot-username">I have forgotten my username</a></div>
@@ -9942,19 +9987,19 @@ function openConfirmAddShips(ships, company, preview, scopes = ['MRV/ETS'], natu
 async function openAssignVerifier(s) {
   let verifiers = [];
   try { verifiers = (await api.authorizedVerifiers()).verifiers || []; } catch (e) {}
-  if (!verifiers.length) { toast('Atanabilir yetkili doğrulayıcı yok'); return; }
+  if (!verifiers.length) { toast('No accredited verifier is available for assignment.'); return; }
   const regimesFor = id => (verifiers.find(v => v.id === id) || {}).regimes || [];
   const body = `
-    <div class="form-row"><label for="avVer">Doğrulayıcı</label><div class="fr-field"><select id="avVer">${verifiers.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div></div>
-    <div class="form-row"><label for="avReg">Rejim</label><div class="fr-field"><select id="avReg"></select></div></div>
+    <div class="form-row"><label for="avVer">Verifier</label><div class="fr-field"><select id="avVer">${verifiers.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></div></div>
+    <div class="form-row"><label for="avReg">Regime</label><div class="fr-field"><select id="avReg"></select></div></div>
     <p id="avErr" style="color:#b13a60;margin:6px 0 0;min-height:16px"></p>`;
-  const m = modal(`Doğrulayıcı ata — ${esc(s.name)}`, body, `<button class="btn dark" id="avGo">Ata</button><button class="btn" id="avCancel">Kapat</button>`);
+  const m = modal(`Assign verifier — ${esc(s.name)}`, body, `<button class="btn dark" id="avGo">Assign</button><button class="btn" id="avCancel">Close</button>`);
   const fillReg = () => { $('#avReg').innerHTML = regimesFor($('#avVer').value).map(rg => `<option value="${rg}">${rg}</option>`).join(''); };
   $('#avVer').onchange = fillReg; fillReg();
   $('#avCancel').onclick = m.close;
   $('#avGo').onclick = async () => {
-    try { await api.assignVerifier(s._imo, $('#avVer').value, $('#avReg').value); m.close(); await reloadFleet(); toast('Doğrulayıcı atandı'); }
-    catch (e) { $('#avErr').textContent = (e && e.message) || 'Atanamadı'; }
+    try { await api.assignVerifier(s._imo, $('#avVer').value, $('#avReg').value); m.close(); await reloadFleet(); toast('Verifier assigned'); }
+    catch (e) { $('#avErr').textContent = (e && e.message) || 'The verifier could not be assigned.'; }
   };
 }
 

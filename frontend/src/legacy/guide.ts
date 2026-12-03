@@ -209,8 +209,6 @@ const TASKS: Task[] = [
       navStep('myfleet', 'MY FLEET', 'Sorumlu olduğun gemiler. Her satırın <b>Actions</b> menüsünden gemiye, izleme planına ve emisyon raporuna ulaşırsın.'),
       navStep('mycompanies', 'MY COMPANIES', 'Şirket bilgilerin.'),
       navStep('oversight', 'OVERSIGHT', 'Sana sunulmuş raporlar ve izleme planları burada listelenir.'),
-      navStep('mplans', 'MONITORING PLANS', 'Sana sunulmuş izleme planları.'),
-      navStep('ereports', 'EMISSION REPORTS', 'Raporları filtreleyerek arayabilirsin.'),
       navStep('accreditations', 'ACCREDITATIONS', 'Doğrulayıcı kuruluşların akreditasyonları.'),
       navStep('config', 'CONFIG', 'Şirket bilgileri, kullanıcılar ve bildirim ayarları.'),
       navStep('support', 'SUPPORT', 'Sık sorulan sorular.'),
@@ -438,7 +436,6 @@ const TASKS: Task[] = [
     steps: [
       { title: 'Denetim ekranı', text: 'Şirketlerin sunduğu raporlar burada listelenir. Yalnız sana sunulmuş raporları görürsün.', path: ['Üst menüden <b>OVERSIGHT</b>\'a tıkla.'], find: () => navHit('oversight', 0), done: () => /^#private\/oversight/.test(hash()) },
       { title: 'Rapor listesi', text: 'Her satırda gemi, dönem ve raporun durumu yer alır (ör. <b>Submitted to Administering Authority</b>). Satırdaki <b>Actions</b> menüsünden raporu açabilirsin.', next: true, find: () => hit(page('#view table')) },
-      { title: 'Emisyon raporları', text: '<b>EMISSION REPORTS</b> bölümünde tüm raporları filtreleyerek arayabilirsin.', next: true, find: () => navHit('ereports', 0) },
     ],
   },
 ]

@@ -234,9 +234,9 @@ public partial class FleetController : ControllerBase
 
         var imo = (req.Imo ?? "").Trim();
         if (imo.Length is < 7 or > 10 || !imo.All(char.IsDigit))
-            return BadRequest(new { message = "Geçersiz IMO numarası (7–10 hane)." });
+            return BadRequest(new { message = "Invalid IMO number (7–10 digits)." });
         if (string.IsNullOrWhiteSpace(req.Name))
-            return BadRequest(new { message = "Gemi adı gerekli." });
+            return BadRequest(new { message = "Ship name is required." });
 
         // H15: gemi tipi serbest metin değil, THETIS listesinden
         if (!string.IsNullOrWhiteSpace(req.ShipType) && !ShipTypes.Contains(req.ShipType.Trim()))
@@ -249,7 +249,7 @@ public partial class FleetController : ControllerBase
             bool activeElsewhere = await db.ResponsibilityPeriods.AnyAsync(rp =>
                 rp.ShipId == ship.Id && scopes.Contains(rp.Scope) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
             if (activeElsewhere)
-                return Conflict(new { message = "Bu gemi seçilen kapsamda şu an başka bir aktif sorumluluk döneminde." });
+                return Conflict(new { message = "This ship is currently in another active responsibility period for the selected scope." });
         }
         else
         {
@@ -361,7 +361,7 @@ public partial class FleetController : ControllerBase
         var periods = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .Where(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && (req == null || req.Scope == null || rp.Scope == req.Scope)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today)).ToListAsync();
-        if (periods.Count == 0) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (periods.Count == 0) return NotFound(new { message = "You have no active responsibility for this ship." });
 
         foreach (var p in periods) p.EndDate = Today;
         var released = periods.Select(p => p.Scope).ToHashSet();
@@ -387,7 +387,7 @@ public partial class FleetController : ControllerBase
             await mail.SendAsync(email, "[THETIS-MRV] " + text,
                 $"<p>{System.Net.WebUtility.HtmlEncode(text)}. You can now add the ship to your fleet.</p>" + MailFooter);
         }
-        return Ok(new { message = "Sorumluluk bırakıldı.", imo });
+        return Ok(new { message = "Responsibility released.", imo });
     }
 
     // --- Doğrulayıcı ata (yalnız o rejimde AKTİF 'Yetkili' kuruluş) ---
@@ -400,11 +400,11 @@ public partial class FleetController : ControllerBase
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide bu kapsamda aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "You have no active responsibility for this ship in this scope." });
 
         var verifier = await db.Organizations
             .FirstOrDefaultAsync(o => o.Id == req.VerifierId && o.Type == OrganizationType.Dogrulayici);
-        if (verifier is null) return BadRequest(new { message = "Doğrulayıcı kuruluş bulunamadı." });
+        if (verifier is null) return BadRequest(new { message = "Verifier organisation not found." });
 
         // Rapor: yalnız o rejimde AKTİF 'Yetkili' durumu olan kuruluş atanabilir
         bool authorized = await db.VerifierAuthorizations.AnyAsync(va =>
@@ -412,7 +412,7 @@ public partial class FleetController : ControllerBase
             && (va.Status == VerifierAuthorizationStatus.Yetkili || va.Status == VerifierAuthorizationStatus.Basvuruldu)
             && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today));
         if (!authorized)
-            return UnprocessableEntity(new { message = "Bu kuruluş seçilen rejimde yetkili değil." });
+            return UnprocessableEntity(new { message = "This organisation is not accredited for the selected regime." });
 
         // THETIS: listede yalnız şirketin ortaklık kurduğu (Established) doğrulayıcılar vardır
         bool partner = await db.VerifierPartnerships.AnyAsync(p => p.CompanyId == org!.Id && p.Status == PartnershipStatus.Established
@@ -424,14 +424,14 @@ public partial class FleetController : ControllerBase
             a.ShipId == period.ShipId && a.Regime == req.Regime
             && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
         if (exists)
-            return Conflict(new { message = "Bu gemi/rejim için zaten aktif bir atama var." });
+            return Conflict(new { message = "An active assignment already exists for this ship and regime." });
 
         db.VerifierAssignments.Add(new VerifierAssignment
         {
             ShipId = period.ShipId, VerifierId = verifier.Id, Regime = req.Regime, StartDate = Today
         });
         await db.SaveChangesAsync();
-        return Created("", new { message = "Doğrulayıcı atandı." });
+        return Created("", new { message = "Verifier assigned." });
     }
 
     // --- THETIS gemi sayfası › Data history: sorumluluk dönemleri (kapsam, şirket, tarih) ve doğrulayıcı atamaları ---
@@ -466,12 +466,12 @@ public partial class FleetController : ControllerBase
         // Güvenlik: gemi benim aktif sorumluluğumda olmalı
         bool mine = await db.ResponsibilityPeriods.AnyAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id && rp.Scope == LegalScopes.Of(req.Regime)
             && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (!mine) return NotFound(new { message = "Bu gemide bu kapsamda aktif sorumluluğunuz yok." });
+        if (!mine) return NotFound(new { message = "You have no active responsibility for this ship in this scope." });
 
         var assignment = await db.VerifierAssignments.Include(a => a.Ship)
             .FirstOrDefaultAsync(a => a.Ship.Imo == imo && a.Regime == req.Regime
                 && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today));
-        if (assignment is null) return NotFound(new { message = "Aktif atama bulunamadı." });
+        if (assignment is null) return NotFound(new { message = "No active assignment found." });
 
         assignment.EndDate = Today;
         await db.SaveChangesAsync();
@@ -503,19 +503,19 @@ public partial class FleetController : ControllerBase
     {
         value = 0; error = null;
         var s = text.Trim().Replace(" ", "");
-        if (s.Length == 0) { error = "değer boş"; return false; }
+        if (s.Length == 0) { error = "value is empty"; return false; }
         var seps = s.Count(ch => ch is '.' or ',');
-        if (seps > 1) { error = $"'{text}' binlik ayırıcı içeriyor; ayırıcısız yazın (ör. 1250 veya 1250,5)"; return false; }
+        if (seps > 1) { error = $"'{text}' contains a thousands separator; write it without one (e.g. 1250 or 1250.5)"; return false; }
         if (seps == 1)
         {
             var at = s.IndexOfAny(['.', ',']);
             var intPart = s[..at].TrimStart('-', '+');
             if (s.Length - at - 1 == 3 && intPart.Length is >= 1 and <= 3)
-            { error = $"'{text}' belirsiz (binlik mi ondalık mı?); ör. 1250 veya 1.25 / 1,25 yazın"; return false; }
+            { error = $"'{text}' is ambiguous (thousands or decimal separator?); write e.g. 1250 or 1.25"; return false; }
             s = s.Replace(',', '.');
         }
         if (!decimal.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value))
-        { error = $"'{text}' geçerli bir sayı değil"; return false; }
+        { error = $"'{text}' is not a valid number"; return false; }
         return true;
     }
 
@@ -537,19 +537,19 @@ public partial class FleetController : ControllerBase
     {
         var dep = departure.ToDateTime(TimeOnly.TryParse(depTime ?? "", CultureInfo.InvariantCulture, out var dt) ? dt : TimeOnly.MinValue);
         var arr = arrival.ToDateTime(TimeOnly.TryParse(arrTime ?? "", CultureInfo.InvariantCulture, out var at) ? at : TimeOnly.MinValue);
-        if (!isPort && arr < dep) return "Varış (ATA) kalkıştan (ATD) önce olamaz.";
-        if (isPort && dep < arr) return "Limandan ayrılış (ATD) limana varıştan (ATA) önce olamaz.";
+        if (!isPort && arr < dep) return "Arrival (ATA) cannot be before departure (ATD).";
+        if (isPort && dep < arr) return "Departure from port (ATD) cannot be before arrival at port (ATA).";
         return null;
     }
 
     private static string? PortMetadataError(bool isPort, string? activity, string? country)
     {
         if (!isPort && (activity is not null || country is not null))
-            return "Liman etkinliği ve ülke yalnız liman emisyonları için girilebilir.";
+            return "Port activity and country can only be entered for port emissions.";
         if (activity is not (null or "At berth" or "Movement" or "At anchorage"))
-            return "Liman etkinliği 'At berth', 'Movement' veya 'At anchorage' olmalı.";
+            return "Port activity must be 'At berth', 'Movement' or 'At anchorage'.";
         if (country is not null && (country.Length != 2 || country.Any(c => c is < 'A' or > 'Z')))
-            return "Liman ülkesi iki harfli bir ülke kodu olmalı.";
+            return "Port country must be a two-letter country code.";
         return null;
     }
 
@@ -563,10 +563,10 @@ public partial class FleetController : ControllerBase
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "You have no active responsibility for this ship." });
 
         if (req.Fuels is null || req.Fuels.Count == 0)
-            return BadRequest(new { message = "En az bir yakıt satırı gerekli." });
+            return BadRequest(new { message = "At least one fuel line is required." });
         var isPort = req.Fuels.All(f => f.Category == InPortCategory);
         var portActivity = OptionalText(req.PortActivity);
         var portCountry = OptionalText(req.PortCountry)?.ToUpperInvariant();
@@ -580,14 +580,14 @@ public partial class FleetController : ControllerBase
         foreach (var f in req.Fuels)
         {
             if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
-                return UnprocessableEntity(new { message = $"Bilinmeyen yakıt türü: {f.FuelKey}" });
+                return UnprocessableEntity(new { message = $"Unknown fuel type: {f.FuelKey}" });
             if (f.Mass is <= 0 or > MaxFuelMass)
-                return UnprocessableEntity(new { message = "Yakıt miktarı sıfırdan büyük olmalı." });
+                return UnprocessableEntity(new { message = "Fuel amount must be greater than zero." });
             var fuelCategory = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : CanonicalCategory(f.Category);
             if (fuelCategory is null)
-                return UnprocessableEntity(new { message = $"Bilinmeyen sefer kategorisi: {f.Category}" });
+                return UnprocessableEntity(new { message = $"Unknown voyage category: {f.Category}" });
             if (CanonicalMachine(f.Machine) is not { } fuelMachine)
-                return UnprocessableEntity(new { message = $"Bilinmeyen makine türü: {f.Machine}" });
+                return UnprocessableEntity(new { message = $"Unknown machine type: {f.Machine}" });
             var activity = OptionalText(f.PortActivity) ?? portActivity;
             if (PortMetadataError(isPort, activity, null) is { } activityError)
                 return UnprocessableEntity(new { message = activityError });
@@ -640,11 +640,11 @@ public partial class FleetController : ControllerBase
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "You have no active responsibility for this ship." });
 
-        if (string.IsNullOrWhiteSpace(req.Csv)) return BadRequest(new { message = "Boş dosya." });
+        if (string.IsNullOrWhiteSpace(req.Csv)) return BadRequest(new { message = "The file is empty." });
         var lines = req.Csv.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length < 2) return BadRequest(new { message = "Başlık + en az bir veri satırı gerekli." });
+        if (lines.Length < 2) return BadRequest(new { message = "A header and at least one data line are required." });
 
         var header = lines[0].Split(';').Select(h => h.Trim().ToLowerInvariant()).ToList();
         int Col(string n) => header.IndexOf(n);
@@ -652,39 +652,48 @@ public partial class FleetController : ControllerBase
             iDist = Col("distancenm"), iFuel = Col("fuelkey"), iMass = Col("mass"), iCat = Col("category"), iMach = Col("machine");
         int iDt = Col("departuretime"), iAt = Col("arrivaltime"), iActivity = Col("portactivity"), iCountry = Col("portcountry");
         if (iFuel < 0 || iMass < 0)
-            return UnprocessableEntity(new { message = "Başlıkta en az 'fuelKey;mass' sütunları olmalı." });
+            return UnprocessableEntity(new { message = "The header must contain at least the 'fuelKey;mass' columns." });
 
         static bool ValidTime(string? value) => value is null
             || TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
         int created = 0;
         var errors = new List<string>();
+        // Ş5: aynı sefer satırı (limanlar, tarih-saatler, yakıt, kütle, kategori, makine) ikinci kez kaydedilmez
+        static string RowKey(string dep, string arr, DateOnly dd, string? dt, DateOnly ad, string? at, string fuel, decimal mass, string cat, string mach) =>
+            string.Join('|', dep.Trim().ToUpperInvariant(), arr.Trim().ToUpperInvariant(), dd.ToString("yyyy-MM-dd"), dt ?? "", ad.ToString("yyyy-MM-dd"), at ?? "",
+                fuel, mass.ToString("0.######", CultureInfo.InvariantCulture), cat, mach);
+        var known = (await db.Voyages.Where(v => v.ShipId == period.ShipId)
+                .SelectMany(v => v.FuelEntries.Select(f => new { v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.DepartureTime, v.ArrivalDate, v.ArrivalTime, f.FuelKey, f.Mass, f.Category, f.Machine }))
+                .ToListAsync())
+            .Select(x => RowKey(x.DeparturePort, x.ArrivalPort, x.DepartureDate, x.DepartureTime, x.ArrivalDate, x.ArrivalTime, x.FuelKey, x.Mass, x.Category, x.Machine))
+            .ToHashSet();
         for (int r = 1; r < lines.Length; r++)
         {
             var c = lines[r].Split(';');
             string Get(int i) => i >= 0 && i < c.Length ? c[i].Trim() : "";
             var fuelKey = Get(iFuel);
-            if (!EmissionCalculator.Factors.ContainsKey(fuelKey)) { errors.Add($"Satır {r + 1}: bilinmeyen yakıt '{fuelKey}'"); continue; }
-            if (!TryCsvNumber(Get(iMass), out var mass, out var massError)) { errors.Add($"Satır {r + 1}: kütle — {massError}"); continue; }
-            if (mass is <= 0 or > MaxFuelMass) { errors.Add($"Satır {r + 1}: kütle sıfırdan büyük olmalı."); continue; }
+            if (!EmissionCalculator.Factors.ContainsKey(fuelKey)) { errors.Add($"Line {r + 1}: unknown fuel '{fuelKey}'."); continue; }
+            if (!TryCsvNumber(Get(iMass), out var mass, out var massError)) { errors.Add($"Line {r + 1}: mass — {massError}."); continue; }
+            if (mass is <= 0 or > MaxFuelMass) { errors.Add($"Line {r + 1}: mass must be greater than zero."); continue; }
             if (!TryCsvDate(Get(iDd), out var depDate) || !TryCsvDate(Get(iAd), out var arrDate))
             {
-                errors.Add($"Satır {r + 1}: kalkış ve varış tarihleri zorunlu; biçim yyyy-MM-dd, dd-MM-yyyy, dd/MM/yyyy veya dd.MM.yyyy.");
+                errors.Add($"Line {r + 1}: departure and arrival dates are mandatory; format yyyy-MM-dd, dd-MM-yyyy, dd/MM/yyyy or dd.MM.yyyy.");
                 continue;
             }
             decimal? dist = null;
             if (Get(iDist).Length > 0)
             {
-                if (!TryCsvNumber(Get(iDist), out var dv, out var distError) || dv < 0) { errors.Add($"Satır {r + 1}: mesafe — {distError ?? "negatif olamaz"}"); continue; }
+                if (!TryCsvNumber(Get(iDist), out var dv, out var distError) || dv < 0) { errors.Add($"Line {r + 1}: distance — {distError ?? "cannot be negative"}."); continue; }
                 dist = dv;
             }
             var rawCategory = Get(iCat);
             var category = rawCategory.Length == 0 ? "" : CanonicalCategory(rawCategory) ?? "?";
-            if (category == "?") { errors.Add($"Satır {r + 1}: bilinmeyen kategori '{rawCategory}'."); continue; }
-            if (CanonicalMachine(Get(iMach)) is not { } machine) { errors.Add($"Satır {r + 1}: bilinmeyen makine '{Get(iMach)}'."); continue; }
+            if (category == "?") { errors.Add($"Line {r + 1}: unknown category '{rawCategory}'."); continue; }
+            if (CanonicalMachine(Get(iMach)) is not { } machine) { errors.Add($"Line {r + 1}: unknown machine '{Get(iMach)}'."); continue; }
             if (req.PortOnly && category.Length > 0 && !category.Equals(InPortCategory, StringComparison.OrdinalIgnoreCase))
             {
-                errors.Add($"Satır {r + 1}: liman emisyonu kategorisi '{InPortCategory}' olmalı.");
+                errors.Add($"Line {r + 1}: port emission category must be '{InPortCategory}'.");
                 continue;
             }
             category = req.PortOnly ? InPortCategory : OptionalText(category) ?? "EU–EU";
@@ -692,19 +701,25 @@ public partial class FleetController : ControllerBase
             var portCountry = OptionalText(Get(iCountry))?.ToUpperInvariant();
             if (PortMetadataError(category == InPortCategory, portActivity, portCountry) is { } metadataError)
             {
-                errors.Add($"Satır {r + 1}: {metadataError}");
+                errors.Add($"Line {r + 1}: {metadataError}");
                 continue;
             }
             var departureTime = OptionalText(Get(iDt));
             var arrivalTime = OptionalText(Get(iAt));
             if (!ValidTime(departureTime) || !ValidTime(arrivalTime))
             {
-                errors.Add($"Satır {r + 1}: kalkış ve varış saatleri HH:mm biçiminde olmalı.");
+                errors.Add($"Line {r + 1}: departure and arrival times must be in HH:mm format.");
                 continue;
             }
             if (DateOrderError(category == InPortCategory, depDate, departureTime, arrDate, arrivalTime) is { } orderError)
             {
-                errors.Add($"Satır {r + 1}: {orderError}");
+                errors.Add($"Line {r + 1}: {orderError}");
+                continue;
+            }
+
+            if (!known.Add(RowKey(Get(iDep), Get(iArr), depDate, departureTime, arrDate, arrivalTime, fuelKey, mass, category, machine)))
+            {
+                errors.Add($"Line {r + 1}: this voyage line is already recorded.");
                 continue;
             }
 
@@ -740,7 +755,7 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
 
         if (req.Ids is null || req.Ids.Count == 0 || req.Ids.Contains(Guid.Empty))
-            return BadRequest(new { message = "Silinecek liman emisyonlarını seçin." });
+            return BadRequest(new { message = "Select the port emissions to delete." });
 
         var ids = req.Ids.Distinct().ToArray();
         var companyId = org!.Id;
@@ -751,7 +766,7 @@ public partial class FleetController : ControllerBase
             && activePeriods.Any(rp => rp.ShipId == v.ShipId)
             && v.FuelEntries.Any() && !v.FuelEntries.Any(f => f.Category != InPortCategory));
         if (await selected.CountAsync() != ids.Length)
-            return NotFound(new { message = "Seçilen liman emisyonlarından biri veya daha fazlası bulunamadı." });
+            return NotFound(new { message = "One or more of the selected port emissions could not be found." });
 
         // Rapor toplamı oluşturulduğunda sabitlenir. Kaynağı silmek raporun hesap iziyle tutarsızlık yaratır.
         var deletable = selected.Where(v => !db.CalculationRecords.Any(c => c.VoyageId == v.Id
@@ -761,7 +776,7 @@ public partial class FleetController : ControllerBase
         // Bağlı yakıt ve hesap satırları FK cascade ile aynı işlemde silinir. Girdi anlık görüntüleri korunur.
         var deleted = await deletable.ExecuteDeleteAsync();
         if (deleted != ids.Length)
-            return Conflict(new { message = "Seçilen kayıtlardan en az biri rapora bağlı veya değişmiş. Kayıtlar silinmedi." });
+            return Conflict(new { message = "At least one of the selected records is linked to a report or has changed. No records were deleted." });
 
         await transaction.CommitAsync();
         return Ok(new { deleted });
@@ -777,7 +792,7 @@ public partial class FleetController : ControllerBase
         if (error is not null) return error;
 
         if (req.Ids is null || req.Ids.Count == 0 || req.Ids.Contains(Guid.Empty))
-            return BadRequest(new { message = "Silinecek sefer emisyonlarını seçin." });
+            return BadRequest(new { message = "Select the voyage emissions to delete." });
 
         var ids = req.Ids.Distinct().ToArray();
         var companyId = org!.Id;
@@ -788,7 +803,7 @@ public partial class FleetController : ControllerBase
             && activePeriods.Any(rp => rp.ShipId == v.ShipId)
             && (!v.FuelEntries.Any() || v.FuelEntries.Any(f => f.Category != InPortCategory)));
         if (await selected.CountAsync() != ids.Length)
-            return NotFound(new { message = "Seçilen sefer emisyonlarından biri veya daha fazlası bulunamadı." });
+            return NotFound(new { message = "One or more of the selected voyage emissions could not be found." });
 
         var deletable = selected.Where(v => !db.CalculationRecords.Any(c => c.VoyageId == v.Id
             && db.EmissionReports.Any(r => r.ShipId == v.ShipId && r.Period == c.Period && r.Regime == c.Regime)));
@@ -796,7 +811,7 @@ public partial class FleetController : ControllerBase
         await using var transaction = await db.Database.BeginTransactionAsync();
         var deleted = await deletable.ExecuteDeleteAsync();
         if (deleted != ids.Length)
-            return Conflict(new { message = "Seçilen kayıtlardan en az biri rapora bağlı veya değişmiş. Kayıtlar silinmedi." });
+            return Conflict(new { message = "At least one of the selected records is linked to a report or has changed. No records were deleted." });
 
         await transaction.CommitAsync();
         return Ok(new { deleted });

@@ -20,9 +20,9 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         {
             // İçerik (aktivasyon / sıfırlama belirteçleri) yalnız geliştirmede loglanır; canlıda yalnız alıcı ve konu (B21, H2)
             if (env?.IsDevelopment() == true)
-                log.LogInformation("[THETIS-MRV] e-posta (SMTP yapılandırılmadı, gönderilmedi) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
+                log.LogInformation("[THETIS-MRV] email (SMTP not configured, not sent) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
             else
-                log.LogWarning("[THETIS-MRV] e-posta gönderilmedi (SMTP yapılandırılmadı) → {To} · {Subject}", to, subject);
+                log.LogWarning("[THETIS-MRV] email not sent (SMTP not configured) → {To} · {Subject}", to, subject);
             return;
         }
         try
@@ -43,7 +43,7 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         {
             // e-posta hatası kaydı engellemez; loglanır ve çağırana bildirilir (B11)
             LastSendFailed = true;
-            log.LogError(ex, "[THETIS-MRV] e-posta gönderilemedi → {To} · {Subject}", to, subject);
+            log.LogError(ex, "[THETIS-MRV] email could not be sent → {To} · {Subject}", to, subject);
         }
     }
 }

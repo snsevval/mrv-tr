@@ -91,7 +91,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "You have no active responsibility for this ship." });
         // B4: zorunlu gemi bilgileri (ad, tip, bayrak) eksikse plan açılmaz (THETIS: önce Ship sekmesi tamamlanır)
         var missing = new[] { (period.Ship.Name, "Name"), (period.Ship.ShipType, "Ship type"), (period.Ship.Flag, "Flag") }
             .Where(x => string.IsNullOrWhiteSpace(x.Item1)).Select(x => x.Item2).ToList();
@@ -110,7 +110,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
             prior.Status = MonitoringPlanStatus.GuncelligiYitirdi;
             prior.UpdatedAt = DateTime.UtcNow;
             db.MonitoringPlanEvents.Add(Event(prior, from, MonitoringPlanStatus.GuncelligiYitirdi,
-                "SurumDegisimi", org, user!, false, $"Sürüm {version} oluşturuldu."));
+                "SurumDegisimi", org, user!, false, $"Version {version} created."));
         }
 
         var plan = new MonitoringPlan
@@ -651,26 +651,26 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
         };
         if (!authorized)
             return await Reject(plan, trigger, org, user, StatusCodes.Status403Forbidden,
-                "Bu geçiş için yetkiniz yok.", note ?? "Yetkisiz aktör.");
+                "You are not authorised to perform this action.", note ?? "Unauthorised actor.");
 
         // H32: boş plan doğrulayıcıya gönderilmez — en az bir emisyon kaynağı (MRV) gerekir
         if (trigger == MpTrigger.DogrulayiciyaGonder && plan.Regime == Regime.Mrv
             && !await db.EmissionSources.AnyAsync(x => x.MonitoringPlanId == plan.Id))
             return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
-                "The monitoring plan cannot be submitted while it is empty: add at least one emission source.", note ?? "Boş plan.");
+                "The monitoring plan cannot be submitted while it is empty: add at least one emission source.", note ?? "Empty plan.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart (yoksa plan doğrulayıcıya ulaşamaz)
         if (trigger == MpTrigger.Degerlendir && !await AssignedVerifierAccredited(plan.ShipId, plan.Regime, org.Id))
             return await Reject(plan, trigger, org, user, StatusCodes.Status403Forbidden,
-                "The monitoring plan can only be assessed when the accreditation status is Accredited.", note ?? "Akreditasyon Accredited değil.");
+                "The monitoring plan can only be assessed when the accreditation status is Accredited.", note ?? "Accreditation is not Accredited.");
         if (trigger == MpTrigger.DogrulayiciyaGonder && !await HasActiveAssignment(plan.ShipId, plan.Regime, null))
             return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
-                "Önce bu rejim için yetkili doğrulayıcı atayın.", note ?? "Atanmış doğrulayıcı yok.");
+                "Assign an accredited verifier for this regime first.", note ?? "No verifier assigned.");
 
         // 3) Durum geçişi tabloda tanımlı mı? (izinsiz geçiş → reddet + kaydet)
         if (!MonitoringPlanWorkflow.TryNext(plan.Status, trigger, out var to))
             return await Reject(plan, trigger, org, user, StatusCodes.Status409Conflict,
-                $"'{plan.Status}' durumunda '{trigger}' geçişi yapılamaz.", note ?? "Geçersiz durum geçişi.");
+                $"This action is not available for a monitoring plan in its current status.", note ?? "Invalid status change.");
 
         var fromStatus = plan.Status;
         plan.Status = to;

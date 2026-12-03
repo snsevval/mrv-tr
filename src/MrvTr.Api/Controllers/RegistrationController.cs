@@ -85,6 +85,10 @@ public class RegistrationController(
         var country = T(req.Country);
         // H45: kayıtlı hesap kadar, başka e-postayla açılmış ve süresi dolmamış BEKLEYEN başvuru da ülkeyi tutar
         var now = DateTime.UtcNow;
+        // H45: ulusal Yetkili İdarenin ülkesi (MRV-TR'de Türkiye) için ayrıca Bayrak Devleti hesabı açılmaz; o bayrağın gemilerini idare izler
+        var authorityCountry = config["App:AuthorityCountry"] ?? "Türkiye";
+        if (role == OrganizationType.YetkiliIdare && string.Equals(country, authorityCountry, StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { message = $"Ships flying the flag of {country} are overseen by the national Administering Authority. A Flag State account cannot be registered for {country}." });
         if (role == OrganizationType.YetkiliIdare && (await db.Organizations.AnyAsync(o => o.Type == OrganizationType.YetkiliIdare && o.Country == country, token)
                 || await db.UserRegistrations.AnyAsync(r => r.RegisteringAs == OrganizationType.YetkiliIdare && r.Country == country
                     && r.ActivatedAt == null && r.ExpiresAt > now && r.Email != email, token)))

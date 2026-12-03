@@ -16,7 +16,7 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
     {
         var connectionString = config.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("ConnectionStrings:Default tanımlı değil (appsettings.json).");
+            ?? throw new InvalidOperationException("ConnectionStrings:Default is not defined (appsettings.json).");
 
         services.AddDbContext<MrvTrDbContext>(options => options.UseNpgsql(connectionString));
 

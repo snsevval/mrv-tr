@@ -66,9 +66,17 @@ public partial class MonitoringPlansController
         if (req.Submit && errors == 0 && ok.Count > 0)
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
+            // Ş4: aynı şirketin eşzamanlı yüklemeleri sırayla işlenir (işlem sonuna kadar tutulan kilit)
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", BitConverter.ToInt64(org.Id.ToByteArray(), 0));
             foreach (var p in ok)
             {
-                var (ship, current) = targets[p.Index];
+                var ship = targets[p.Index].Ship;
+                // kilit altında yeniden bakılır: bekleyen başka bir yükleme bu gemiye plan açmış olabilir
+                var current = await db.MonitoringPlans.AsNoTracking()
+                    .Where(x => x.ShipId == ship.Id && x.Regime == req.Regime
+                        && x.Status != MonitoringPlanStatus.GuncelligiYitirdi && x.Status != MonitoringPlanStatus.Silindi)
+                    .OrderByDescending(x => x.Version).FirstOrDefaultAsync();
+                if (current is not null && !EquipmentIsEditable(current.Status)) continue;
                 MonitoringPlan target;
                 var note = $"Uploaded through XML file {fileName}.";
                 if (current is null)

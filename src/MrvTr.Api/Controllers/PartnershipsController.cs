@@ -165,6 +165,24 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return Ok(Dto(p));
     }
 
+    /// <summary>
+    /// E1: kurulu ortaklık sona erince (doğrulayıcı iptali ya da şirketin silmesi) o doğrulayıcının şirketin gemilerindeki
+    /// açık atamaları bugünle kapanır; gemiler doğrulayıcının My Fleet'inden düşer (geçmiş dönem kayıtları korunur).
+    /// Aynı doğrulayıcıyla başka kurulu ortaklık varsa atamalar sürer.
+    /// </summary>
+    private async Task CloseAssignmentsAsync(VerifierPartnership p)
+    {
+        if (p.VerifierId is not Guid vid) return;
+        if (await db.VerifierPartnerships.AnyAsync(x => x.Id != p.Id && x.CompanyId == p.CompanyId && x.VerifierId == vid
+                && x.Status == PartnershipStatus.Established)) return;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var ships = db.ResponsibilityPeriods.Where(rp => rp.CompanyId == p.CompanyId && rp.StartDate <= today
+            && (rp.EndDate == null || rp.EndDate > today)).Select(rp => rp.ShipId);
+        var open = await db.VerifierAssignments.Where(a => a.VerifierId == vid && ships.Contains(a.ShipId)
+            && (a.EndDate == null || a.EndDate > today)).ToListAsync();
+        foreach (var a in open) a.EndDate = a.StartDate > today ? a.StartDate : today;
+    }
+
     private static string Clip(string? v, int max) { var t = (v ?? "").Trim(); return t.Length > max ? t[..max] : t; }
 
     /// <summary>
@@ -185,6 +203,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         p.Status = to;
         p.RespondedAt = DateTime.UtcNow;
         Log(p, me, "Verifier", action, obs);
+        if (to == PartnershipStatus.Revoked) await CloseAssignmentsAsync(p);
         await db.SaveChangesAsync();
         await (to == PartnershipStatus.Revoked
             ? NotifyAsync(p.CompanyId, CompanyRevokes, $"Verifier {p.VerifierName} has revoked the partnership with {p.CompanyName}")
@@ -245,6 +264,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var pending = p.Status == PartnershipStatus.Pending;
         p.Status = pending ? PartnershipStatus.Cancelled : PartnershipStatus.Terminated;
         Log(p, me, "Company", pending ? "Cancel" : "Terminate");
+        if (!pending) await CloseAssignmentsAsync(p);
         await db.SaveChangesAsync();
         // H68: ortaklığı silen şirket doğrulayıcıya bildirilir (doğrulayıcı bildirimi 2: "Logged company has deleted partnership with verifier")
         if (p.VerifierId is Guid vid)

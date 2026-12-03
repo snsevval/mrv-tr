@@ -272,10 +272,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
             .FirstOrDefaultAsync(rp => rp.Ship.Imo == req.Imo && rp.CompanyId == org.Id && rp.Scope == LegalScopes.Of(req.Regime)
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return NotFound(new { message = "Bu gemide aktif sorumluluğunuz yok." });
+        if (period is null) return NotFound(new { message = "You have no active responsibility for this ship." });
 
         if (req.FromAnnual && req.Regime != Regime.Mrv)
-            return UnprocessableEntity(new { message = "Yıllık kayıttan yalnızca MRV raporu oluşturulabilir." });
+            return UnprocessableEntity(new { message = "Only an MRV report can be created from the annual record." });
 
         // FuelEU raporu (THETIS "FuelEU Report particulars"): dönem 2025'ten itibaren; kısmi ise From/To dönem içinde
         DateOnly? partialFrom = null, partialTo = null;
@@ -301,7 +301,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             .OrderByDescending(r => r.CompanyId == org.Id).ThenBy(r => r.CreatedAt)
             .Select(r => new { r.Id, r.CompanyId }).FirstOrDefaultAsync(token);
         if (duplicate is not null)
-            return Conflict(new { message = "Bu gemi/rejim/dönem için rapor zaten var.",
+            return Conflict(new { message = "A report already exists for this ship, regime and period.",
                 reportId = duplicate.CompanyId == org.Id ? (Guid?)duplicate.Id : null });
 
         decimal total;
@@ -311,11 +311,11 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
                 record.ShipId == period.ShipId && record.CompanyId == org.Id && record.Period == req.Period, token);
             if (annual is null)
-                return UnprocessableEntity(new { message = "Rapor oluşturmak için önce bu dönemin yıllık emisyon kaydını kaydedin." });
+                return UnprocessableEntity(new { message = "Save the annual emissions record of this period before creating the report." });
 
             annualFigures = FleetController.ReadAnnualReportFigures(annual);
             if (annualFigures.Total is not { } annualTotal)
-                return UnprocessableEntity(new { message = "Yıllık MRV toplamını hesaplamak için eksik gaz değerlerini tamamlayın." });
+                return UnprocessableEntity(new { message = "Complete the missing gas values to calculate the annual MRV total." });
 
             // Şirket değişimi (kısmi raporlama): tam MRV raporu, aynı gemi/dönem için ÖNCEKİ şirketlerin
             // yıllık kayıtlarını da toplar (MRV = tüm dönem). ETS yalnız kendi şirketinin sorumluluğundadır.
@@ -335,7 +335,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             }
             total = decimal.Round(annualTotal, 6, MidpointRounding.AwayFromZero);
             if (total >= 1_000_000_000_000m)
-                return UnprocessableEntity(new { message = "Yıllık MRV toplamı rapor için izin verilen aralığı aşıyor." });
+                return UnprocessableEntity(new { message = "The annual MRV total exceeds the range allowed for a report." });
         }
         else
         {
@@ -354,7 +354,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         };
         db.EmissionReports.Add(report);
         var created = Event(report, EmissionReportStatus.Taslak, EmissionReportStatus.Taslak,
-            ErTrigger.Gonder, "S1", org, user!, false, "Rapor oluşturuldu (revizyon 1).");
+            ErTrigger.Gonder, "S1", org, user!, false, "Report created (revision 1).");
         created.Trigger = "Olusturuldu";
         db.EmissionReportEvents.Add(created);
         await db.SaveChangesAsync(token);
@@ -648,28 +648,28 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             _ => false,
         };
         if (!authorized)
-            return await RejectAndCommit(StatusCodes.Status403Forbidden, "Bu geçiş için yetkiniz yok.",
-                req.Note ?? "Yetkisiz aktör.");
+            return await RejectAndCommit(StatusCodes.Status403Forbidden, "You are not authorised to perform this action.",
+                req.Note ?? "Unauthorised actor.");
 
         if (trigger is ErTrigger.Dogrula or ErTrigger.OlumsuzSonucla
             && !await ReportVerifierAccredited(report, org.Id))
             return await RejectAndCommit(StatusCodes.Status403Forbidden,
-                "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Akreditasyon Accredited değil.");
+                "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Accreditation is not Accredited.");
 
         // THETIS FuelEU: açık doğrulama bulgusu varken "Verified as Satisfactory" olmaz
         if (trigger == ErTrigger.Dogrula && report.Regime == Regime.FuelEu
             && await db.ReportFindings.AnyAsync(f => f.ReportId == report.Id && f.Status == FindingStatus.Open))
             return await RejectAndCommit(StatusCodes.Status409Conflict,
-                "The FuelEU Report cannot be verified as satisfactory while there are open verification findings.", req.Note ?? "Açık bulgu var.");
+                "The FuelEU Report cannot be verified as satisfactory while there are open verification findings.", req.Note ?? "Open findings exist.");
 
         // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
         if (trigger == ErTrigger.Gonder && !await HasReportAssignment(report, null))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, "Önce bu rejim için yetkili doğrulayıcı atayın.",
-                req.Note ?? "Atanmış doğrulayıcı yok.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, "Assign an accredited verifier for this regime first.",
+                req.Note ?? "No verifier assigned.");
 
         // B25: dayandığı veri değişmiş rapor doğrulayıcıya gönderilemez (önce yeniden hesaplanmalı)
         if (trigger == ErTrigger.Gonder && (await StaleAsync(report)).reason is { } stale)
-            return await RejectAndCommit(StatusCodes.Status409Conflict, stale, req.Note ?? "Rapor verisi güncel değil.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, stale, req.Note ?? "Report data is out of date.");
 
         // H38 / H39: idari işlem ve yanıt gerekçe/yanıt metni ister; yanıt yalnız açık talep varken verilir
         if (NoteRequired.Contains(trigger) && string.IsNullOrWhiteSpace(req.Note))
@@ -677,12 +677,12 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 trigger == ErTrigger.EkBilgiYanitla ? "Please enter your response." : "Please enter the reason / content of this action.", "Metin girilmedi.");
         if (trigger == ErTrigger.EkBilgiYanitla
             && !InfoRequestOpen(await db.EmissionReportEvents.AsNoTracking().Where(e => e.EmissionReportId == report.Id).ToListAsync()))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, "There is no open request for additional information.", req.Note ?? "Açık talep yok.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, "There is no open request for additional information.", req.Note ?? "No open request.");
 
         // 3) Geçiş tabloda tanımlı mı? (listelenmeyen → reddet + kaydet — YG-051)
         if (!EmissionReportWorkflow.TryNext(report.Status, trigger, out var to))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, $"'{report.Status}' durumunda '{trigger}' geçişi yapılamaz.",
-                req.Note ?? "Geçersiz durum geçişi.");
+            return await RejectAndCommit(StatusCodes.Status409Conflict, $"This action is not available for a report in its current status.",
+                req.Note ?? "Invalid status change.");
 
         var fromStatus = report.Status;
         report.Status = to;
@@ -745,17 +745,22 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
                 ? annual.FirstOrDefault(a => a.ShipId == p.ShipId && a.CompanyId == p.CompanyId && a.Period == p.Period) : null;
             var range = record is null ? ((DateOnly, DateOnly, bool)?)null : FleetController.ReadAnnualRange(record);
             var partial = range is { Item3: true };
+            var status = Enum.Parse<EmissionReportStatus>(p.status);
+            lastVr.TryGetValue(p.Id, out var vr);
+            var vrCurrent = vr is not null && VerifiedStatuses.Contains(status)
+                && !(revisedAt.TryGetValue(p.Id, out var rev) && rev > vr.CreatedAt);
             return new
             {
                 p.Id, p.imo, p.shipName, p.regime, p.Period, p.Revision, p.status, p.Total, p.UpdatedAt,
                 partialFrom = partial ? range!.Value.Item1 : p.PartialFrom,
                 partialTo = partial ? range!.Value.Item2 : p.PartialTo,
-                vrStatus = lastVr.TryGetValue(p.Id, out var vr) ? vr.Status.ToString() : null,
+                // H41: VR yalnız raporun güncel doğrulamasına aitse durumunu taşır; Not Compliant / revizyon sonrası
+                // durum rapordan türetilir ve eski DoC tarihleri gösterilmez
+                vrStatus = vrCurrent ? vr!.Status.ToString() : vr is null ? null : VerificationReport.StatusFor(status).ToString(),
                 vrVersion = vr?.Version,
-                docStatus = DocStatusFor(vr, vr is not null && VerifiedStatuses.Contains(Enum.Parse<EmissionReportStatus>(p.status))
-                    && !(revisedAt.TryGetValue(p.Id, out var rev) && rev > vr.CreatedAt), today),
-                docIssueDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
-                docExpiryDate = vr?.Status == VerificationReportStatus.Satisfactory ? vr.DocExpiryDate : null,
+                docStatus = DocStatusFor(vr, vrCurrent, today),
+                docIssueDate = vrCurrent && vr!.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
+                docExpiryDate = vrCurrent && vr!.Status == VerificationReportStatus.Satisfactory ? vr.DocExpiryDate : null,
             };
         }).ToList();
         return Ok(new { count = reports.Count, reports });
