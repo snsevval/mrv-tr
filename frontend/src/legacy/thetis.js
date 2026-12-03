@@ -4970,6 +4970,8 @@ async function mpXmlValidate(file, regime, btn, uploadDialog) {
       { stacked: true, className: 'mp-xml-dialog' });
     $('#mpxLog2', up.el).onclick = () => openMpXmlLog(res);
     $('#mpxClose2', up.el).onclick = up.close;
+    // H62: yüklenen planların önbellekteki eski bölümleri atılır — plan açılınca sunucudaki yeni içerik görünür
+    if (res.submitted) for (const k of Object.keys(MONITORING_PLANS)) if (k.startsWith('real-')) delete MONITORING_PLANS[k];
     await loadRealShips(CURRENT_ME);
     if (location.hash.startsWith('#private/myfleet') && !location.hash.includes('/ship/')) route();   // My Fleet MP Status güncellensin
   };
