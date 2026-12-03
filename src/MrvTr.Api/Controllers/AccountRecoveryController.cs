@@ -42,7 +42,8 @@ public class AccountRecoveryController(
             await mail.SendAsync(user.Email, "[THETIS-MRV] Password reset for THETIS MRV",
                 $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? user.UserName ?? "")}</p>"
                 + "<p>You have requested to reset your password in THETIS MRV. In case you have not done so, please ignore this message.</p>"
-                + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(PublicUrl + link)}\">here</a>.</p>" + Footer);
+                + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(PublicUrl + link)}\">here</a>.</p>"
+                + $"<p>If the link does not work, copy this address into your browser:<br>{WebUtility.HtmlEncode(PublicUrl + link)}</p>" + Footer);
         }
         // Sıfırlama bağlantısı YALNIZ geliştirmede ekranda gösterilir; canlıda yalnız e-postayla gider
         // (canlıda SMTP eksikse ekrana basmak, kullanıcı adını bilen herkese hesabı devralma imkânı verirdi — H2)

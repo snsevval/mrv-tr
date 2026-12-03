@@ -111,6 +111,8 @@ public class RegistrationController(
         await mail.SendAsync(email, "[THETIS-MRV] Activation link for THETIS MRV registration",
             "<p>You have received this email because you have registered in the THETIS MRV. In case you have not done so, please ignore this message.</p>"
             + $"<p>To activate your account, please click <a href=\"{H(PublicUrl + link)}\">here</a> and define your password.</p>"
+            // e-posta servisi bağlantıyı takip adresine çevirip bozarsa: adres düz metin olarak da (tıklanabilirliği posta istemcisi verir)
+            + $"<p>If the link does not work, copy this address into your browser:<br>{H(PublicUrl + link)}</p>"
             + "<p>In case the account is not activated within 24 hours, the registration will be automatically discarded and this link will no longer work.</p>"
             + (role == OrganizationType.YetkiliIdare ? "<p><b>Please, be aware that Flag state accounts will be confirmed by the System Administrator before they can be used.</b></p>" : "")
             + $"<p>{HelpDesk}<br>{NoReply}</p>", token);
