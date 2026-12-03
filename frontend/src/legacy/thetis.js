@@ -196,7 +196,7 @@ function monitoringPlan(s) {
 const REGIME_LABEL = { Mrv: 'MRV', Ets: 'ETS', Dcs: 'DCS', FuelEu: 'FuelEU' };
 const SHIP_TYPES = ['Bulk carrier', 'Chemical tanker', 'Combination carrier', 'Container ship', 'Container/ro-ro cargo ship', 'Gas carrier', 'General cargo ship',
                     'LNG carrier', 'Oil tanker', 'Other ship types', 'Passenger ship', 'Refrigerated cargo carrier', 'Ro-pax ship', 'Ro-ro ship', 'Vehicle carrier'];
-const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Not Compliant', 'Under Revision', 'Submitted to Commission'];
+const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Not Compliant', 'Under Revision', 'Submitted to Administering Authority'];
 const MP_STATUSES = ['Draft', 'Submitted', 'Assessed'];
 const VR_STATUSES = ['Satisfactory', 'Not satisfactory'];
 const FEU_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Submitted to Administering Authority'];
@@ -7500,7 +7500,7 @@ const ER_TRIG_TR = {
   // arayüz dili İngilizce (THETIS) — geçmiş tablosu da İngilizce
   Olusturuldu: 'Created', Gonder: 'Submitted to Verifier', DogrulamayaBasla: 'Verification started',
   DuzeltmeIste: 'Returned to Company', OlumsuzSonucla: 'Verified as Not Compliant', Dogrula: 'Verified as Satisfactory',
-  YenidenDuzenle: 'Revised by Company', IdareyeSun: 'Submitted to Commission', EkBilgiIste: 'Additional information requested',
+  YenidenDuzenle: 'Revised by Company', IdareyeSun: 'Submitted to Administering Authority', EkBilgiIste: 'Additional information requested',
   EkBilgiYanitla: 'Additional information provided', KararOncesiDuzeltmeIste: 'Correction requested before decision',
   IdariKararVer: 'Administrative decision taken', KararSonrasiDuzelt: 'Corrected after decision',
 };
@@ -7515,7 +7515,7 @@ const ER_DETAIL_TABS = [
 const ER_DETAIL_STATUS = {
   Taslak: 'Draft', Gonderildi: 'Submitted to Verifier', Dogrulamada: 'Under verification',
   DuzeltmeIstendi: 'Under Revision', OlumsuzSonuclandi: 'Not Compliant',
-  Dogrulandi: 'Verified as Satisfactory', IdareyeSunuldu: 'Submitted to Commission', IdariKararVerildi: 'Authority decision issued',
+  Dogrulandi: 'Verified as Satisfactory', IdareyeSunuldu: 'Submitted to Administering Authority', IdariKararVerildi: 'Authority decision issued',
 };
 // THETIS FuelEU report sekmeleri (FuelEU report tutorial)
 const FEU_DETAIL_TABS = [
@@ -7563,7 +7563,7 @@ const erDetailPairs = items => `<dl class="er-detail-pairs">${items.map(([label,
   `<div><dt>${esc(label)}</dt><dd>${value == null || value === '' ? '—' : html ? value : esc(value)}</dd></div>`).join('')}</dl>`;
 const erDetailEmpty = message => `<p class="er-detail-empty">${esc(message)}</p>`;
 const erDetailStatus = status => ER_DETAIL_STATUS[status] || status;
-// THETIS: "Deadline to submit ER to Commission  115 days" (kalan gün)
+// THETIS: "Deadline to submit ER to Administering Authority  115 days" (kalan gün)
 const erDaysLeft = iso => {
   if (!iso) return '';
   const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'), t = new Date(); t.setHours(0, 0, 0, 0);
@@ -8396,7 +8396,7 @@ async function renderEmissionReportDetail(id, tab) {
       default: return `<div class="er-detail-info er-detail-particulars">
         ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period]])}
         ${erDetailPairs([[`${regime} Emission report status`, status()],
-          ...(isMrv ? [['Deadline to submit ER to Commission', ['IdareyeSunuldu', 'IdariKararVerildi'].includes(report.status) ? 'Submitted' : erDaysLeft(report.commissionDeadline || erCommissionDeadline(report.period))]] : [])])}
+          ...(isMrv ? [['Deadline to submit ER to Administering Authority', ['IdareyeSunuldu', 'IdariKararVerildi'].includes(report.status) ? 'Submitted' : erDaysLeft(report.commissionDeadline || erCommissionDeadline(report.period))]] : [])])}
       </div>`;
     }
   }
@@ -8424,7 +8424,7 @@ async function renderEmissionReportDetail(id, tab) {
           : role === 'authority' ? ER_AUTHORITY_ACTIONS.map(([t, l]) => `<button type="button" class="btn" data-er-transition="${t}"${available.has(t) ? '' : ' disabled'}>${l}</button>`).join('')
           : role === 'flagstate' ? '' : `
         ${available.has('EkBilgiYanitla') ? '<button type="button" class="btn dark" data-er-transition="EkBilgiYanitla">Respond to information request</button>' : ''}
-        ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Commission</button>` : ''}
+        ${isMrv ? `<button type="button" class="btn" data-er-transition="IdareyeSun"${canWrite && available.has('IdareyeSun') ? '' : ' disabled'}>Submit to Administering Authority</button>` : ''}
         <button type="button" class="btn" data-er-transition="Gonder"${canWrite && available.has('Gonder') ? '' : ' disabled'}>Submit to Verifier</button>
         <button type="button" class="btn" data-er-transition="YenidenDuzenle"${canWrite && available.has('YenidenDuzenle') ? '' : ' disabled'}>Revise Report</button>
         <button type="button" class="btn" data-er-delete${canWrite && (report.canDelete ?? ['Taslak', 'DuzeltmeIstendi'].includes(report.status)) ? '' : ' disabled'}>Delete</button>`}
@@ -8677,10 +8677,10 @@ async function renderEmissionReportDetail(id, tab) {
           catch (e) { toast((e && e.message) || 'The document version could not be loaded.'); }
         });
     } else if (erTransition === 'Gonder' || erTransition === 'IdareyeSun') {
-      // THETIS: onay → yükleniyor → durum "Submitted to Verifier" / "Submitted to Commission" (isteğe bağlı belge sürümü)
+      // THETIS: onay → yükleniyor → durum "Submitted to Verifier" / "Submitted to Administering Authority" (isteğe bağlı belge sürümü)
       const toCommission = erTransition === 'IdareyeSun';
-      const target = toCommission ? 'Submitted to Commission' : 'Submitted to Verifier';
-      const m = modal(toCommission ? 'Submit to Commission' : 'Submit to Verifier', `<div class="er-confirm">
+      const target = toCommission ? 'Submitted to Administering Authority' : 'Submitted to Verifier';
+      const m = modal(toCommission ? 'Submit to Administering Authority' : 'Submit to Verifier', `<div class="er-confirm">
           <p>${isFeu ? 'FuelEU Report' : 'Emission Report'} status will be changed to <b>${target}</b>.</p>
           <p>${toCommission ? 'This finalizes the emission report workflow. The report can no longer be amended by the company.'
             : 'Company will not be able to amend the report while report is submitted to verifier.'}</p>
