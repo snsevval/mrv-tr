@@ -192,6 +192,8 @@ function monitoringPlan(s) {
 }
 
 // Filter option lists that are not visible in the reference photos are best guesses.
+// H44: rejim kodu yerine görünen ad
+const REGIME_LABEL = { Mrv: 'MRV', Ets: 'ETS', Dcs: 'DCS', FuelEu: 'FuelEU' };
 const SHIP_TYPES = ['Bulk carrier', 'Chemical tanker', 'Combination carrier', 'Container ship', 'Container/ro-ro cargo ship', 'Gas carrier', 'General cargo ship',
                     'LNG carrier', 'Oil tanker', 'Other ship types', 'Passenger ship', 'Refrigerated cargo carrier', 'Ro-pax ship', 'Ro-ro ship', 'Vehicle carrier'];
 const ER_STATUSES = ['Draft', 'Submitted to Verifier', 'Verified as Satisfactory', 'Not Compliant', 'Under Revision', 'Submitted to Commission'];
@@ -1394,9 +1396,13 @@ function renderConfig(tab) {
     // Kullanıcılar sunucudan (kurumun tüm kullanıcıları); Add User → gerçek giriş yapabilen "created user"
     let users = [], canManage = false, shownUsers = [], availableFlags = [];
     const fmtLogin = v => v ? `${fmtDMY(v)}<br>${new Date(v).toTimeString().slice(0, 5)}` : '';
-    const draw = rows => {
+    let nameDir = 1;   // H24: Name sütunu sıralanır (↑ / ↓)
+    const draw = input => {
+      const rows = input.slice().sort((a, b) => nameDir * String(a.name || '').localeCompare(String(b.name || '')));
       shownUsers = rows;
-      $('#cfgUserRows', body).innerHTML = rows.length ? rows.map((u, i) => `<tr><td><button class="btn split" data-cfg-user="${i}">Actions<i></i></button></td>
+      const th = $('#cfgUserNameTh', body); if (th) th.textContent = `Name ${nameDir > 0 ? '↑' : '↓'}`;
+      // H54: düzenlenemeyen satırda Actions pasif (tıklanınca hiçbir şey olmayan Edit gösterilmez)
+      $('#cfgUserRows', body).innerHTML = rows.length ? rows.map((u, i) => `<tr><td><button class="btn split" data-cfg-user="${i}"${u.editable === false ? ' disabled title="You cannot edit this user"' : ''}>Actions<i></i></button></td>
         <td>${esc(u.userName)}</td><td>${esc(u.name)}</td><td class="cfg-ellipsis" title="${esc(u.email)}">${esc(u.email)}</td>${
           isFlag ? `<td class="cfg-flags" title="${esc((u.flags || []).join(', '))}">${(u.flags || []).map(esc).join('<br>')}</td>` : ''}<td>${fmtLogin(u.lastLogin)}</td>
         <td>${esc(fmtDMY(u.expiryDate) || '')}</td><td>${esc(u.status)}</td></tr>`).join('')
@@ -1409,10 +1415,21 @@ function renderConfig(tab) {
           <label>Flags<select name="flag" id="cfgUserFlagSel"><option value="">Select</option></select></label>`
           : `<label>Name<input name="name"></label><label>Username<input name="userName"></label>${statusSel}`}
         <div class="cfg-filter-btns"><button class="btn" type="submit">Search</button><button class="btn" type="reset">Reset</button></div></form>
-      <table class="grid cfg-grid${isFlag ? ' cfg-grid-flag' : ''}"><thead><tr><th></th><th>Username</th><th>Name ↑</th><th>Email</th>${isFlag ? '<th>Flag</th>' : ''}<th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
+      <table class="grid cfg-grid${isFlag ? ' cfg-grid-flag' : ''}"><thead><tr><th></th><th>Username</th><th id="cfgUserNameTh" style="cursor:pointer">Name ↑</th><th>Email</th>${isFlag ? '<th>Flag</th>' : ''}<th>Last Login</th><th>Expiry date</th><th>Status</th></tr></thead>
         <tbody id="cfgUserRows"><tr><td colspan="${isFlag ? 8 : 7}">Loading…</td></tr></tbody></table>
-      <div class="pager">${pagerHtml(1, 1)}<a class="exp">PDF</a><a class="exp">XLS</a><a class="exp">CSV</a><span class="cfg-count" id="cfgUserCount"></span></div>
+      <div class="pager">${pagerHtml(1, 1)}<a class="exp" data-cfg-exp="pdf">PDF</a><a class="exp" data-cfg-exp="xls">XLS</a><a class="exp" data-cfg-exp="csv">CSV</a><span class="cfg-count" id="cfgUserCount"></span></div>
       <div class="pagebtns"><button class="btn" id="cfgAddUser" disabled>Add User</button></div>`;
+    // H24 / H74: ad sıralaması ve dışa aktarma bağlantıları çalışır
+    $('#cfgUserNameTh', body).onclick = () => { nameDir = -nameDir; draw(shownUsers); };
+    const USER_COLS = [{ key: 'userName', label: 'Username' }, { key: 'name', label: 'Name' }, { key: 'email', label: 'Email' },
+      { key: 'lastLogin', label: 'Last Login', value: u => u.lastLogin ? fmtDMY(u.lastLogin) : '' },
+      { key: 'expiryDate', label: 'Expiry date', value: u => fmtDMY(u.expiryDate) || '' }, { key: 'status', label: 'Status' }];
+    body.querySelectorAll('[data-cfg-exp]').forEach(a => a.onclick = () => {
+      const t = a.dataset.cfgExp;
+      if (t === 'pdf') window.print();
+      else if (t === 'xls') exportXls(USER_COLS, shownUsers, 'users.xls');
+      else exportCsv(USER_COLS, shownUsers, 'users.csv');
+    });
     const f = $('#cfgUserFilter', body);
     const apply = () => {
       const q = Object.fromEntries(new FormData(f));
@@ -6075,9 +6092,13 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
   view.querySelectorAll('[data-docv-export]').forEach(a => a.onclick = () => {
     const rows = [['Date', 'Version', 'Status', 'User', 'Entity', 'Entity name', 'Observations'],
       ...docs.slice().reverse().map(d => [fmtAt(d.at), d.version, MP_STATUS_EN[d.status] || d.status, d.userName || '', MP_ENTITY_EN[d.entityType] || d.entityType, d.entityName || '', d.observations || ''])];
-    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a2 = document.createElement('a'); a2.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a2.download = `mp-revision-${imo}.csv`; a2.click();
+    // H75: PDF yazdırır, XLS Excel dosyası, CSV metin dosyası indirir (hepsi CSV değil)
+    const type = a.dataset.docvExport;
+    if (type === 'pdf') { window.print(); return; }
+    const cols = rows[0].map((label, k) => ({ key: String(k), label }));
+    const data = rows.slice(1).map(r => Object.fromEntries(r.map((v, k) => [String(k), v])));
+    if (type === 'xls') exportXls(cols, data, `mp-revision-${imo}.xls`);
+    else exportCsv(cols, data, `mp-revision-${imo}.csv`);
   });
 
   if (tab === 'mp-particulars') $('#mpPartEdit')?.addEventListener('click', () => {
@@ -6334,7 +6355,8 @@ function registerPage() {
 
 // THETIS "User registration form" (V01 Registration)
 function renderRegistrationForm() {
-  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" maxlength="${type === 'email' ? 256 : 200}" autocomplete="off">`;
+  // H8: telefon alanı en fazla 40 karakter ve yalnız telefon karakterleri
+  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" maxlength="${type === 'email' ? 256 : type === 'tel' ? 40 : 200}"${type === 'tel' ? ' pattern="[+]?[0-9 ()-]{3,40}" inputmode="tel"' : ''} autocomplete="off">`;
   const row = (label, field) => `<label class="k">${label} *</label>${field}`;
   $('#view').innerHTML = `<section class="public-page reg-page">
       <h2 class="pub-title">User registration form</h2>
@@ -6371,7 +6393,7 @@ function renderRegistrationForm() {
           <div class="reg-done">You have successfully created an account in THETIS-MRV.<br>
             Please check your email for more instruction on how to Activate your account.<br>
             In case the account is not activated within 24 hours, the registration will be automatically discarded.<br>
-            If you do not get any email, please contact EMSA trough the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact EMSA through the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
           ${r.activationLink ? `<p class="reg-dev">No mail server is configured yet — <a href="${esc(r.activationLink)}">open the activation link</a>.</p>` : ''}
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
@@ -6406,7 +6428,7 @@ async function renderActivateAccount(token) {
       await api.activateRegistration(token, $('#acUser').value.trim(), $('#acPw').value, $('#acPw2').value);
       $('#view').innerHTML = `<section class="public-page reg-page">
           <div class="reg-done">Your password has been recorded and your account is now activated.<br>Please check your email for further instructions.<br>
-            If you do not get any email, please contact EMSA trough the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact EMSA through the email <a data-info="thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
     } catch (ex) { err.textContent = (ex && ex.message) || 'The account could not be activated.'; err.hidden = false; b.disabled = false; }
@@ -6792,10 +6814,10 @@ async function renderRealOversight() {
       </div>
       <h3 class="wsec-title">Monitoring plans — submitted to the administering authority</h3>
       ${grid(['IMO', 'Name', 'Regime', 'Version', 'MP Status'], plans.map(p => `<tr><td class="act"><button class="actbtn" data-ov-mp="${esc(p.id)}" data-imo="${esc(p.imo)}">View</button></td>
-        <td>${esc(p.imo)}</td><td>${esc(p.shipName || '')}</td><td>${esc(p.regime)}</td><td>${esc(p.version)}</td><td>${esc(MP_STATUS_EN[p.status] || p.status)}</td></tr>`))}
+        <td>${esc(p.imo)}</td><td>${esc(p.shipName || '')}</td><td>${esc(REGIME_LABEL[p.regime] || p.regime)}</td><td>${esc(p.version)}</td><td>${esc(MP_STATUS_EN[p.status] || p.status)}</td></tr>`))}
       <h3 class="wsec-title">Emission reports — submitted to the administering authority</h3>
       ${grid(['IMO', 'Name', 'Regime', 'ER Status', 'DoC', 'Reporting Period'], reports.map(r => `<tr><td class="act"><button class="actbtn" data-ov-er="${esc(r.id)}">View</button></td>
-        <td>${esc(r.imo)}</td><td>${esc(r.shipName || '')}</td><td>${esc(r.regime)}</td><td>${esc(erDetailStatus(r.status))}</td>
+        <td>${esc(r.imo)}</td><td>${esc(r.shipName || '')}</td><td>${esc(REGIME_LABEL[r.regime] || r.regime)}</td><td>${esc(erDetailStatus(r.status))}</td>
         <td>${r.docStatus ? `${esc(r.docStatus)}${r.docExpiryDate ? ` (until ${esc(fmtDMY(r.docExpiryDate))})` : ''}` : ''}</td><td>${esc(r.period)}</td></tr>`))}
     </section>`;
   bindMessageBoard('oversight');
@@ -7029,7 +7051,7 @@ function voyRecTable(records) {
   if (!records || !records.length) return '<div class="l">(bu sefer için kayıt yok)</div>';
   const short = h => (h || '').slice(0, 10) + '…';
   const rows = records.map(r => `<tr>
-    <td class="l">${esc(r.regime)}</td><td>${num(r.total)}</td>
+    <td class="l">${esc(REGIME_LABEL[r.regime] || r.regime)}</td><td>${num(r.total)}</td>
     <td class="l">${esc(r.ruleVersion || '')}</td>
     <td class="l" title="${esc(r.factorSource || '')}">${esc(r.methodVersion || '')}</td>
     <td class="l mono" title="${esc(r.inputHash || '')}">${esc(short(r.inputHash))}</td></tr>`).join('');
@@ -7366,7 +7388,7 @@ async function loadMpList() {
 function mpCardSkeleton(p) {
   return `<div class="card" id="mp-${esc(p.id)}" style="padding:12px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><b>${esc(p.shipName)}</b> · IMO ${esc(p.imo)} · ${esc(p.regime)} · s.${esc(p.version)}${p.title ? ' · ' + esc(p.title) : ''}</div>
+      <div><b>${esc(p.shipName)}</b> · IMO ${esc(p.imo)} · ${esc(REGIME_LABEL[p.regime] || p.regime)} · s.${esc(p.version)}${p.title ? ' · ' + esc(p.title) : ''}</div>
       <span style="display:flex;gap:8px;align-items:center"><a class="btn" href="${mpPath(p.imo, p.id)}">View</a>
         <span class="spill ${MP_STATUS_PILL[p.status] || 'gray'}">${esc(MP_STATUS_TR[p.status] || p.status)}</span></span>
     </div>
@@ -7510,8 +7532,12 @@ const erDetailStatus = status => ER_DETAIL_STATUS[status] || status;
 const erDaysLeft = iso => {
   if (!iso) return '';
   const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'), t = new Date(); t.setHours(0, 0, 0, 0);
-  return `${Math.max(0, Math.round((d - t) / 86400000))} days`;
+  // B7: süresi geçen rapor "0 days" değil, gecikme gün sayısıyla gösterilir
+  const days = Math.round((d - t) / 86400000);
+  return days >= 0 ? `${days} days` : `Overdue by ${-days} days`;
 };
+// B7: EU MRV (2023/957 değişikliği) — 2024 dönemi ve sonrası doğrulanmış ER 31 Mart'a kadar; öncesi 30 Nisan
+const erCommissionDeadline = period => `${+period + 1}-${+period >= 2024 ? '03-31' : '04-30'}`;
 // ER'deki gemi bilgileri ↔ gemi sayfası (THETIS uyarısı, × ile kapatılır)
 function erParticularsWarning(report, ship) {
   if (!ship) return '';
@@ -8335,7 +8361,7 @@ async function renderEmissionReportDetail(id, tab) {
       default: return `<div class="er-detail-info er-detail-particulars">
         ${erDetailPairs([['Creation date', fmtDMY(report.createdAt)], ['Reporting period', report.period]])}
         ${erDetailPairs([[`${regime} Emission report status`, status()],
-          ...(isMrv ? [['Deadline to submit ER to Commission', erDaysLeft(report.commissionDeadline || `${+report.period + 1}-04-30`)]] : [])])}
+          ...(isMrv ? [['Deadline to submit ER to Commission', ['IdareyeSunuldu', 'IdariKararVerildi'].includes(report.status) ? 'Submitted' : erDaysLeft(report.commissionDeadline || erCommissionDeadline(report.period))]] : [])])}
       </div>`;
     }
   }
@@ -9144,7 +9170,7 @@ async function loadErList() {
 function erCardSkeleton(r) {
   return `<div class="card" id="er-${esc(r.id)}" style="padding:12px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><b><a href="${erDetailPath(r.id)}">${esc(r.shipName)}</a></b> · IMO ${esc(r.imo)} · ${esc(r.regime)} · ${esc(r.period)} · rev.${esc(r.revision)} · ${num(r.total)} t</div>
+      <div><b><a href="${erDetailPath(r.id)}">${esc(r.shipName)}</a></b> · IMO ${esc(r.imo)} · ${esc(REGIME_LABEL[r.regime] || r.regime)} · ${esc(r.period)} · rev.${esc(r.revision)} · ${num(r.total)} t</div>
       <span class="spill ${ER_STATUS_PILL[r.status] || 'gray'}">${esc(ER_STATUS_TR[r.status] || r.status)}</span>
     </div>
     <div class="er-body l" style="margin-top:8px">…</div>
@@ -9871,7 +9897,7 @@ async function openAssignVerifier(s) {
 
 $('#logoutBtn').onclick = () => doLogout();
 $('#pubLogin').onclick = e => { e.stopPropagation(); openLogin(); };
-$('#menuBtn').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="logout">Çıkış</div>', k => { if (k === 'logout') doLogout(); }); };
+$('#menuBtn').onclick = e => { e.stopPropagation(); popup(e.currentTarget, '<div class="item" data-go="logout">Logout</div>', k => { if (k === 'logout') doLogout(); }); };
 
 // Açılışta gerçek oturumu sor: varsa özel alan, yoksa public + giriş
 api.me().then(me => {

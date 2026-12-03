@@ -48,8 +48,8 @@ public class RegistrationController(
     [HttpPost]
     public async Task<IActionResult> Register(RegisterRequest req, CancellationToken token)
     {
-        // "I'm not a robot" + gizli bal küpü alanı (otomatik doldurulursa reddedilir)
-        if (!req.NotRobot || !string.IsNullOrEmpty(req.Website))
+        // gizli bal küpü alanı (otomatik doldurulursa reddedilir)
+        if (!string.IsNullOrEmpty(req.Website))
             return UnprocessableEntity(new { message = "Please confirm that you are not a robot." });
 
         string T(string? v) => (v ?? "").Trim();
@@ -63,8 +63,14 @@ public class RegistrationController(
         if (T(req.Address) == "") missing.Add("Address");
         if (T(req.City) == "") missing.Add("City");
         if (T(req.Country) == "") missing.Add("Country");
+        // H3: boş formda önce eksik alanlar listelenir; robot onayı sonra istenir
         if (missing.Count > 0)
             return UnprocessableEntity(new { message = $"Please fill in the mandatory fields: {string.Join(", ", missing)}." });
+        if (!req.NotRobot)
+            return UnprocessableEntity(new { message = "Please confirm that you are not a robot." });
+        // H8: telefon yalnız rakam, boşluk, +, -, ( ) içerir (en fazla 40 karakter)
+        if (!System.Text.RegularExpressions.Regex.IsMatch(T(req.Telephone), @"^\+?[0-9 ()\-]{3,40}$"))
+            return UnprocessableEntity(new { message = "Please enter a valid telephone number (digits, spaces, +, - and brackets only)." });
 
         var email = T(req.Email);
         if (!MailAddress.TryCreate(email, out _) || email.Length > 256)

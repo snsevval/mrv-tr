@@ -24,7 +24,7 @@ public class AccountRecoveryController(
     public record ResetPasswordRequest(string? UserId, string? Token, string? Password, string? RetypePassword);
 
     private const string Generic = "If the information provided matches an account, an email has been sent with further instructions.";
-    private const string Footer = "<p>This is an automatically generated email, please do not reply. For addition support please contact THETIS-MRV support team "
+    private const string Footer = "<p>This is an automatically generated email, please do not reply. For additional support please contact THETIS-MRV support team "
         + "through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
 

@@ -50,17 +50,17 @@ public class AuthController(
         var user = await userManager.FindByNameAsync(request.Username)
                    ?? await userManager.FindByEmailAsync(request.Username);
         if (user is null)
-            return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
+            return Unauthorized(new { message = "Invalid username or password." });
 
         // Config > Users: son kullanma tarihi geçmiş kullanıcı giriş yapamaz
         var claims = await userManager.GetClaimsAsync(user);
         var expiry = claims.FirstOrDefault(c => c.Type == ConfigController.ExpiryClaim)?.Value;
         if (expiry is not null && string.CompareOrdinal(expiry, DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd")) < 0)
-            return Unauthorized(new { message = "Kullanıcı hesabının süresi dolmuş." });
+            return Unauthorized(new { message = "Your user account has expired." });
 
         var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);
         if (!result.Succeeded)
-            return Unauthorized(new { message = "Kullanıcı adı veya parola hatalı." });
+            return Unauthorized(new { message = "Invalid username or password." });
 
         // THETIS: Flag State hesabı, sistem yöneticisi yasal yetkiyi onaylayana kadar kullanılamaz
         var account = await db.Organizations.FindAsync(user.OrganizationId);

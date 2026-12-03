@@ -2331,3 +2331,9 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
 .gd-tasks { grid-template-columns: 1fr; gap: 2px; }
 .gd-tasks button, .gd-tasks button:hover { min-height: 0; padding: 7px 2px; border: 0; border-radius: 0; background: none; box-shadow: none; transform: none; }
 .gd-tasks button:hover b { color: #a9dcff; text-decoration: underline; }
+
+/* H79: dar ekranda Config tabloları kendi kutusunda yatay kayar, sayfa kaymaz */
+@media (max-width: 700px) {
+  .detail.cfg { overflow-x: hidden; }
+  .detail.cfg .cfg-grid { display: block; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+}

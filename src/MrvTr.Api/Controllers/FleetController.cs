@@ -40,7 +40,7 @@ public partial class FleetController : ControllerBase
 
     private static string ScopeText(LegalScope s) => s == LegalScope.FuelEu ? "Fuel EU" : "MRV/ETS";
     private static string ScopesText(IEnumerable<LegalScope> s) => string.Join(" and ", s.Distinct().OrderBy(x => x).Select(ScopeText));
-    private const string MailFooter = "<p>This is an automatically generated email, please do not reply. For addition support please contact THETIS-MRV support team through the email "
+    private const string MailFooter = "<p>This is an automatically generated email, please do not reply. For additional support please contact THETIS-MRV support team through the email "
         + "<a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
 
     private const string InPortCategory = "Within port";

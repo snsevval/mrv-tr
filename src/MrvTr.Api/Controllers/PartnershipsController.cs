@@ -39,7 +39,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
                 .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync())
             .Where(c => (c.ClaimValue ?? "").Split(',').Contains(message.ToString())).Select(c => c.UserId).ToHashSet();
         var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)}</p><p>This is an automatically generated email, please do not reply. "
-            + "For addition support please contact THETIS-MRV support team through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
+            + "For additional support please contact THETIS-MRV support team through the email <a href=\"mailto:thetis@emsa.europa.eu\">thetis@emsa.europa.eu</a></p>";
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
             await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
     }
@@ -52,13 +52,14 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         return (me, org);
     }
 
-    private static object Dto(VerifierPartnership p, bool withHistory = false) => new
+    private static object Dto(VerifierPartnership p, bool withHistory = false, string? currentAccreditation = null) => new
     {
         p.Id, p.CompanyRef, p.CompanyNumber, p.CompanyName, p.CompanyCountry, p.VerifierId,
         p.CompanyNature, p.CompanyAddress, p.CompanyPpb,
         registeredBy = withHistory ? p.Events.Where(e => e.Action == "Request").OrderBy(e => e.At).Select(e => e.UserName).FirstOrDefault() : null,
         number = p.VerifierNumber, name = p.VerifierName, country = p.VerifierCountry,
-        accreditation = p.Accreditation, p.AccreditationNumber, p.Nab, status = p.Status.ToString(),
+        // B19: kayıtlı doğrulayıcıda akreditasyon güncel durumdan (istek anındaki kopya değil)
+        accreditation = currentAccreditation ?? p.Accreditation, p.AccreditationNumber, p.Nab, status = p.Status.ToString(),
         p.Observation, p.RequestedAt, p.RespondedAt, p.NoticeDismissed, companyOrg = p.Company?.Name,
         history = withHistory
             ? p.Events.OrderByDescending(e => e.At).Select(e => new
@@ -94,7 +95,10 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         if (me is null || org is null) return Unauthorized();
         var rows = await Visible(org).AsNoTracking().Where(p => p.Status != PartnershipStatus.Cancelled)
             .OrderBy(p => p.RequestedAt).ToListAsync();
-        return Ok(rows.Select(p => Dto(p)));
+        var current = new Dictionary<Guid, string?>();
+        foreach (var vid in rows.Where(p => p.VerifierId is not null).Select(p => p.VerifierId!.Value).Distinct())
+            current[vid] = (await AccreditationSync.EffectiveStatusAsync(db, vid))?.ToString();
+        return Ok(rows.Select(p => Dto(p, false, p.VerifierId is Guid v && current.TryGetValue(v, out var a) ? a : null)));
     }
 
     [HttpGet("{id:guid}")]
@@ -103,7 +107,9 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         var (me, org) = await CurrentAsync();
         if (me is null || org is null) return Unauthorized();
         var p = await Visible(org).AsNoTracking().Include(x => x.Events).FirstOrDefaultAsync(x => x.Id == id);
-        return p is null ? NotFound() : Ok(Dto(p, withHistory: true));
+        if (p is null) return NotFound();
+        var acc = p.VerifierId is Guid vid ? (await AccreditationSync.EffectiveStatusAsync(db, vid))?.ToString() : null;
+        return Ok(Dto(p, withHistory: true, currentAccreditation: acc));
     }
 
     // THETIS: "created user"lar ortaklık kuramaz (yalnız kendi kaydolmuş kullanıcı)

@@ -556,10 +556,31 @@ const jsonPost = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 })
 
+// B24, H6, H73: ham "HTTP 400/403/404" yerine anlaşılır, mümkünse alan düzeyinde açıklama
+const STATUS_TEXT: Record<number, string> = {
+  400: 'Some values are not valid. Please check the fields and try again.',
+  401: 'Your session has expired. Please log in again.',
+  403: 'You are not allowed to perform this action.',
+  404: 'The requested record was not found or is not available to you.',
+  409: 'The action could not be completed in the current status.',
+  413: 'The file is too large.',
+  422: 'Some values are not valid. Please check the fields and try again.',
+  500: 'An unexpected error occurred. Please try again later.',
+  503: 'The service is temporarily unavailable. Please try again later.',
+}
+function errorText(status: number, b: { message?: string; errors?: Record<string, string[]> } | null): string {
+  if (b?.message) return b.message
+  if (b?.errors && typeof b.errors === 'object') {
+    // ASP.NET doğrulama yanıtı: alan adları ($.departureDate → departureDate)
+    const fields = Object.keys(b.errors).map(k => k.replace(/^\$\.?/, '').replace(/^req\.?/i, '')).filter(Boolean)
+    if (fields.length) return `Please check the following fields: ${[...new Set(fields)].join(', ')}.`
+  }
+  return STATUS_TEXT[status] ?? 'The action could not be completed. Please try again.'
+}
 async function ok<T>(r: Response): Promise<T> {
   if (!r.ok) {
     const b = await r.json().catch(() => null)
-    throw Object.assign(new Error(b?.message ?? `HTTP ${r.status}`), { status: r.status })
+    throw Object.assign(new Error(errorText(r.status, b)), { status: r.status })
   }
   return (await r.json()) as T
 }
