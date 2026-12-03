@@ -34,6 +34,9 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
             if (!string.IsNullOrEmpty(config["Email:Smtp:User"]))
                 client.Credentials = new NetworkCredential(config["Email:Smtp:User"], config["Email:Smtp:Password"]);
             using var msg = new MailMessage(config["Email:Smtp:From"] ?? "no-reply@mrv-tr.local", to, subject, htmlBody) { IsBodyHtml = true };
+            // Brevo bağlantı/açılma takibi kapalı: aktivasyon ve sıfırlama bağlantıları takip adresine çevrilmeden doğrudan gitsin
+            foreach (var h in new[] { "X-Mailin-Track", "X-Mailin-Track-Clicks", "X-Mailin-Track-Links", "X-Mailin-Track-Opens" })
+                msg.Headers.Add(h, "0");
             await client.SendMailAsync(msg, token);
         }
         catch (Exception ex) when (ex is SmtpException or InvalidOperationException)
