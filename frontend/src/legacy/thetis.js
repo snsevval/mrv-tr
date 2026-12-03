@@ -497,6 +497,27 @@ function exportXls(cols, rows, name) {
   download(name, new Blob([html], { type: 'application/vnd.ms-excel' }));
 }
 
+// H74: kendi işleyicisi olmayan PDF / XLS / CSV bağlantıları, üstlerindeki tabloyu dışa aktarır (tıklanınca boşa gitmez)
+document.addEventListener('click', e => {
+  const a = e.target.closest('a.exp');
+  if (!a || Object.keys(a.dataset).length || a.onclick) return;
+  const host = a.closest('.pager')?.parentElement;
+  const tables = host ? [...host.querySelectorAll('table')].filter(t => !a.closest('.pager').contains(t)) : [];
+  const table = tables[tables.length - 1];
+  const type = a.textContent.trim().toLowerCase();
+  if (type === 'pdf') { window.print(); return; }
+  if (!table) { toast('There is no data to export.'); return; }
+  const head = [...table.querySelectorAll('thead tr:last-child th')].map(th => th.innerText.trim());
+  const body = [...table.querySelectorAll('tbody tr')].filter(tr => !/No records found/i.test(tr.innerText))
+    .map(tr => [...tr.children].map(td => td.innerText.trim()));
+  const width = Math.max(head.length, ...body.map(r => r.length));
+  const cols = Array.from({ length: width }, (_, k) => ({ key: String(k), label: head[k] ?? '' }));
+  const rows = body.map(r => Object.fromEntries(r.map((v, k) => [String(k), v])));
+  const name = ((document.querySelector('body > .overlay:last-of-type .modal-head span')?.textContent || location.hash.split('/').pop() || 'export')
+    .replace(/[^\w-]+/g, '-').toLowerCase()) + (type === 'xls' ? '.xls' : '.csv');
+  if (type === 'xls') exportXls(cols, rows, name); else exportCsv(cols, rows, name);
+});
+
 /* ===================== Message boards ===================== */
 const SEVERITIES = [['all', 'All'], ['info', 'Info'], ['warn', 'Warning'], ['err', 'Error']];
 const ICONS = {
