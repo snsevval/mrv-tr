@@ -611,7 +611,9 @@ const LIST_PAGES = {
     // THETIS v10.2 My Fleet filtre düzeni (5 sütun)
     filters: [
       [fText('imo', 'IMO Number', imoMatch), fSelect('type', 'Ship type', () => SHIP_TYPES, eq('type')),
-       fSelect('company', 'Company', () => uniq(SHIPS.map(s => s.companyName)), eq('companyName')),
+       // H25: gerçek gemide şirket kapsam sahiplerinden (_scopeCompanies) gelir
+       fSelect('company', 'Company', () => uniq(SHIPS.flatMap(s => [s.companyName, ...(s._scopeCompanies || []).map(x => x.company)]).filter(Boolean)),
+         (r, v) => r.companyName === v || (r._scopeCompanies || []).some(x => x.company === v)),
        fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],
       [fSelect('name', 'Ship Name', () => uniq(SHIPS.map(s => s.name)), eq('name')), fSelect('flag', 'Flag', () => uniq(SHIPS.map(s => s.flag)), eq('flag')),
        fSelect('verifier', 'Verifier', () => uniq([...SHIPS.map(s => s.verifier), ...SHIPS.map(fleetFeuVerifier)].filter(Boolean)),
@@ -661,7 +663,7 @@ const LIST_PAGES = {
     sort: { col: 'period', dir: -1 },
     selected: 0,
     filters: [
-      [fText('imo', 'IMO Number', imoMatch), fSelect('alert', 'Alert', () => [], eq('alert'))],
+      [fText('imo', 'IMO Number', imoMatch), fSelect('alert', 'Alert', () => ['Yes', 'No'], (r, v) => (v === 'Yes') === Boolean(r.alert))],   // H22
       [fSelect('company', 'Company', () => uniq(mcRows().map(r => r.company)), eq('company')), fSelect('country', 'Country', () => uniq(mcRows().map(r => r.country)), eq('country'))],
       [fSelect('cer', 'CER Status', () => uniq(mcRows().map(r => r.cer)), eq('cer')), fSelect('cvr', 'CVR Status', () => uniq(mcRows().map(r => r.cvr)), eq('cvr'))],
       [fSelect('verifier', 'Verifier', () => uniq(mcRows().map(r => r.verifier)), eq('verifier')),
@@ -1368,14 +1370,17 @@ async function loadCfgCompanies() {
 function renderConfig(tab) {
   const isVer = CURRENT_ME?.workspace === 'Dogrulayici';
   if (CURRENT_ME?.workspace === 'Sirket' && !PARTNERSHIPS) { loadPartnerships().then(() => renderConfig(tab)); }
-  const isFlag = state.role === 'flagstate', own = isVer || isFlag;   // kendi şehir/ülkesi (şirket kaydı yok)
-  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : isFlag ? [['users', 'Users'], ['flag', 'Flag']] : [['users', 'Users'], ['companies', 'Companies']];
+  const isFlag = state.role === 'flagstate';
+  // H36: idarenin Config ekranında şirket bileşenleri (Companies sekmesi, şirket uyarı bandı) yok
+  const isAuth = state.role === 'authority', own = isVer || isFlag || isAuth;   // kendi şehir/ülkesi (şirket kaydı yok)
+  const TABS = isVer ? [['users', 'Users'], ['verifiers', 'Verifiers']] : isFlag ? [['users', 'Users'], ['flag', 'Flag']]
+    : isAuth ? [['users', 'Users']] : [['users', 'Users'], ['companies', 'Companies']];
   tab = tab || state.cfgTab || 'users';
   if (!TABS.some(([k]) => k === tab)) tab = 'users';
   state.cfgTab = tab;
   const me = CURRENT_ME || {};
   const companies = own ? [] : cfgCompanies();
-  const band = isFlag ? '' : isVer ? cfgPartnerBand() : !companies.length
+  const band = isFlag || isAuth ? '' : isVer ? cfgPartnerBand() : !companies.length
     ? COMPANY_PENDING_BAND
     : cfgPartnerBand();
   $('#view').innerHTML = `${band}
@@ -2230,11 +2235,20 @@ async function renderAdminAccreditations() {
   catch (e) { $('#admAcc').innerHTML = `<p role="alert">${esc((e && e.message) || 'The accreditations could not be loaded.')}</p>`; return; }
   const box = $('#admAcc'); if (!box) return;
   const opts = cur => ['', ...Object.keys(ACC_STATUS_LABEL)].map(k => `<option value="${k}"${k === (cur || '') ? ' selected' : ''}>${k ? ACC_STATUS_LABEL[k] : ''}</option>`).join('');
-  box.innerHTML = `<table class="grid cfg-grid adm-acc"><thead><tr><th>Verifier</th><th>Number</th><th>NAB</th><th>Date</th><th>Observations</th><th>Notified</th><th>Active</th><th>Accreditation status</th></tr></thead>
+  box.innerHTML = `<table class="grid cfg-grid adm-acc"><thead><tr><th>Verifier</th><th>Number</th><th>NAB</th><th>Date</th><th>Observations</th><th>Notified</th><th>Active</th><th>Accreditation status</th><th></th></tr></thead>
     <tbody>${list.length ? list.map((a, i) => `<tr><td>${esc(a.verifier)}</td><td>${esc(a.number)}</td><td>${esc(a.nab)}</td><td>${esc(accDate(a.accreditationDate))}</td>
       <td class="adm-obs">${esc(a.observations || '')}</td><td>${accStamp(a.notifiedAt)}</td><td>${a.active ? '<span class="acc-ok">✔</span>' : ''}</td>
-      <td><select data-adm-acc="${i}" aria-label="Accreditation status of ${esc(a.verifier)}">${opts(a.status)}</select></td></tr>`).join('')
-      : '<tr><td colspan="8">No records found!</td></tr>'}</tbody></table>`;
+      <td><select data-adm-acc="${i}" aria-label="Accreditation status of ${esc(a.verifier)}">${opts(a.status)}</select></td>
+      <td><button type="button" class="btn" data-adm-hist="${i}">History</button></td></tr>`).join('')
+      : '<tr><td colspan="9">No records found!</td></tr>'}</tbody></table>`;
+  // H49: akreditasyon durum geçmişi sistem yöneticisine de gösterilir
+  box.querySelectorAll('[data-adm-hist]').forEach(b => b.onclick = () => {
+    const a = list[Number(b.dataset.admHist)], h = a.history || [];
+    const w = modal(`Accreditation status history — ${a.verifier}`, `<table class="grid cfg-grid"><thead><tr><th>Date</th><th>User</th><th>Entity</th><th>Accreditation status</th></tr></thead>
+      <tbody>${h.length ? h.map(e => `<tr><td>${accStamp(e.at)}</td><td>${esc(e.user || '')}</td><td>${esc(e.entity || '')}</td><td>${esc(ACC_STATUS_LABEL[e.status] || e.status || '')}</td></tr>`).join('')
+        : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>`, '<button type="button" class="btn" id="admHistClose">Close</button>', { className: 'cfg-dialog' });
+    $('#admHistClose', w.el).onclick = w.close;
+  });
   box.querySelectorAll('[data-adm-acc]').forEach(s => s.onchange = async () => {
     const a = list[Number(s.dataset.admAcc)];
     if (!s.value) { s.value = a.status || ''; return; }
