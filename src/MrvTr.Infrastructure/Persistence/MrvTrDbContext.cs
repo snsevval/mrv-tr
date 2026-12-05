@@ -113,6 +113,20 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.ShipType).HasMaxLength(100);
             e.Property(x => x.Flag).HasMaxLength(100);
+            // Künye (KK-011). Uzunluklar arayüz sınırlarının iki katı: eski JSON'dan aktarılan değer kırpılmasın
+            foreach (var (name, max) in new (string, int)[]
+            {
+                (nameof(Ship.PortOfRegistry), 200), (nameof(Ship.HomePort), 200), (nameof(Ship.PscShipType), 200),
+                (nameof(Ship.ClassificationSociety), 200), (nameof(Ship.IceClass), 100), (nameof(Ship.TechnicalEfficiencyType), 20),
+                (nameof(Ship.OtherCharacteristics), 4000), (nameof(Ship.OwnerNumber), 40), (nameof(Ship.OwnerName), 400),
+                (nameof(Ship.OwnerTaxNumber), 80), (nameof(Ship.OwnerContactPerson), 200), (nameof(Ship.OwnerEmail), 200),
+                (nameof(Ship.OwnerPhone), 80), (nameof(Ship.OwnerAddress), 400), (nameof(Ship.OwnerCity), 200),
+                (nameof(Ship.OwnerCountry), 200), (nameof(Ship.OwnerPrincipalPlaceOfBusiness), 200),
+            })
+                e.Property(name).HasMaxLength(max);
+            e.Property(x => x.GrossTonnage).HasPrecision(12, 2);
+            e.Property(x => x.Deadweight).HasPrecision(12, 2);
+            e.Property(x => x.TechnicalEfficiencyValue).HasPrecision(12, 4);
         });
 
         builder.Entity<UserRegistration>(e =>

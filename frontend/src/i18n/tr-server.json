@@ -188,5 +188,9 @@
   "This file type is not allowed. Allowed types: PDF, images (PNG, JPEG, GIF), Word, Excel, OpenDocument, CSV, text and XML.": "Bu dosya türüne izin verilmiyor. İzin verilen türler: PDF, resim (PNG, JPEG, GIF), Word, Excel, OpenDocument, CSV, metin ve XML.",
   "The file content does not match its type.": "Dosyanın içeriği türüyle uyuşmuyor.",
   "The file was rejected by the virus scanner.": "Dosya virüs taraması tarafından reddedildi.",
-  "The virus scanner is not available. Please try again later.": "Virüs tarama hizmetine şu an ulaşılamıyor. Lütfen daha sonra yeniden deneyin."
+  "The virus scanner is not available. Please try again later.": "Virüs tarama hizmetine şu an ulaşılamıyor. Lütfen daha sonra yeniden deneyin.",
+  "Deadweight must be a number of 0 or more.": "Dedveyt 0 ya da daha büyük bir sayı olmalıdır.",
+  "Gross tonnage must be a number of 0 or more.": "Gros tonaj 0 ya da daha büyük bir sayı olmalıdır.",
+  "Technical efficiency type must be EIV, EEDI or EEXI.": "Teknik verimlilik türü EIV, EEDI ya da EEXI olmalıdır.",
+  "Technical efficiency value must be a number of 0 or more.": "Teknik verimlilik değeri 0 ya da daha büyük bir sayı olmalıdır."
 }

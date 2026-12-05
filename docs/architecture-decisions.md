@@ -71,7 +71,7 @@ Yıllık emisyon kaydı (`AnnualEmission.Payload`) veritabanında JSON olarak du
 `FleetController`'ın içindeydi: resmî verinin biçimi bir HTTP controller'ında tanımlanmıştı. Artık
 `Application/Annual/AnnualRecord.cs`'te. **Bu tiplerde bir alanın adını değiştirmek mevcut kayıtları okunamaz yapar;**
 `AnnualRecordFormatTests` alan adlarını sabitler. Ad değişikliği ancak bir veri göçüyle yapılır. (Uzun vadede resmî ve
-sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
+sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak; gemi künyesi taşındı: KK-011.)
 
 ## KK-006 — Altyapı ve paylaşılan servisler
 
@@ -130,3 +130,17 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
   korunur, kod incelemesinden geçer); hangi kod sürümüyle hesaplandığı profilin `MethodVersion` alanında kayıtlıdır. Bu değerler
   değişirse yeni kod sürümü + yeni profil yayımlanır; geçmiş hesap kayıtları kendi sonuçlarını korur.
 - Yıllık emisyon kaydı (FleetService.Annual) da aynı kuralla hesaplanır: kaydın dönem bitişinde geçerli onaylı profilin GWP değerleri.
+
+## KK-011 — Gemi künyesi tablo sütunlarında
+
+- Gemi künyesi (THETIS "Ship" penceresi: tonaj, dedveyt, buz sınıfı, teknik verimlilik, gemi sahibi …) eskiden `Ships`
+  tablosunda tek bir JSON metniydi (`ParticularsJson`). Sunucu içini bilmiyordu: tonaj yerine "yaklaşık 5000" yazılabiliyor,
+  "5000 GT üstü gemiler" gibi kapsam sorguları yazılamıyordu.
+- Artık her alan kendi sütununda (`GrossTonnage`, `Deadweight`, `IceClass`, `TechnicalEfficiencyType/Value`, `Owner*` …).
+  Sunucu doğrular: sayılar 0 ile 10 000 000 arası, verimlilik türü EIV / EEDI / EEXI, uzunluklar arayüz sınırlarında.
+- **API biçimi değişmedi:** yanıtlardaki `particulars` metni `Application/Fleet/ShipParticulars.cs`'te sütunlardan aynı biçimle
+  üretilir (sayılar sondaki sıfırlar olmadan; gemi sayfası ↔ izleme planı karşılaştırması bozulmasın). Arayüz değişmedi.
+- **Göç (`ShipParticularsColumns`):** sütunlar eklenir, eski JSON'dan doldurulur, sonra JSON sütunu kaldırılır. Hiçbir değer
+  kaybolmaz: sayıya çevrilemeyen tonaj / dedveyt / verimlilik değeri ile tanınmayan verimlilik metni "Other characteristics"e
+  not düşülür (`Gross tonnage: yaklaşık 5000`); eski "EEXI 4.2" biçimindeki metin tür + değere ayrıştırılır. Geri alma
+  (`Down`) JSON'u sütunlardan yeniden kurar (PostgreSQL 13+). İleri ve geri göç, eski biçimde veri yüklenmiş veritabanında denendi.

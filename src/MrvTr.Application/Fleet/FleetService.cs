@@ -106,13 +106,13 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         if (P("owner", "name") == "") missing.Add("Owner name");
         if (P("owner", "address") == "") missing.Add("Owner address");
         if (missing.Count > 0) return Error.BadRequest("Please fill in the mandatory fields: " + string.Join(", ", missing));
-        var json = req.Particulars?.GetRawText() ?? "{}";
-        if (json.Length > 20000) return Error.BadRequest("Ship particulars are too long.");
         if (T(req.Name).Length > 200 || T(req.ShipType).Length > 100 || T(req.Flag).Length > 100)
             return Error.BadRequest("One or more fields are too long.");
-        ship.Name = T(req.Name); ship.ShipType = T(req.ShipType); ship.Flag = T(req.Flag); ship.ParticularsJson = json;
+        // Künye sütunlara yazılır; sayılar ve uzunluklar sunucuda doğrulanır (KK-011)
+        if (ShipParticulars.Apply(ship, req.Particulars) is { } invalid) return invalid;
+        ship.Name = T(req.Name); ship.ShipType = T(req.ShipType); ship.Flag = T(req.Flag);
         await db.SaveChangesAsync();
-        return Ok(new { ship.Imo, ship.Name, ship.ShipType, ship.Flag, particulars = ship.ParticularsJson });
+        return Ok(new { ship.Imo, ship.Name, ship.ShipType, ship.Flag, particulars = ShipParticulars.ToJson(ship) });
     }
     public record AssignVerifierRequest(Guid VerifierId, Regime Regime);
     public record RegimeRequest(Regime Regime);
@@ -153,7 +153,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             var myScopes = mine.Where(m => m.ShipId == s.Id).Select(m => m.Scope).Distinct().ToList();
             return new
             {
-                s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson,
+                s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = ShipParticulars.ToJson(s),
                 scopes = myScopes.Select(x => x.ToString()),
                 scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
                 {
@@ -171,8 +171,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var formerIds = await db.ResponsibilityPeriods
             .Where(rp => rp.CompanyId == org!.Id && rp.EndDate != null && rp.EndDate <= Today && !shipIds.Contains(rp.ShipId))
             .Select(rp => rp.ShipId).Distinct().ToListAsync();
-        var formerShips = await db.Ships.Where(s => formerIds.Contains(s.Id)).OrderBy(s => s.Imo)
-            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson }).ToListAsync();
+        var formerShips = (await db.Ships.Where(s => formerIds.Contains(s.Id)).OrderBy(s => s.Imo).ToListAsync())
+            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = ShipParticulars.ToJson(s) }).ToList();
 
         return Ok(new { count = ships.Count, ships = result, formerShips });
     }

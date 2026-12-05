@@ -76,10 +76,9 @@ public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationU
             _ => db.Ships.Where(_ => false)
         };
 
-        var ships = await query
-            .OrderBy(s => s.Imo)
-            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = s.ParticularsJson })
-            .ToListAsync();
+        var ships = (await query.OrderBy(s => s.Imo).ToListAsync())
+            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = ShipParticulars.ToJson(s) })
+            .ToList();
 
         if (org.Type == OrganizationType.Dogrulayici)
         {

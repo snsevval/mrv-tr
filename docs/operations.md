@@ -6,6 +6,8 @@ Sistemi sunucuya kuracak ve çalışır tutacak kişi için: kurulum, yapıland�
 
 ## 1. Kurulum
 
+**Veritabanı:** PostgreSQL 13 veya üstü (geliştirme ve testler 17 ile çalışır).
+
 ### Gereken ortam değişkenleri
 
 | Değişken | Zorunlu | Açıklama |
