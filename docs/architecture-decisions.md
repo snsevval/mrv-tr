@@ -144,3 +144,19 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak; gemi künyesi taş�
   kaybolmaz: sayıya çevrilemeyen tonaj / dedveyt / verimlilik değeri ile tanınmayan verimlilik metni "Other characteristics"e
   not düşülür (`Gross tonnage: yaklaşık 5000`); eski "EEXI 4.2" biçimindeki metin tür + değere ayrıştırılır. Geri alma
   (`Down`) JSON'u sütunlardan yeniden kurar (PostgreSQL 13+). İleri ve geri göç, eski biçimde veri yüklenmiş veritabanında denendi.
+
+## KK-012 — API sözleşmesi depoda, testle korunur
+
+- Arayüz yeniden tasarlanacak (v1) ve aynı sunucuyu kullanacak. Yeni arayüzü yazan ekip için sözleşme
+  **`docs/api/openapi.json`** (OpenAPI 3.1): bütün uç noktalar, istek gövdeleri, oturum (çerez), hata biçimi
+  (`{ message, recorded?, requestId? }`), olası hata kodları (401 / 403 / 404 / 409 / 412 / 422 / 429 / 500), eşzamanlı
+  düzenleme (`ETag` / `If-Match`). Geliştirme ortamında canlı hali `/openapi/v1.json`.
+- Belge koddan üretilir (`Api/Hosting/ApiDocumentation.cs`); hata yanıtları uç noktanın özniteliklerinden (oturum, istek sınırı,
+  sürümlü kayıt) çıkarılır, elle yazılmaz.
+- **İki test:** `ApiDocumentationTests` çalışan API'nin belgesini depodaki kopyayla karşılaştırır: sözleşme değişip kopya
+  güncellenmezse düşer. `ResponseShapeTests` her rol için her okuma uç noktasının yanıtındaki bütün alan yollarını ve türlerini
+  (`Tests/Snapshots/response-shapes.json`) karşılaştırır: anonim nesneden tipli yanıta geçişte ya da bir yeniden adlandırmada
+  arayüzün okuduğu biçim sessizce değişemez. Bilinçli değişiklikte ikisi de `UPDATE_API_SNAPSHOT=1` ile yenilenir ve fark
+  arayüz ekibine bildirilir.
+- **Sınır:** 136 işlemin çoğunda başarılı yanıtın şeması henüz yok (yanıtlar anonim nesne). Tipli yanıta geçiş uç nokta uç
+  nokta yapılır; her adımda `ResponseShapeTests` biçimin değişmediğini kanıtlar.

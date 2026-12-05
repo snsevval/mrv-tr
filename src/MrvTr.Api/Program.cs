@@ -23,7 +23,7 @@ builder.Services.AddSecurity(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddOpenApi();
+builder.Services.AddApiDocumentation();   // API sözleşmesi: Hosting/ApiDocumentation.cs
 
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);

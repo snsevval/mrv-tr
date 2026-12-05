@@ -1,4 +1,4 @@
-using MrvTr.Application.Annual;
+﻿using MrvTr.Application.Annual;
 using MrvTr.Application.Sources;
 using MrvTr.Api.Hosting;
 using MrvTr.Application.Common;
@@ -194,6 +194,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
 
     // ===================== Görüntüleme (rol-süzülü) — ReportQueries =====================
     [HttpGet]
+    [ProducesResponseType<MrvTr.Application.Reports.ReportList>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List()
     {
         var (_, _, error) = await ActorAsync();
@@ -202,6 +203,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType<MrvTr.Application.Reports.ReportDetail>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(Guid id)
     {
         var (_, _, error) = await ActorAsync();
