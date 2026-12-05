@@ -1,0 +1,64 @@
+# Mimari kararlar
+
+Bu dosya backend'in "neden böyle?" sorularına cevap verir. Her karar bir kez yazılır; değişirse yeni bir kayıt eklenir,
+eskisi silinmez.
+
+---
+
+## KK-001 — Katmanlar ve bağımlılık yönü
+
+**Karar:** `Domain ← Infrastructure ← Application ← Api`
+
+| Katman | İçerik |
+|---|---|
+| `MrvTr.Domain` | Varlıklar, durum makineleri (`EmissionReportWorkflow`, `MonitoringPlanWorkflow`), hesap motoru. Hiçbir şeye bağımlı değil. |
+| `MrvTr.Infrastructure` | EF Core `MrvTrDbContext`, veritabanı göçleri, Identity kullanıcısı. |
+| `MrvTr.Application` | İş kuralları: "kim, hangi kayda, ne yapabilir; yaparsa ne olur". HTTP'yi bilmez. |
+| `MrvTr.Api` | HTTP: oturum, istek/yanıt biçimi, controller'lar. Controller yalnız çeviri yapar. |
+
+**Neden servis katmanı veritabanına doğrudan erişiyor (araya bir arayüz konmadı)?** Ders kitabı yaklaşımında
+servis katmanı bir veritabanı arayüzü üzerinden çalışır; amaç servisleri sahte veritabanıyla test edebilmektir.
+Bu projede testler bilinçli olarak gerçek PostgreSQL üzerinde (Testcontainers) koşar ve servisler PostgreSQL'e özgü
+özellikler kullanır (`SELECT … FOR UPDATE` satır kilidi). Arayüz fayda getirmeden bir katman daha eklerdi.
+
+## KK-002 — Servisler `Actor` alır, `Result` döndürür
+
+- **`Actor`** = işlemi yapan kullanıcı + kurumu (+ bayrak devleti kapsamı). Servis, kullanıcının tarayıcıdan mı,
+  XML içe aktarımdan mı, yoksa kullanıcı adına çalışan bir yapay zekâ ajanından mı geldiğini bilmez; hepsi aynı
+  yetki kurallarına tabidir. **Ajan, adına çalıştığı kullanıcının yapamayacağı hiçbir şeyi yapamaz.**
+- **`Result<T>`** = değer ya da `Error` (`NotFound`, `Forbidden`, `Conflict`, `Invalid`). Servis "HTTP 409" demez,
+  "durum izin vermiyor" der; HTTP koduna `Api/Hosting/ResultHttp.cs` karar verir. Beklenen başarısızlıklar için
+  istisna fırlatılmaz.
+- **Görünmeyen kayıt "bulunamadı"dır** (403 değil 404): kaydın varlığı bile sızdırılmaz.
+
+## KK-003 — Servisin dış dünyaya ihtiyacı port (arayüz) üzerinden
+
+Servis katmanı e-posta, mesaj panosu gibi Api'deki altyapıyı doğrudan çağırmaz; ihtiyacını bir arayüzle tanımlar,
+Api uygular (`Application/Reports/Ports.cs`):
+
+| Port | Uygulama | Durum |
+|---|---|---|
+| `IReportNotifier` | `Api/Services/ReportNotifier.cs` | Kalıcı. Outbox geldiğinde onunla değiştirilecek. |
+| `IReportContent` | `Api/Services/ReportContent.cs` | **Geçici.** Yıllık emisyon kaydını okuyan kod `FleetController`'da; servis katmanına taşınınca port kaldırılacak. |
+
+## KK-004 — Yetki kuralları tek yerde, testle korunur
+
+Bir kaydı kimin görebildiği kuralı tek yerde yaşar (ör. raporlar için `Application/Reports/ReportAccess.cs`).
+`MrvTr.Tests/AuthorizationMatrixTests.cs` bütün uç noktaları uygulamanın yönlendirme tablosundan okuyup başka şirket,
+atanmamış doğrulayıcı ve idare adına dener; yeni bir uç nokta kendiliğinden kapsanır. Bir yetki kontrolü düşerse
+test kırmızıya döner.
+
+## Geçiş durumu (servis katmanına taşıma)
+
+| Alan | Durum |
+|---|---|
+| Emisyon raporu durum geçişi | ✅ `ReportTransitionService` |
+| Emisyon raporu görünürlük / ilişki kuralları | ✅ `ReportAccess` (controller'daki eski metotlar buraya yönlenir) |
+| Emisyon raporunun geri kalanı | Sırada |
+| İzleme planı | Bekliyor (bayrak kapsamı kodu `ActorResolver`'a bağlanacak) |
+| Filo, yıllık emisyonlar | Bekliyor (`IReportContent` geçici portu bununla kalkacak) |
+| Ortaklık, yapılandırma, yönetici, mesajlar, giriş | Bekliyor |
+
+**Bilinen sıra hatası (taşınırken düzeltilecek):** `PUT api/config/companies/{ref}` ve
+`PUT api/monitoring-plans/{id}/sections/{key}` girdiyi kayıt sahipliğinden önce doğruluyor. Veri sızmıyor, ama doğru sıra
+önce "bu kayıt senin mi?", sonra "girdi doğru mu?".

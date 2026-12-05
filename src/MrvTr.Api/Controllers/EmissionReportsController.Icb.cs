@@ -20,8 +20,7 @@ public partial class EmissionReportsController
 
     /// <summary>FEU raporunda bir işlem yapıldı: mevcut ICB'ler geçersiz (THETIS).</summary>
     internal static Task InvalidateIcbAsync(Infrastructure.Persistence.MrvTrDbContext db, Guid reportId) =>
-        db.InitialComplianceBalances.Where(i => i.ReportId == reportId && i.Status == IcbStatus.Valid)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IcbStatus.Invalid));
+        MrvTr.Application.Reports.ReportAccess.InvalidateIcbAsync(db, reportId);
 
     private static object IcbDto(InitialComplianceBalance i) => new
     {

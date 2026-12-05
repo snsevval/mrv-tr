@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
 using MrvTr.Api.Hosting;
+using MrvTr.Application;
 using MrvTr.Infrastructure;
 using MrvTr.Infrastructure.Persistence;
 using Serilog;
@@ -25,6 +26,13 @@ builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MrvTr.Api.Services.EmailSender>();
 builder.Services.AddScoped<MrvTr.Api.Services.MessageBoard>();
+
+// Servis katmanı (iş kuralları) + onun Api'deki port uygulamaları
+builder.Services.AddApplication();
+builder.Services.AddScoped<MrvTr.Api.Services.ActorResolver>();
+builder.Services.AddScoped<MrvTr.Application.Reports.IReportNotifier, MrvTr.Api.Services.ReportNotifier>();
+builder.Services.AddScoped<MrvTr.Api.Services.ReportContent>();
+builder.Services.AddScoped<MrvTr.Application.Reports.IReportContent>(sp => sp.GetRequiredService<MrvTr.Api.Services.ReportContent>());
 // Şifreleme anahtarları veritabanında: bulut sunucusu yeniden başlasa da oturumlar ve sıfırlama bağlantıları geçerli kalır
 builder.Services.AddDataProtection().SetApplicationName("mrv-tr")
     .PersistKeysToDbContext<MrvTr.Infrastructure.Persistence.MrvTrDbContext>();

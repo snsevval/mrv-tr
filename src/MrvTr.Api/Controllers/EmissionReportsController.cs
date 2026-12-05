@@ -1,3 +1,6 @@
+using MrvTr.Api.Hosting;
+using MrvTr.Application.Common;
+using MrvTr.Application.Reports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -20,78 +23,12 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/emission-reports")]
-public partial class EmissionReportsController(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
-    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
+public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Services.ActorResolver actors,
+    ReportAccess access, ReportTransitionService transitions, MrvTr.Api.Services.ReportContent reportContent) : ControllerBase
 {
-    // ---- H38 / H39: idari işlemler içerikli ve onaylı; karşı tarafa bildirim ----
-    private static readonly ErTrigger[] NoteRequired =
-        [ErTrigger.EkBilgiIste, ErTrigger.EkBilgiYanitla, ErTrigger.KararOncesiDuzeltmeIste, ErTrigger.IdariKararVer];
-
-    /// <summary>İdarenin ek bilgi talebi açık mı? (son talep, son yanıttan sonra)</summary>
-    private static bool InfoRequestOpen(IEnumerable<EmissionReportEvent> events)
-    {
-        var ok = events.Where(e => !e.Rejected).ToList();
-        var asked = ok.Where(e => e.Trigger == nameof(ErTrigger.EkBilgiIste)).Select(e => (DateTime?)e.At).Max();
-        var answered = ok.Where(e => e.Trigger == nameof(ErTrigger.EkBilgiYanitla)).Select(e => (DateTime?)e.At).Max();
-        return asked is not null && (answered is null || answered < asked);
-    }
-
-    private static readonly Dictionary<ErTrigger, MrvTr.Api.Services.EmailSender.L> NotifyTitle = new()
-    {
-        [ErTrigger.EkBilgiIste] = new("additional information requested by the Administering Authority", "Yetkili İdare ek bilgi istedi"),
-        [ErTrigger.KararOncesiDuzeltmeIste] = new("correction requested by the Administering Authority before decision", "Yetkili İdare karar öncesi düzeltme istedi"),
-        [ErTrigger.IdariKararVer] = new("administrative decision taken", "idari karar verildi"),
-        [ErTrigger.EkBilgiYanitla] = new("the company responded to the additional information request", "şirket ek bilgi talebini yanıtladı"),
-        // H33 / H69: doğrulayıcı kararları şirkete bildirilir (iade / olumsuz sonuç gerekçesiyle)
-        [ErTrigger.DuzeltmeIste] = new("returned to the company by the verifier", "doğrulayıcı tarafından şirkete iade edildi"),
-        [ErTrigger.OlumsuzSonucla] = new("verified as not compliant", "uygun değil olarak doğrulandı"),
-        [ErTrigger.Dogrula] = new("verified as satisfactory", "uygun olarak doğrulandı"),
-    };
-
-    private async Task NotifyTransitionAsync(EmissionReport report, ErTrigger trigger, string? note)
-    {
-        var link = $"#private/ereports/{report.Id}";
-        // H19: gönderim doğrulayıcının, idareye sunum idarenin panosuna düşer (e-postası yok)
-        if (trigger is ErTrigger.Gonder or ErTrigger.IdareyeSun)
-        {
-            var s = await db.Ships.AsNoTracking().Where(x => x.Id == report.ShipId).Select(x => new { x.Name, x.Imo }).FirstAsync();
-            var today = Today;
-            var users = trigger == ErTrigger.Gonder
-                ? await db.Users.Where(u => db.VerifierAssignments.Any(a => a.ShipId == report.ShipId && a.Regime == report.Regime
-                        // raporu görebilen doğrulayıcı: bugün atanmış ya da raporun dönemini kapsayan atama (B17 ile aynı kural)
-                        && ((a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
-                            || (a.StartDate.Year <= report.Period && (a.EndDate == null || a.EndDate.Value.Year > report.Period)))
-                        && (u.OrganizationId == a.VerifierId || u.OrganizationId == a.Verifier.ParentOrganizationId))).Select(u => u.Id).ToListAsync()
-                : await db.Users.Where(u => db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.YetkiliIdare
-                        && (o.Country == null || o.Country == ""))).Select(u => u.Id).ToListAsync();
-            await board.ToUsersAsync(users, MessageLevel.Info, $"Emission report {s.Name} (IMO {s.Imo}) {report.Period}: "
-                + (trigger == ErTrigger.Gonder ? "submitted to the verifier." : "submitted to the Administering Authority."), link);
-            return;
-        }
-        if (!NotifyTitle.TryGetValue(trigger, out var title)) return;
-        var ship = await db.Ships.AsNoTracking().Where(s => s.Id == report.ShipId).Select(s => new { s.Name, s.Imo }).FirstAsync();
-        // idari işlem → raporun şirketi; şirket yanıtı → idare (ülkesiz Yetkili İdare) kullanıcıları
-        var to = trigger == ErTrigger.EkBilgiYanitla
-            ? await db.Users.Where(u => u.Email != null && db.Organizations.Any(o => o.Id == u.OrganizationId
-                && o.Type == OrganizationType.YetkiliIdare && (o.Country == null || o.Country == ""))).Select(u => u.Email!).ToListAsync()
-            : await db.Users.Where(u => u.OrganizationId == report.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
-        MrvTr.Api.Services.EmailSender.L subject = new($"[MRV-TR] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.En}",
-            $"[MRV-TR] Emisyon raporu {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.Tr}");
-        // belge sürümü işaretli notta gerekçe üçüncü alandır ("ER document version generated|kullanıcı|gerekçe")
-        if (note is not null && note.StartsWith("ER document version generated")) note = note.Split('|').ElementAtOrDefault(2);
-        foreach (var email in to.Distinct())
-            await mail.SendAsync(email, subject, new MrvTr.Api.Services.EmailSender.L(
-                    $"<p>Emission report of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) for {report.Period}: "
-                    + $"{System.Net.WebUtility.HtmlEncode(title.En)}.</p><p><b>Details:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>",
-                    $"<p>{System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) gemisinin {report.Period} emisyon raporu: "
-                    + $"{System.Net.WebUtility.HtmlEncode(title.Tr)}.</p><p><b>Ayrıntılar:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>")
-                + MrvTr.Api.Services.EmailSender.NoReply);
-        // H19: aynı kişilerin mesaj panosu
-        var level = trigger == ErTrigger.OlumsuzSonucla ? MessageLevel.Error
-            : trigger is ErTrigger.DuzeltmeIste or ErTrigger.EkBilgiIste or ErTrigger.KararOncesiDuzeltmeIste ? MessageLevel.Warning : MessageLevel.Info;
-        await board.ToEmailsAsync(to, level, $"Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.En}."
-            + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"), link);
-    }
+    // Rapor geçişinin kuralları servis katmanında (MrvTr.Application.Reports.ReportTransitionService),
+    // bildirimler MrvTr.Api.Services.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
+    private static bool InfoRequestOpen(IEnumerable<EmissionReportEvent> events) => ReportTransitionService.InfoRequestOpen(events);
 
     private static DateOnly Today => TurkeyTime.Today;
 
@@ -102,58 +39,24 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
 
     private async Task<(ApplicationUser? user, Organization? org, IActionResult? error)> ActorAsync()
     {
-        var user = await userManager.GetUserAsync(User);
-        if (user is null) return (null, null, Unauthorized());
-        var org = await db.Organizations.FindAsync(user.OrganizationId);
-        if (org is null) return (null, null, Forbid());
-        flagScope = await FlagScopeAsync(user, org);
-        return (user, org, null);
+        var (resolved, error) = await actors.ResolveAsync(User, this);
+        if (error is not null) return (null, null, error);
+        actor = resolved!;
+        flagScope = actor.FlagScope;
+        return (actor.User, actor.Organization, null);
     }
 
-    /// <summary>Bayrak devleti hesabı (ülkesi belli Yetkili İdare): yalnız kendi bayraklarındaki gemiler.
-    /// Ülkesiz Yetkili İdare (idare) için null.</summary>
+    /// <summary>İsteği yapan (ActorAsync sonrası dolu).</summary>
+    private Actor actor = null!;
+    /// <summary>Bayrak devleti hesabı: yalnız kendi bayraklarındaki gemiler; diğerleri için null.</summary>
     private string[]? flagScope;
-    private async Task<string[]?> FlagScopeAsync(ApplicationUser user, Organization org)
-    {
-        if (org.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(org.Country)) return null;
-        if (!org.IsApproved) return [];   // onaysız / askıdaki bayrak devleti hiçbir gemi görmez (H46)
-        var claims = await userManager.GetClaimsAsync(user);
-        return ConfigController.UserFlags(org.Country, claims.FirstOrDefault(c => c.Type == ConfigController.FlagsClaim)?.Value,
-            claims.Any(c => c.Type == ConfigController.ClaimPrefix + "createdBy"));
-    }
 
-    // ---- B17: rapor işlemlerinde yetki raporun DÖNEMİNDEKİ ilişkiye göre (bugüne göre değil) ----
-    // Gemiyi bırakan şirket, sorumlu olduğu dönemin (kısmi) raporunu tamamlayabilir; o dönemde atanmış doğrulayıcı doğrulayabilir.
-    private static DateOnly ReportFrom(EmissionReport r) => r.PartialFrom ?? new DateOnly(r.Period, 1, 1);
-    private static DateOnly ReportTo(EmissionReport r) => r.PartialTo ?? new DateOnly(r.Period, 12, 31);
-
-    private Task<bool> HasReportResponsibility(EmissionReport r, Guid companyId)
-    {
-        DateOnly from = ReportFrom(r), to = ReportTo(r);
-        var scope = LegalScopes.Of(r.Regime);
-        var today = Today;   // bugün aktif sorumluluk YA DA raporun dönemiyle çakışan sorumluluk
-        return db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == r.ShipId && rp.CompanyId == companyId && rp.Scope == scope
-            && ((rp.StartDate <= to && (rp.EndDate == null || rp.EndDate > from))
-                || (rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))));
-    }
-
-    private Task<bool> HasReportAssignment(EmissionReport r, Guid? verifierId)
-    {
-        DateOnly from = ReportFrom(r), to = ReportTo(r);
-        return db.VerifierAssignments.AnyAsync(a => a.ShipId == r.ShipId && a.Regime == r.Regime
-            && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
-            && ((a.StartDate <= to && (a.EndDate == null || a.EndDate > from)) || (a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))));
-    }
-
-    private Task<bool> ReportVerifierAccredited(EmissionReport r, Guid accountId)
-    {
-        DateOnly from = ReportFrom(r), to = ReportTo(r);
-        return db.VerifierAssignments.AnyAsync(a => a.ShipId == r.ShipId && a.Regime == r.Regime
-            && (a.VerifierId == accountId || a.Verifier.ParentOrganizationId == accountId)
-            && ((a.StartDate <= to && (a.EndDate == null || a.EndDate > from)) || (a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today)))
-            && db.VerifierAuthorizations.Any(va => va.VerifierId == a.VerifierId && va.Regime == r.Regime
-                && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= Today && (va.EndDate == null || va.EndDate > Today)));
-    }
+    // ---- B17: rapor işlemlerinde yetki raporun DÖNEMİNDEKİ ilişkiye göre — kurallar ReportAccess'te ----
+    private static DateOnly ReportFrom(EmissionReport r) => ReportAccess.ReportFrom(r);
+    private static DateOnly ReportTo(EmissionReport r) => ReportAccess.ReportTo(r);
+    private Task<bool> HasReportResponsibility(EmissionReport r, Guid companyId) => access.HasReportResponsibility(r, companyId);
+    private Task<bool> HasReportAssignment(EmissionReport r, Guid? verifierId) => access.HasReportAssignment(r, verifierId);
+    private Task<bool> ReportVerifierAccredited(EmissionReport r, Guid accountId) => access.ReportVerifierAccredited(r, accountId);
 
     private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) =>
         db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == LegalScopes.Of(regime)
@@ -179,52 +82,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             """, token);
 
     private static EmissionReportEvent Event(EmissionReport r, EmissionReportStatus from, EmissionReportStatus to,
-        ErTrigger trigger, string step, Organization actor, ApplicationUser user, bool rejected, string? note) => new()
-    {
-        EmissionReportId = r.Id, FromStatus = from, ToStatus = to, Trigger = trigger.ToString(), StepCode = step,
-        RevisionAfter = r.Revision, ActorOrgType = actor.Type, ActorOrgName = actor.Name, ActorUserId = user.Id,
-        Rejected = rejected, Note = note,
-    };
+        ErTrigger trigger, string step, Organization actor, ApplicationUser user, bool rejected, string? note) =>
+        ReportTransitionService.Event(r, from, to, trigger, step, actor, user, rejected, note);
 
-    /// <summary>B1: raporun o anki tam içeriği (belge sürümü / durum geçişi anında saklanır, sonradan değişmez).</summary>
-    private async Task<string> SnapshotAsync(EmissionReport r)
-    {
-        var ship = await db.Ships.AsNoTracking().FirstAsync(s => s.Id == r.ShipId);
-        var company = await db.Organizations.AsNoTracking().Where(o => o.Id == r.CompanyId).Select(o => o.Name).FirstOrDefaultAsync();
-        var equipment = await db.MeasurementEquipment.AsNoTracking()
-            .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
-        var sources = await db.EmissionSources.AsNoTracking()
-            .Where(x => x.EmissionReportId == r.Id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync();
-        // Resmî belge: raporun dayandığı sefer / liman emisyonları ve yıllık göstergeler de sürümle birlikte saklanır
-        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
-        var records = await db.CalculationRecords.AsNoTracking()
-            .Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
-            .Select(x => new { x.VoyageId, x.Total }).ToListAsync();
-        var ids = records.Select(x => x.VoyageId).Distinct().ToList();
-        var voyages = (await db.Voyages.AsNoTracking().Include(v => v.FuelEntries).Where(v => ids.Contains(v.Id)).ToListAsync())
-            .OrderBy(v => v.DepartureDate).ThenBy(v => v.DepartureTime)
-            .Select(v => new
-            {
-                v.DeparturePort, v.ArrivalPort, departure = v.DepartureDate, v.DepartureTime, arrival = v.ArrivalDate, v.ArrivalTime,
-                category = string.Join(", ", v.FuelEntries.Select(f => f.Category).Distinct()),
-                fuel = string.Join(", ", v.FuelEntries.Select(f => $"{f.FuelKey} {f.Mass.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} t")),
-                v.DistanceNm, co2eq = records.Where(x => x.VoyageId == v.Id).Sum(x => x.Total),
-            }).ToList();
-        var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking()
-            .SingleOrDefaultAsync(a => a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period) : null;
-        var figures = annual is null ? null : FleetController.ReadAnnualReportFigures(annual);
-        return System.Text.Json.JsonSerializer.Serialize(new
-        {
-            capturedAt = DateTime.UtcNow, status = r.Status.ToString(), r.Revision, regime = r.Regime.ToString(), r.Period, r.Total,
-            r.PartialFrom, r.PartialTo,
-            ship = new { ship.Imo, ship.Name, ship.Flag, ship.ShipType }, company,
-            content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
-            equipment = equipment.Select(x => new { x.Name, x.AppliedTo, x.TechnicalDescription }),
-            sources = sources.Select(EmissionSourceItem.From),
-            voyages,
-            annual = figures is null ? null : new { figures.Total, figures.DistanceNm, figures.SeaHours, figures.FuelConsumption, figures.SourceVoyages },
-        }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-    }
+    private Task<string> SnapshotAsync(EmissionReport r) => reportContent.SnapshotAsync(r);
 
     /// <summary>Raporun güncel içeriği, sürüm belgesiyle aynı biçimde (resmî PDF çıktısı için).</summary>
     [HttpGet("{id:guid}/document")]
@@ -248,50 +109,10 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         return snap is null ? NotFound(new { message = "No stored content for this version." }) : Content(snap, "application/json");
     }
 
-    /// <summary>
-    /// B25: raporun dayandığı veri, rapor oluşturulduktan sonra değişti mi? Değiştiyse kullanıcıya gösterilecek
-    /// açıklama döner (null = güncel). Yıllık kayıttan oluşan MRV raporu: dönemde yıllık kayda girmemiş sefer/liman
-    /// kaydı varsa ya da yıllık toplam rapor toplamından farklıysa bayattır. Doğrudan seferlerden oluşan rapor:
-    /// hesap kayıtlarının bugünkü toplamı rapor toplamından farklıysa bayattır.
-    /// </summary>
-    private async Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default)
-    {
-        if (r.Regime == Regime.FuelEu) return (null, null);
-        var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(a =>
-            a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period, token) : null;
-        if (annual is not null)
-        {
-            var (from, to, _) = FleetController.ReadAnnualRange(annual);
-            var included = FleetController.ReadAnnualSourceIds(annual);
-            var fuelKeys = MrvTr.Domain.Emissions.EmissionCalculator.Factors.Keys.ToArray();
-            var missing = await db.Voyages.AsNoTracking().AnyAsync(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId
-                && v.DepartureDate >= from && v.DepartureDate <= to && v.ArrivalDate >= from && v.ArrivalDate <= to
-                && v.FuelEntries.Any(f => f.Mass > 0 && fuelKeys.Contains(f.FuelKey)) && !included.Contains(v.Id), token);
-            if (missing)
-                return ("Voyage or port emissions were added or changed after the annual emissions were saved. "
-                    + "Open Annual emissions, run Automatic data filling and save, then recalculate this report.", null);
-            var current = await AnnualTotalAsync(r.ShipId, r.CompanyId, r.Period, token);
-            if (current is { } c && c != r.Total)
-                return ($"The annual emissions changed after this report was created (report total {r.Total:0.##} t, current {c:0.##} t). Recalculate the report.", c);
-            return (null, current);
-        }
-        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
-        var sum = await db.CalculationRecords.Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
-            .SumAsync(x => (decimal?)x.Total, token) ?? 0m;
-        return sum != r.Total
-            ? ($"Voyage or port emissions changed after this report was created (report total {r.Total:0.##} t, current {sum:0.##} t). Recalculate the report.", sum)
-            : (null, sum);
-    }
-
-    /// <summary>Yıllık kayıttan MRV toplamı (önceki şirketlerin aynı dönem kayıtları dahil) — oluşturma ve yeniden hesaplama ortak.</summary>
-    private async Task<decimal?> AnnualTotalAsync(Guid shipId, Guid companyId, int period, CancellationToken token)
-    {
-        var records = await db.AnnualEmissions.AsNoTracking().Where(a => a.ShipId == shipId && a.Period == period).ToListAsync(token);
-        var own = records.FirstOrDefault(a => a.CompanyId == companyId);
-        if (own is null || FleetController.ReadAnnualReportFigures(own).Total is not { } total) return null;
-        total += records.Where(a => a.CompanyId != companyId).Sum(a => FleetController.ReadAnnualReportFigures(a).Total ?? 0m);
-        return decimal.Round(total, 6, MidpointRounding.AwayFromZero);
-    }
+    private Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default) =>
+        reportContent.StaleAsync(r, token);
+    private Task<decimal?> AnnualTotalAsync(Guid shipId, Guid companyId, int period, CancellationToken token) =>
+        reportContent.AnnualTotalAsync(shipId, companyId, period, token);
 
     /// <summary>B25: şirket, Taslak / Düzeltme istendi durumundaki raporun toplamını güncel veriden yeniden hesaplatır.</summary>
     [HttpPost("{id:guid}/recalculate")]
@@ -676,99 +497,14 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
     }
 
     // ===================== S2–S14: Durum geçişleri =====================
+    /// <summary>Rapor durum geçişi — kurallar ReportTransitionService'te; burada yalnız HTTP çevirisi.</summary>
     [HttpPost("{id:guid}/transition")]
     public async Task<IActionResult> Transition(Guid id, TransitionRequest req)
     {
         var (user, org, error) = await ActorAsync();
         if (error is not null) return error;
-        if (user!.Role == OrgRole.SaltOkuyucu) return Forbid();
-
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        var report = await db.EmissionReports.FromSqlInterpolated($"""
-            SELECT * FROM "EmissionReports" WHERE "Id" = {id} FOR UPDATE
-            """).FirstOrDefaultAsync();
-        if (report is null) return NotFound();
-        // H71: aktörün göremediği kayıt yok sayılır — reddedilen deneme o kaydın geçmişine yazılmaz, varlığı da sızmaz
-        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
-
-        var trigger = req.Trigger;
-        var step = EmissionReportWorkflow.StepCode(report.Status, trigger);
-
-        // 1) Aktör yetkisi: doğru kurum türü + geçerli ilişki
-        var requiredType = EmissionReportWorkflow.ActorFor(trigger);
-        bool authorized = org!.Type == requiredType && requiredType switch
-        {
-            OrganizationType.Sirket => report.CompanyId == org.Id && await HasReportResponsibility(report, org.Id),
-            OrganizationType.Dogrulayici => await HasReportAssignment(report, org.Id),
-            // Yalnız idare (ülkesiz Yetkili İdare) idari işlem yapar; bayrak devleti raporları yalnız görüntüler
-            OrganizationType.YetkiliIdare => string.IsNullOrWhiteSpace(org.Country),
-            _ => false,
-        };
-        if (!authorized)
-            return await RejectAndCommit(StatusCodes.Status403Forbidden, "You are not authorised to perform this action.",
-                req.Note ?? "Unauthorised actor.");
-
-        if (trigger is ErTrigger.Dogrula or ErTrigger.OlumsuzSonucla
-            && !await ReportVerifierAccredited(report, org.Id))
-            return await RejectAndCommit(StatusCodes.Status403Forbidden,
-                "The emission report can only be verified when the accreditation status is Accredited.", req.Note ?? "Accreditation is not Accredited.");
-
-        // THETIS FuelEU: açık doğrulama bulgusu varken "Verified as Satisfactory" olmaz
-        if (trigger == ErTrigger.Dogrula && report.Regime == Regime.FuelEu
-            && await db.ReportFindings.AnyAsync(f => f.ReportId == report.Id && f.Status == FindingStatus.Open))
-            return await RejectAndCommit(StatusCodes.Status409Conflict,
-                "The FuelEU Report cannot be verified as satisfactory while there are open verification findings.", req.Note ?? "Open findings exist.");
-
-        // 2) Ön koşul: doğrulayıcıya göndermek için o rejimde AKTİF atama şart
-        if (trigger == ErTrigger.Gonder && !await HasReportAssignment(report, null))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, "Assign an accredited verifier for this regime first.",
-                req.Note ?? "No verifier assigned.");
-
-        // B25: dayandığı veri değişmiş rapor doğrulayıcıya gönderilemez (önce yeniden hesaplanmalı)
-        if (trigger == ErTrigger.Gonder && (await StaleAsync(report)).reason is { } stale)
-            return await RejectAndCommit(StatusCodes.Status409Conflict, stale, req.Note ?? "Report data is out of date.");
-
-        // H38 / H39: idari işlem ve yanıt gerekçe/yanıt metni ister; yanıt yalnız açık talep varken verilir
-        if (NoteRequired.Contains(trigger) && string.IsNullOrWhiteSpace(req.Note))
-            return await RejectAndCommit(StatusCodes.Status422UnprocessableEntity,
-                trigger == ErTrigger.EkBilgiYanitla ? "Please enter your response." : "Please enter the reason / content of this action.", "Metin girilmedi.");
-        if (trigger == ErTrigger.EkBilgiYanitla
-            && !InfoRequestOpen(await db.EmissionReportEvents.AsNoTracking().Where(e => e.EmissionReportId == report.Id).ToListAsync()))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, "There is no open request for additional information.", req.Note ?? "No open request.");
-
-        // 3) Geçiş tabloda tanımlı mı? (listelenmeyen → reddet + kaydet — YG-051)
-        if (!EmissionReportWorkflow.TryNext(report.Status, trigger, out var to))
-            return await RejectAndCommit(StatusCodes.Status409Conflict, $"This action is not available for a report in its current status.",
-                req.Note ?? "Invalid status change.");
-
-        var fromStatus = report.Status;
-        report.Status = to;
-        if (EmissionReportWorkflow.OpensRevision(trigger)) report.Revision += 1; // n+1 bir kez (YG-052)
-        report.UpdatedAt = DateTime.UtcNow;
-        var done = Event(report, fromStatus, to, trigger, step, org, user, false, req.Note);
-        done.Snapshot = await SnapshotAsync(report);   // B1: doğrulanan / sunulan içerik sonraki revizyonda kaybolmaz
-        db.EmissionReportEvents.Add(done);
-        await db.SaveChangesAsync();
-        if (report.Regime == Regime.FuelEu) await InvalidateIcbAsync(db, report.Id);   // THETIS: FEU raporunda işlem → ICB Invalid
-        var detail = await DetailAsync(report.Id, user, org);
-        await transaction.CommitAsync();
-        await NotifyTransitionAsync(report, trigger, req.Note);
-        return Ok(detail);
-
-        async Task<IActionResult> RejectAndCommit(int status, string message, string note)
-        {
-            var rejected = await Reject(report, trigger, step, org, user, status, message, note);
-            await transaction.CommitAsync();
-            return rejected;
-        }
-    }
-
-    private async Task<IActionResult> Reject(EmissionReport r, ErTrigger trigger, string step, Organization org,
-        ApplicationUser user, int status, string message, string note)
-    {
-        db.EmissionReportEvents.Add(Event(r, r.Status, r.Status, trigger, step, org, user, true, note));
-        await db.SaveChangesAsync();
-        return StatusCode(status, new { message, recorded = true });
+        var result = await transitions.TransitionAsync(actor, id, req.Trigger, req.Note);
+        return await result.ToHttpAsync(this, async report => Ok(await DetailAsync(report.Id, user!, org!)));
     }
 
     // ===================== Görüntüleme (rol-süzülü) =====================
@@ -833,37 +569,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         return detail is not null ? Ok(detail) : NotFound();
     }
 
-    private IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Organization org)
-    {
-        switch (org.Type)
-        {
-            case OrganizationType.Sirket:
-                return q.Where(r => r.CompanyId == org.Id);
-            case OrganizationType.Dogrulayici:
-                // B18: akreditasyonu askıya alınmış / geri çekilmiş doğrulayıcı kurum atandığı gemileri artık görmez
-                // (THETIS: Pending akreditasyonla görüntüleme sürer; değerlendirme yalnız Accredited)
-                // B17: bugün aktif atama ya da raporun dönem yılını kapsayan atama (gemi bırakılsa da o dönemin raporu doğrulanır)
-                var assigned = db.VerifierAssignments.Where(a => (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
-                    && !db.VerifierAccreditations.Any(ac => ac.VerifierId == a.VerifierId && ac.IsActive
-                        && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)));
-                // THETIS: doğrulayıcı taslak raporu da takip edebilir (salt okunur; iş akışı butonları kapalı)
-                return q.Where(r => assigned.Any(a => a.ShipId == r.ShipId && a.Regime == r.Regime
-                    && ((a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
-                        || (a.StartDate.Year <= r.Period && (a.EndDate == null || a.EndDate.Value.Year > r.Period
-                            || (a.EndDate.Value.Year == r.Period && a.EndDate.Value.DayOfYear > 1))))));
-            case OrganizationType.YetkiliIdare:
-                if (flagScope is not null)   // bayrak devleti: yalnız kendi bayrağındaki gemiler; doğrulanmış rapor ve sonrası (B20)
-                {
-                    var flags = flagScope;
-                    return q.Where(r => r.Ship.Flag != null && flags.Contains(r.Ship.Flag) && (r.Status == EmissionReportStatus.Dogrulandi
-                        || r.Status == EmissionReportStatus.IdareyeSunuldu || r.Status == EmissionReportStatus.IdariKararVerildi));
-                }
-                return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
-                    || r.Status == EmissionReportStatus.IdariKararVerildi);
-            default:
-                return q.Where(_ => false);
-        }
-    }
+    private IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Organization org) => access.Visible(q, org, flagScope);
 
     private async Task<object?> DetailAsync(Guid id, ApplicationUser user, Organization actor,
         FleetController.AnnualReportFigures? annualFigures = null)

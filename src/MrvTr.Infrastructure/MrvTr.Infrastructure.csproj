@@ -1,7 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\MrvTr.Application\MrvTr.Application.csproj" />
     <ProjectReference Include="..\MrvTr.Domain\MrvTr.Domain.csproj" />
   </ItemGroup>
 
