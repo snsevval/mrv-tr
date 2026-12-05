@@ -19,6 +19,9 @@ Sistemi sunucuya kuracak ve çalışır tutacak kişi için: kurulum, yapıland�
 | `Hosting__ExternalHttps` | Vekil sunucu varsa | Önde TLS'i karşılayan nginx / yük dengeleyici varsa `true`. Yoksa istek sınırlama herkesi tek adres sayar |
 | `Email__Smtp__Host`, `__Port`, `__User`, `__Password`, `__From`, `__EnableSsl` | **Evet** | E-posta sunucusu. Tanımlı değilse e-posta gitmez, aktivasyon e-postası "gönderilemedi" der |
 | `App__SupportEmail` | Önerilir | E-postalarda gösterilen destek adresi |
+| `Storage__Documents__Provider` | Önerilir | Belgelerin içeriği nerede: `Database` (varsayılan), `FileSystem` ya da `S3`. Belge hacmi büyüyecekse `FileSystem` / `S3` (bölüm 4) |
+| `Storage__Documents__Path` | FileSystem ise | Belge klasörü: **mutlak yol, kalıcı disk** (ör. `/var/lib/mrvtr/documents`) |
+| `Storage__Documents__S3__ServiceUrl`, `__Bucket`, `__AccessKey`, `__SecretKey`, `__Region`, `__Prefix` | S3 ise | S3 uyumlu depo. Kova önceden oluşturulmalı; `Prefix` varsayılanı `documents/` |
 | `Security__ClamAv__Host`, `__Port` | **Önerilir** | Yüklenen belgelerin virüs taraması (clamd, 3310). Tanımlıyken clamd'ye ulaşılamazsa belge kabul edilmez |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Önerilir | Ölçüm / iz toplayıcısı (ör. `http://otel-collector:4317`). Tanımlı değilse gözlemlenebilirlik kapalı |
 | `Database__MigrateOnStartup` | Hayır | `true`: açılışta göçleri uygular (tek sunucuda kabul edilebilir). Önerilen: ayrı göç adımı (aşağıda) |
@@ -41,7 +44,7 @@ docker run --rm --env-file mrv-tr.env mrv-tr:<sürüm> --migrate
 docker run -d --env-file mrv-tr.env -p 8080:8080 mrv-tr:<sürüm>
 
 # 4. Doğrulama
-curl -f https://mrv.ornek.gov.tr/api/health/ready   # {"status":"Healthy","checks":{"database":"Healthy","email-outbox":"Healthy"}}
+curl -f https://mrv.ornek.gov.tr/api/health/ready   # {"status":"Healthy","checks":{"database":"Healthy","email-outbox":"Healthy","document-storage":"Healthy"}}
 ```
 
 Yeni bir sürüme geçmeden önce **yedek alın** (bölüm 4). Göç geri alınamaz bir değişiklik içeriyorsa sürüm notunda yazar.
@@ -79,6 +82,10 @@ Yeni bir sürüme geçmeden önce **yedek alın** (bölüm 4). Göç geri alına
 3. SMTP düzelince bekleyenler kendiliğinden gider. 10 denemede gidemeyenleri yeniden denemek için:
    `UPDATE "OutgoingEmails" SET "Attempts" = 0, "NextAttemptAt" = now() WHERE "SentAt" IS NULL;`
 
+**Belge indirilemiyor ("beklenmeyen hata").** Loglarda `Document … content missing` (dosya yok) ya da `content integrity`
+(dosya değiştirilmiş / bozulmuş). Bütün belgeleri denetlemek için: `docker run --rm --env-file mrv-tr.env mrv-tr:<sürüm> --verify-documents`
+(sorunlu belgeleri listeler, sorun varsa çıkış kodu 1). Kayıp / bozuk dosya yedekten geri konur.
+
 **"Bu kaydı kim değiştirdi?"** `GET /api/admin/audit?entityType=EmissionReport&entityId=<kimlik>`: kim, ne zaman, hangi istekle, hangi alan, eski ve yeni değer.
 
 **Şüpheli giriş denemeleri.** İstek sınırlama aynı adresten dakikada 20 denemeye izin verir; Identity 5 hatalı denemede hesabı 5 dakika kilitler (ASP.NET Identity varsayılanı). Saldırı sürüyorsa kaynak adresi vekil sunucu / güvenlik duvarında engelleyin.
@@ -106,6 +113,18 @@ DATABASE_URL=postgres://kullanici:parola@db:5432/mrvtr BACKUP_DIR=/yedek RETENTI
 Tutarlı bir anlık görüntü (`pg_dump`, özel biçim) + SHA-256 + tablo satır sayıları üretir; saklama süresi dolanları siler.
 cron ile her gece çalıştırın ve yedeği **başka bir sunucuya / depolamaya** kopyalayın.
 
+### Belgeler veritabanının dışındaysa (FileSystem / S3)
+
+Veritabanı yedeği belgelerin içeriğini **kapsamaz**; belge deposu ayrıca yedeklenir:
+
+- **FileSystem:** veritabanı yedeğinden SONRA belge klasörünün kopyası (ör. `rsync -a /var/lib/mrvtr/documents/ yedek-sunucu:/yedek/belgeler/$(date +%F)/`).
+  Dosyalar yazıldıktan sonra değişmez; silinmeyen her dosya yedekte kalır.
+- **S3:** kovada sürümleme (versioning) açık olmalı ve başka bir bölgeye / depoya çoğaltılmalı.
+- Geri yüklemeden sonra: `--verify-documents` bütün belgelerin okunabildiğini ve parmak izlerinin tuttuğunu doğrular.
+
+**Veritabanından dış depoya geçiş** (bir kez): yedek alın → ayarları `FileSystem` / `S3` yapın → `--move-documents` (belge belge
+taşır, yarıda kalırsa yeniden çalıştırın) → `--verify-documents`.
+
 ### Aylık geri yükleme provası
 
 Geri yüklenmemiş yedek, yedek sayılmaz.
@@ -127,6 +146,7 @@ prova veritabanının adında `drill` geçmeyen bir hedefe yüklemeyi reddeder: 
 - [ ] HTTPS sertifikası geçerli; `Hosting__ExternalHttps` doğru
 - [ ] SMTP denendi: bir kayıt aktivasyon e-postası gerçekten ulaştı
 - [ ] ClamAV (clamd) çalışıyor; EICAR test dosyası yüklemesi reddediliyor
+- [ ] Belge deposu seçildi; FileSystem ise yol kalıcı diskte, S3 ise sürümleme açık; `--verify-documents` temiz
 - [ ] OpenTelemetry toplayıcısı bağlı, bölüm 2'deki alarmlar kurulu
 - [ ] Gece yedeği çalışıyor, yedek başka yere kopyalanıyor, bir geri yükleme provası başarılı
 - [ ] `Bootstrap__*` değişkenleri ilk kurulumdan sonra kaldırıldı

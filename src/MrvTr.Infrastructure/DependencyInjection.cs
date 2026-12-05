@@ -34,6 +34,8 @@ public static class DependencyInjection
 
         // Yüklenen dosyaların virüs taraması (Security:ClamAv:Host tanımlıysa)
         services.AddSingleton<MrvTr.Infrastructure.Files.IVirusScanner, MrvTr.Infrastructure.Files.ClamAvScanner>();
+        // Belge içeriğinin durduğu yer: Storage:Documents:Provider (Database / FileSystem / S3), KK-013
+        services.AddSingleton(sp => MrvTr.Infrastructure.Files.DocumentStorageFactory.Create(sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));
 
         // E-posta: taşıyıcı (SMTP) + kuyruğu gönderen arka plan işçisi
         services.AddSingleton<MrvTr.Infrastructure.Email.IEmailTransport, MrvTr.Infrastructure.Email.SmtpEmailTransport>();

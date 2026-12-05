@@ -48,7 +48,8 @@ public static class Security
 
         services.AddHealthChecks()
             .AddDbContextCheck<MrvTrDbContext>("database", tags: ["ready"])
-            .AddCheck<EmailOutboxHealthCheck>("email-outbox", tags: ["ready"]);
+            .AddCheck<EmailOutboxHealthCheck>("email-outbox", tags: ["ready"])
+            .AddCheck<DocumentStorageHealthCheck>("document-storage", tags: ["ready"]);
         return services;
     }
 

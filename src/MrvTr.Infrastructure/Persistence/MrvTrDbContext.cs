@@ -66,6 +66,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         // Config › Companies: hesap içinde Company ID (Ref) benzersiz · belgeler sahibine göre aranır
         builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
         builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
+        builder.Entity<StoredDocument>().Property(d => d.StorageKey).HasMaxLength(64);
+        builder.Entity<StoredDocument>().HasIndex(d => d.StorageKey).IsUnique();
+        builder.Entity<StoredDocument>().Property(d => d.Sha256).HasMaxLength(64);
         base.OnModelCreating(builder);
 
         // Denetim izi: kayda ve zamana göre sorgulanır

@@ -99,8 +99,7 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak; gemi künyesi taş�
 - İndirme her zaman ek (attachment) olarak ve `nosniff` ile: tarayıcı belgeyi sayfa olarak çalıştırmaz.
 - Virüs taraması: `Security:ClamAv:Host` (ve `Port`, 3310) tanımlıysa her dosya ClamAV ile taranır; tarayıcıya
   ulaşılamazsa dosya kabul edilmez (503). **Canlı kurulumda bir clamd servisi önerilir.**
-- **Açık konu:** belgeler hâlâ veritabanında (`StoredDocuments.Content`). Nesne depolamaya (ör. MinIO) geçiş, gerçek
-  sistemin barındırma kararıyla birlikte yapılacak; belge hacmi büyüdükçe veritabanı yedeklerini şişirir.
+- Belgelerin nerede durduğu: KK-013.
 
 ## KK-009 — Genel denetim izi
 
@@ -163,3 +162,22 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak; gemi künyesi taş�
   emisyon raporu listesi ve ayrıntısı, mesaj panosu. Geçişte `ResponseShapeTests` hiçbir alanın değişmediğini doğruladı.
 - **Sınır:** kalan işlemlerde başarılı yanıtın şeması henüz yok (anonim nesne); biçimleri yine de `response-shapes.json`'da
   rol rol yazılıdır. Rol başına farklı biçim döndüren uç noktalar (ör. `GET /api/ships`) tiplenirken ayrı tiplere bölünmeli.
+
+## KK-013 — Belge deposu ayardan seçilir, içerik parmak iziyle korunur
+
+- Yüklenen belgelerin içeriği `Storage:Documents:Provider` ile seçilen yerde durur: `Database` (varsayılan; eskisi gibi),
+  `FileSystem` (sunucu diski, `Storage:Documents:Path`) ya da `S3` (S3 uyumlu nesne deposu). Hangisinin kullanılacağı
+  kurulum yerine göre verilen bir karar olduğu için kodda değil ayardadır.
+- Veritabanında her durumda belgenin kaydı ve içeriğin **SHA-256 parmak izi** durur. Her indirmede parmak izi doğrulanır:
+  depoda (ya da veritabanında) değiştirilmiş veya kaybolmuş içerik kullanıcıya verilmez, genel hata döner ve loga yazılır
+  (`mrvtr.documents.content_failures`). Göç mevcut belgelerin parmak izini hesaplar.
+- **Sıra:** yüklemede önce içerik yazılır, sonra kayıt; kayıt yazılamazsa içerik geri silinir. Silmede önce kayıt, sonra içerik.
+  Arada kalan (kaydı olmayan) dosyaları saatlik iş siler (1 saatten eski olanları; yüklemesi sürmekte olana dokunmaz). Silinen
+  belgenin dosyası depoda kalmaz (KVKK).
+- **İşletme komutları:** `--move-documents` veritabanındaki içerikleri yapılandırılmış dış depoya taşır (yarıda kalırsa devam
+  eder, parmak izi tutmayanı taşımaz). `--verify-documents` bütün belgeleri okur ve doğrular (geri yükleme provasında da).
+- Dış depoya ulaşılamazsa `/api/health/ready` → `document-storage: Degraded` (sistemin geri kalanı çalışır).
+- **Geri alma:** içeriği dış depoda olan belge varken göç geri alınmaz (veritabanında boş içerikle kalırlardı).
+- **Render (demo):** diski kalıcı değildir; orada `FileSystem` kullanılmaz (`Database` ya da `S3`).
+- **S3 uyumluluğu:** ek sağlama toplamları yalnız gerektiğinde gönderilir (MinIO, R2 gibi depolarla uyum). Testler gerçek bir
+  S3 API sunucusuna (adobe/s3mock) karşı koşar.

@@ -34,5 +34,10 @@ public static class ProductionGuards
 
         if (string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]))
             log.LogWarning("SMTP is not configured; activation and notification emails will not be sent.");
+
+        // Belge deposu (KK-013): göreli yol uygulamanın çalışma klasörüne göre çözülür; konteyner yenilenince belgeler kaybolur
+        if (string.Equals(config["Storage:Documents:Provider"], "FileSystem", StringComparison.OrdinalIgnoreCase)
+            && !Path.IsPathFullyQualified(config["Storage:Documents:Path"] ?? ""))
+            log.LogWarning("Storage:Documents:Path should be an absolute path on a persistent volume (e.g. /var/lib/mrvtr/documents).");
     }
 }

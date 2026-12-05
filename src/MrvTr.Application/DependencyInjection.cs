@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<ConfigService>();
         services.AddScoped<CompanyConfigService>();
         services.AddScoped<DocumentService>();
+        services.AddScoped<DocumentStore>();
         services.AddScoped<AccreditationService>();
         services.AddScoped<PartnershipService>();
         services.AddScoped<AdminUserService>();

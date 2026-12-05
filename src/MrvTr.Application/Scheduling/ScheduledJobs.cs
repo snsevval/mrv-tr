@@ -15,9 +15,11 @@ namespace MrvTr.Application.Scheduling;
 /// Takvime bağlı işler — bir kullanıcının ekranı açmasını beklemeden çalışır:
 ///  • değerlendirmesinin üzerinden 1 yıl geçen izleme planı "Eskidi" olur (eskiden her okuma isteğinde yazılıyordu);
 ///  • 24 saatte etkinleştirilmeyen kayıt başvurusu silinir (kullanıcıya verilen söz + KVKK veri en aza indirme);
-///  • idareye sunulmamış MRV raporu için son tarihe 30, 14, 7 ve 1 gün kala şirkete hatırlatma (her biri bir kez).
+///  • idareye sunulmamış MRV raporu için son tarihe 30, 14, 7 ve 1 gün kala şirkete hatırlatma (her biri bir kez);
+///  • belgeler dış depodaysa kaydı silinmiş belgenin depoda kalan dosyası silinir (KK-013).
 /// </summary>
-public sealed class ScheduledJobs(MrvTrDbContext db, MonitoringPlanService plans, MessageBoard board, ILogger<ScheduledJobs> log)
+public sealed class ScheduledJobs(MrvTrDbContext db, MonitoringPlanService plans, MessageBoard board,
+    MrvTr.Application.Configuration.DocumentStore documents, ILogger<ScheduledJobs> log)
 {
     public static readonly int[] ReminderDays = [30, 14, 7, 1];
 
@@ -30,6 +32,7 @@ public sealed class ScheduledJobs(MrvTrDbContext db, MonitoringPlanService plans
         var purged = await PurgeExpiredRegistrationsAsync(token);
         var reminded = await SendReportDeadlineRemindersAsync(today, token);
         if (purged + reminded > 0) log.LogInformation("Scheduled jobs: {Purged} expired registrations removed, {Reminded} deadline reminders sent", purged, reminded);
+        await documents.SweepOrphansAsync(token);
     }
 
     public Task<int> PurgeExpiredRegistrationsAsync(CancellationToken token)

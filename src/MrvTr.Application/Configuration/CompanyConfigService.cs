@@ -14,7 +14,7 @@ namespace MrvTr.Application.Configuration;
 /// THETIS Config › Companies — şirket hesabının MRV şirketleri sunucuda (önceden tarayıcıda tutuluyordu).
 /// Okuma: hesabın tüm kullanıcıları. Yazma: kayıtlı (self register) kullanıcı; "created user" ve salt okuyucu yazamaz.
 /// </summary>
-public sealed class CompanyConfigService(UserManager<ApplicationUser> userManager, MrvTrDbContext db)
+public sealed class CompanyConfigService(UserManager<ApplicationUser> userManager, MrvTrDbContext db, DocumentStore documentStore)
 {
     private static Result<object> Ok(object value) => Result<object>.Success(value);
     private static Result<object> Ok() => Result<object>.Success(Nothing.Value);
@@ -118,9 +118,12 @@ public sealed class CompanyConfigService(UserManager<ApplicationUser> userManage
         if (await db.VerifierPartnerships.AnyAsync(p => p.CompanyId == org!.Id && p.CompanyRef == companyRef
                 && (p.Status == PartnershipStatus.Pending || p.Status == PartnershipStatus.Established)))
             return Error.Conflict("The company has active verifier partnerships and cannot be deleted.");
-        db.StoredDocuments.RemoveRange(db.StoredDocuments.Where(d => d.OrgId == org!.Id && d.OwnerType == "company" && d.OwnerKey == companyRef));
+        // şirketin belgeleri de silinir (tam kayıt: denetim izi silinen belgenin bilgilerini doğru yazsın)
+        var documents = await db.StoredDocuments.Where(d => d.OrgId == org!.Id && d.OwnerType == "company" && d.OwnerKey == companyRef).ToListAsync();
+        db.StoredDocuments.RemoveRange(documents);
         db.ConfigCompanies.Remove(c);
         await db.SaveChangesAsync();
+        await documentStore.DeleteContentAsync(documents.Select(d => d.StorageKey));
         return Ok(new { deleted = true });
     }
 

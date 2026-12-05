@@ -19,6 +19,7 @@ public static class Telemetry
     public static readonly Counter<long> LoginFailures = Meter.CreateCounter<long>("mrvtr.login.failures", description: "Başarısız giriş denemesi");
     public static readonly Counter<long> ConcurrencyConflicts = Meter.CreateCounter<long>("mrvtr.concurrency.conflicts", description: "Eşzamanlı düzenleme çakışması (412)");
     public static readonly Counter<long> DocumentsRejected = Meter.CreateCounter<long>("mrvtr.documents.rejected", description: "Reddedilen belge yüklemesi (reason)");
+    public static readonly Counter<long> DocumentContentFailures = Meter.CreateCounter<long>("mrvtr.documents.content_failures", description: "Okunamayan belge içeriği (problem: missing / integrity)");
 
     /// <summary>Kuyrukta bekleyen e-posta (gönderici her turda günceller).</summary>
     public static long PendingEmails;

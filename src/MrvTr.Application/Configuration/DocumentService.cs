@@ -14,7 +14,8 @@ namespace MrvTr.Application.Configuration;
 /// Belgeler (Config › Companies › Documents, Config › Verifiers › Documents): dosya sunucuda saklanır, en fazla 10 MB.
 /// Sahip: "company" + şirket Ref'i (şirket hesabı) · "verifier" + doğrulayıcı kurum Id'si (doğrulayıcı hesabı).
 /// </summary>
-public sealed class DocumentService(UserManager<ApplicationUser> userManager, MrvTrDbContext db, MrvTr.Infrastructure.Files.IVirusScanner scanner)
+public sealed class DocumentService(UserManager<ApplicationUser> userManager, MrvTrDbContext db, MrvTr.Infrastructure.Files.IVirusScanner scanner,
+    DocumentStore store)
 {
     private static Result<object> Ok(object value) => Result<object>.Success(value);
     private static Result<object> Ok() => Result<object>.Success(Nothing.Value);
@@ -75,10 +76,13 @@ public sealed class DocumentService(UserManager<ApplicationUser> userManager, Mr
         {
             OrgId = org!.Id, OwnerType = ownerType, OwnerKey = owner, FileName = name.Length > 250 ? name[..250] : name,
             ContentType = contentType!,
-            Size = file.Length, Content = content, UploadedBy = me!.FullName ?? me.UserName ?? "",
+            Size = file.Length, UploadedBy = me!.FullName ?? me.UserName ?? "",
         };
+        // İçerik önce yerine (veritabanı ya da dış depo), sonra kayıt; kayıt yazılamazsa dış depodaki dosya geri alınır
+        await store.PutAsync(d, content, CancellationToken.None);
         db.StoredDocuments.Add(d);
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch { await store.UndoPutAsync(d); throw; }
         return Ok(new { d.Id, name = d.FileName, at = d.UploadedAt, by = d.UploadedBy, d.Size });
     }
     public async Task<Result<object>> Download(Actor actor, Guid id)
@@ -86,7 +90,9 @@ public sealed class DocumentService(UserManager<ApplicationUser> userManager, Mr
         var me = actor.User;
         if (me is null) return Error.Forbidden();
         var d = await db.StoredDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.OrgId == me.OrganizationId);
-        return d is null ? Error.NotFound() : Ok(new FileDownload(d.Content, d.ContentType, d.FileName));
+        if (d is null) return Error.NotFound();
+        // parmak izi doğrulanır: depoda değiştirilmiş / bozulmuş içerik kullanıcıya verilmez (DocumentContentException → 500)
+        return Ok(new FileDownload(await store.ReadAsync(d, CancellationToken.None), d.ContentType, d.FileName));
     }
     public async Task<Result<object>> Delete(Actor actor, Guid id)
     {
@@ -97,6 +103,7 @@ public sealed class DocumentService(UserManager<ApplicationUser> userManager, Mr
         if (d is null) return Error.NotFound();
         db.StoredDocuments.Remove(d);
         await db.SaveChangesAsync();
+        await store.DeleteContentAsync([d.StorageKey]);   // kayıt silindikten sonra dış depodaki dosya
         return Ok(new { deleted = true });
     }
 }

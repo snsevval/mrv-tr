@@ -77,6 +77,30 @@ if (args.Contains("--migrate"))
     return;
 }
 
+// Belge deposu işletme komutları (KK-013, docs/operations.md):
+//  --move-documents   veritabanındaki belge içeriklerini yapılandırılmış dış depoya (FileSystem / S3) taşır; yarıda kalırsa devam eder
+//  --verify-documents her belgenin içeriğini okur ve SHA-256 parmak izini doğrular; sorun varsa çıkış kodu 1
+if (args.Contains("--move-documents") || args.Contains("--verify-documents"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var store = scope.ServiceProvider.GetRequiredService<MrvTr.Application.Configuration.DocumentStore>();
+    if (args.Contains("--move-documents"))
+    {
+        var (moved, skipped) = await store.MoveToStorageAsync(CancellationToken.None);
+        app.Logger.LogInformation("Moved {Moved} documents to {Provider} storage; {Skipped} skipped (fingerprint mismatch, see errors above)",
+            moved, store.Provider, skipped);
+        if (skipped > 0) Environment.ExitCode = 1;
+    }
+    else
+    {
+        var (count, problems) = await store.VerifyAllAsync(CancellationToken.None);
+        foreach (var p in problems) app.Logger.LogError("Document problem: {Problem}", p);
+        app.Logger.LogInformation("Verified {Count} documents in {Provider} storage: {Problems} problems", count, store.Provider, problems.Count);
+        if (problems.Count > 0) Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
 var bootstrap = app.Configuration.GetSection("Bootstrap");
 var provisionFirstCompany = bootstrap.GetValue<bool>("Enabled") || !string.IsNullOrEmpty(bootstrap["Password"]);

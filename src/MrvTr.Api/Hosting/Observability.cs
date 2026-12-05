@@ -54,3 +54,15 @@ public sealed class EmailOutboxHealthCheck(MrvTrDbContext db) : IHealthCheck
             : HealthCheckResult.Healthy(data: data);
     }
 }
+
+/// <summary>
+/// Belge deposu (KK-013): dış depoya (disk / S3) ulaşılamıyorsa "Degraded". Belge yükleme / indirme çalışmaz ama sistemin
+/// geri kalanı çalışır; yük dengeleyici sunucuyu trafikten çıkarmaz.
+/// </summary>
+public sealed class DocumentStorageHealthCheck(MrvTr.Infrastructure.Files.IDocumentStorage storage) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken token = default) =>
+        await storage.IsAvailableAsync(token)
+            ? HealthCheckResult.Healthy(storage.Provider)
+            : HealthCheckResult.Degraded($"{storage.Provider} document storage is not reachable");
+}
