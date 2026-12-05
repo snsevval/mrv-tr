@@ -1,3 +1,4 @@
+using MrvTr.Application.Reports;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
@@ -23,14 +24,9 @@ public partial class EmissionReportsController
     /// H41: DoC yalnız raporun GÜNCEL doğrulamasına ait en son VR için geçerlidir. Rapor revizyona açıldıysa ya da
     /// sonradan yeni VR üretildiyse önceki DoC "Invalid" olur (geçerli görünmez).
     /// </summary>
-    internal static string? DocStatusFor(VerificationReport? v, bool current, DateOnly today) =>
-        v is { Status: VerificationReportStatus.Satisfactory, DocIssueDate: not null }
-            ? !current ? "Invalid" : v.DocExpiryDate >= today ? "Valid" : "Expired"
-            : null;
-
-    private static readonly string[] RevisionTriggers = [nameof(ErTrigger.YenidenDuzenle), nameof(ErTrigger.DuzeltmeIste)];
-    private static readonly EmissionReportStatus[] VerifiedStatuses =
-        [EmissionReportStatus.Dogrulandi, EmissionReportStatus.IdareyeSunuldu, EmissionReportStatus.IdariKararVerildi];
+    internal static string? DocStatusFor(VerificationReport? v, bool current, DateOnly today) => VerificationRules.DocStatusFor(v, current, today);
+    private static string[] RevisionTriggers => VerificationRules.RevisionTriggers;
+    private static EmissionReportStatus[] VerifiedStatuses => VerificationRules.VerifiedStatuses;
 
     /// <summary>Bu VR raporun güncel doğrulamasına mı ait? (en son sürüm + sonrasında revizyon açılmamış + rapor doğrulanmış durumda)</summary>
     private async Task<bool> IsCurrentVrAsync(VerificationReport v)

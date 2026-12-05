@@ -1,3 +1,4 @@
+using MrvTr.Application.Sources;
 using System.ComponentModel.DataAnnotations;
 using MrvTr.Domain;
 
@@ -16,11 +17,3 @@ public record MeasurementEquipmentInput(
     };
 }
 
-internal record MeasurementEquipmentItem(Guid Id, string Name, string AppliedTo, string TechnicalDescription)
-{
-    internal static MeasurementEquipmentItem From(MeasurementEquipment equipment) =>
-        new(equipment.Id, equipment.Name, equipment.AppliedTo, equipment.TechnicalDescription);
-
-    internal static (string Name, string AppliedTo, string TechnicalDescription) Key(MeasurementEquipment equipment) =>
-        (equipment.Name.ToUpperInvariant(), equipment.AppliedTo.ToUpperInvariant(), equipment.TechnicalDescription.ToUpperInvariant());
-}

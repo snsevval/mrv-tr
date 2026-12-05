@@ -26,7 +26,7 @@ namespace MrvTr.Api.Controllers;
 [ApiController]
 [Route("api/emission-reports")]
 public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Services.ActorResolver actors,
-    ReportAccess access, ReportTransitionService transitions, ReportContent reportContent) : ControllerBase
+    ReportAccess access, ReportTransitionService transitions, ReportContent reportContent, ReportQueries queries) : ControllerBase
 {
     // Rapor geçişinin kuralları servis katmanında (MrvTr.Application.Reports.ReportTransitionService),
     // bildirimler MrvTr.Api.Services.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
@@ -93,22 +93,18 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
     [HttpGet("{id:guid}/document")]
     public async Task<IActionResult> CurrentDocument(Guid id)
     {
-        var (_, org, error) = await ActorAsync();
+        var (_, _, error) = await ActorAsync();
         if (error is not null) return error;
-        var report = await Visible(db.EmissionReports, org!).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
-        return report is null ? NotFound() : Content(await SnapshotAsync(report), "application/json");
+        return await (await queries.DocumentAsync(actor, id)).ToHttpAsync(this, json => Task.FromResult<IActionResult>(Content(json, "application/json")));
     }
 
     /// <summary>B1: belge sürümünün / geçişin saklanan içeriği (rapor görünürlüğüne bağlı).</summary>
     [HttpGet("{id:guid}/versions/{eventId:guid}")]
     public async Task<IActionResult> VersionSnapshot(Guid id, Guid eventId)
     {
-        var (_, org, error) = await ActorAsync();
+        var (_, _, error) = await ActorAsync();
         if (error is not null) return error;
-        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
-        var snap = await db.EmissionReportEvents.AsNoTracking()
-            .Where(e => e.Id == eventId && e.EmissionReportId == id && !e.Rejected).Select(e => e.Snapshot).FirstOrDefaultAsync();
-        return snap is null ? NotFound(new { message = "No stored content for this version." }) : Content(snap, "application/json");
+        return await (await queries.VersionSnapshotAsync(actor, id, eventId)).ToHttpAsync(this, json => Task.FromResult<IActionResult>(Content(json, "application/json")));
     }
 
     private Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default) =>
@@ -509,134 +505,26 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
         return await result.ToHttpAsync(this, async report => Ok(await DetailAsync(report.Id, user!, org!)));
     }
 
-    // ===================== Görüntüleme (rol-süzülü) =====================
+    // ===================== Görüntüleme (rol-süzülü) — ReportQueries =====================
     [HttpGet]
     public async Task<IActionResult> List()
     {
-        var (_, org, error) = await ActorAsync();
+        var (_, _, error) = await ActorAsync();
         if (error is not null) return error;
-
-        var plans = await Visible(db.EmissionReports.Include(r => r.Ship), org!)
-            .OrderByDescending(r => r.UpdatedAt).Select(r => new
-            {
-                r.Id, r.ShipId, r.CompanyId, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
-                r.Period, r.Revision, status = r.Status.ToString(), r.Total, r.UpdatedAt, r.PartialFrom, r.PartialTo,
-            }).ToListAsync();
-        // Kısmi rapor: aynı şirketin o dönemki yıllık kaydı tam yılı kapsamıyorsa tarih aralığı (THETIS My Fleet)
-        var shipIds = plans.Select(p => p.ShipId).Distinct().ToList();
-        var annual = await db.AnnualEmissions.AsNoTracking().Where(a => shipIds.Contains(a.ShipId)).ToListAsync();
-        var reportIds = plans.Select(p => p.Id).ToList();
-        var lastVr = (await db.VerificationReports.AsNoTracking().Where(v => reportIds.Contains(v.ReportId)).ToListAsync())
-            .GroupBy(v => v.ReportId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.Version).First());
-        var today = TurkeyTime.Today;
-        // H41: son revizyon açılış anı (DoC bundan önce üretildiyse geçersiz)
-        var revisedAt = (await db.EmissionReportEvents.AsNoTracking()
-                .Where(e => reportIds.Contains(e.EmissionReportId) && !e.Rejected && RevisionTriggers.Contains(e.Trigger))
-                .GroupBy(e => e.EmissionReportId).Select(g => new { g.Key, at = g.Max(e => e.At) }).ToListAsync())
-            .ToDictionary(x => x.Key, x => x.at);
-        var reports = plans.Select(p =>
-        {
-            var record = p.regime == nameof(Regime.Mrv)
-                ? annual.FirstOrDefault(a => a.ShipId == p.ShipId && a.CompanyId == p.CompanyId && a.Period == p.Period) : null;
-            var range = record is null ? ((DateOnly, DateOnly, bool)?)null : AnnualRecords.Range(record);
-            var partial = range is { Item3: true };
-            var status = Enum.Parse<EmissionReportStatus>(p.status);
-            lastVr.TryGetValue(p.Id, out var vr);
-            var vrCurrent = vr is not null && VerifiedStatuses.Contains(status)
-                && !(revisedAt.TryGetValue(p.Id, out var rev) && rev > vr.CreatedAt);
-            return new
-            {
-                p.Id, p.imo, p.shipName, p.regime, p.Period, p.Revision, p.status, p.Total, p.UpdatedAt,
-                partialFrom = partial ? range!.Value.Item1 : p.PartialFrom,
-                partialTo = partial ? range!.Value.Item2 : p.PartialTo,
-                // H41: VR yalnız raporun güncel doğrulamasına aitse durumunu taşır; Not Compliant / revizyon sonrası
-                // durum rapordan türetilir ve eski DoC tarihleri gösterilmez
-                vrStatus = vrCurrent ? vr!.Status.ToString() : vr is null ? null : VerificationReport.StatusFor(status).ToString(),
-                vrVersion = vr?.Version,
-                docStatus = DocStatusFor(vr, vrCurrent, today),
-                docIssueDate = vrCurrent && vr!.Status == VerificationReportStatus.Satisfactory ? vr.DocIssueDate : null,
-                docExpiryDate = vrCurrent && vr!.Status == VerificationReportStatus.Satisfactory ? vr.DocExpiryDate : null,
-            };
-        }).ToList();
-        return Ok(new { count = reports.Count, reports });
+        return Ok(await queries.ListAsync(actor));
     }
 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
-        var (user, org, error) = await ActorAsync();
+        var (_, _, error) = await ActorAsync();
         if (error is not null) return error;
-        if (!await Visible(db.EmissionReports, org!).AnyAsync(r => r.Id == id)) return NotFound();
-        var detail = await DetailAsync(id, user!, org!);
-        return detail is not null ? Ok(detail) : NotFound();
+        return await (await queries.GetAsync(actor, id)).ToHttpAsync(this, detail => Task.FromResult<IActionResult>(Ok(detail)));
     }
 
     private IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Organization org) => access.Visible(q, org, flagScope);
 
-    private async Task<object?> DetailAsync(Guid id, ApplicationUser user, Organization actor,
-        AnnualReportFigures? annualFigures = null)
-    {
-        var r = await db.EmissionReports.Include(x => x.Ship).Include(x => x.Company).Include(x => x.Events)
-            .FirstOrDefaultAsync(x => x.Id == id);
-        if (r is null) return null;
-
-        if (annualFigures is null && r.Regime == Regime.Mrv)
-        {
-            var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
-                record.ShipId == r.ShipId && record.CompanyId == r.CompanyId && record.Period == r.Period &&
-                record.RecordedAt <= r.UpdatedAt);
-            if (annual is not null)
-            {
-                var figures = AnnualRecords.ReportFigures(annual);
-                if (figures.Total is { } total && decimal.Round(total, 6, MidpointRounding.AwayFromZero) == r.Total)
-                    annualFigures = figures;
-            }
-        }
-
-        var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
-        var sourceVoyages = annualFigures?.SourceVoyages ?? await db.CalculationRecords
-            .CountAsync(c => voyageIds.Contains(c.VoyageId) && c.Regime == r.Regime && c.Period == r.Period);
-        var verifier = await db.VerifierAssignments.AsNoTracking()
-            .Where(a => a.ShipId == r.ShipId && a.Regime == r.Regime &&
-                a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
-            .OrderByDescending(a => a.StartDate).ThenBy(a => a.Id)
-            .Select(a => a.Verifier.Name).FirstOrDefaultAsync();
-        var canEditEquipment = r.IsEditable && actor.Type == OrganizationType.Sirket &&
-            r.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
-            await HasReportResponsibility(r, actor.Id);
-        var canDelete = canEditEquipment && (r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi);
-        var equipment = await db.MeasurementEquipment.AsNoTracking()
-            .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
-            .Select(item => new MeasurementEquipmentItem(item.Id, item.Name, item.AppliedTo, item.TechnicalDescription))
-            .ToListAsync();
-        var sources = (await db.EmissionSources.AsNoTracking()
-            .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
-            .ToListAsync()).Select(EmissionSourceItem.From);
-        return new
-        {
-            r.Id, imo = r.Ship.Imo, shipName = r.Ship.Name, regime = r.Regime.ToString(),
-            company = r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag, canDelete,
-            equipment, sources, canEditEquipment,
-            r.Period, r.Revision, status = r.Status.ToString(), r.Total, editable = r.IsEditable,
-            stale = r.IsEditable ? (await StaleAsync(r)).reason : null,
-            r.PartialFrom, r.PartialTo,
-            content = r.ContentJson is null ? null : System.Text.Json.Nodes.JsonNode.Parse(r.ContentJson),
-            sourceVoyages,
-            distanceNm = annualFigures?.DistanceNm, seaHours = annualFigures?.SeaHours,
-            fuelConsumption = annualFigures?.FuelConsumption,
-            r.CreatedAt, r.UpdatedAt,
-            availableTriggers = EmissionReportWorkflow.TriggersFrom(r.Status)
-                .Where(t => EmissionReportWorkflow.ActorFor(t) == actor.Type)
-                .Where(t => actor.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(actor.Country))
-                .Where(t => t != ErTrigger.EkBilgiYanitla || InfoRequestOpen(r.Events))
-                .Select(t => t.ToString()),
-            infoRequestOpen = InfoRequestOpen(r.Events),
-            events = r.Events.OrderBy(e => e.At).Select(e => new
-            {
-                e.Id, hasSnapshot = e.Snapshot != null,
-                from = e.FromStatus.ToString(), to = e.ToStatus.ToString(), e.Trigger, e.StepCode, e.RevisionAfter,
-                actorOrgType = e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At,
-            }),
-        };
-    }
+    /// <summary>Rapor detayı (aktör: isteği yapan). Görünürlüğü çağıran denetler.</summary>
+    private Task<ReportDetail?> DetailAsync(Guid id, ApplicationUser user, Organization org, AnnualReportFigures? annualFigures = null) =>
+        queries.DetailAsync(id, new Actor(user, org, flagScope), annualFigures);
 }

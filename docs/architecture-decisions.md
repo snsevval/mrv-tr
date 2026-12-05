@@ -54,7 +54,8 @@ test kırmızıya döner.
 |---|---|
 | Emisyon raporu durum geçişi | ✅ `ReportTransitionService` |
 | Emisyon raporu görünürlük / ilişki kuralları | ✅ `ReportAccess` (controller'daki eski metotlar buraya yönlenir) |
-| Emisyon raporunun geri kalanı | Sırada |
+| Emisyon raporu okuma (liste, detay, belge, sürüm) | ✅ `ReportQueries`; yanıtlar tipli (`ReportViews.cs`), alanları `ApiContractTests` sabitler |
+| Emisyon raporunun geri kalanı (komutlar, tablolar, bulgular, ICB, VR) | Sırada |
 | İzleme planı | Bekliyor (bayrak kapsamı kodu `ActorResolver`'a bağlanacak) |
 | Yıllık emisyon kaydının biçimi ve okunması | ✅ `Application/Annual/AnnualRecord.cs` (biçim `AnnualRecordFormatTests` ile korunur) |
 | Filo, yıllık emisyon uç noktaları | Bekliyor |
