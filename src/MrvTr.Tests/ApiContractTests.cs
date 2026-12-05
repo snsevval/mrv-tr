@@ -45,6 +45,20 @@ public class ApiContractTests(PostgresApiFactory factory) : IClassFixture<Postgr
     ];
 
     [Fact]
+    public async Task Fleet_responses_keep_their_fields()
+    {
+        var sirket = await LoginAsync("sirket");
+        var fleet = JsonDocument.Parse(await sirket.GetStringAsync("/api/fleet/ships")).RootElement;
+        AssertKeys(fleet, ["count", "ships", "formerShips"], "Filom");
+        var voyages = JsonDocument.Parse(await sirket.GetStringAsync("/api/fleet/ships/9308182/voyages")).RootElement;
+        AssertKeys(voyages, ["count", "voyages"], "Seferler");
+        var annual = JsonDocument.Parse(await sirket.GetStringAsync("/api/fleet/ships/9308182/annual-emissions")).RootElement;
+        AssertKeys(annual, ["items", "availablePeriods", "previousReports"], "Yıllık emisyonlar");
+        var lookup = JsonDocument.Parse(await sirket.GetStringAsync("/api/fleet/ships/lookup/9238064")).RootElement;
+        AssertKeys(lookup, ["found"], "Gemi sorgusu");
+    }
+
+    [Fact]
     public async Task Monitoring_plan_responses_keep_their_fields()
     {
         var sirket = await LoginAsync("sirket");
