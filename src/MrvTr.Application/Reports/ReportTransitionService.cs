@@ -14,7 +14,7 @@ namespace MrvTr.Application.Reports;
 /// Listelenmeyen / izinsiz geçiş reddedilir ama olay günlüğüne kaydedilir (YG-051); revizyon (n+1) yalnız yetkili
 /// düzeltme geçişlerinde bir kez açılır (YG-052); gönderimde içerik kilitlenir.
 /// </summary>
-public sealed class ReportTransitionService(MrvTrDbContext db, ReportAccess access, IReportContent content, IReportNotifier notifier)
+public sealed class ReportTransitionService(MrvTrDbContext db, ReportAccess access, ReportContent content, IReportNotifier notifier)
 {
     /// <summary>H38 / H39: idari işlemler ve şirketin yanıtı içerik (gerekçe / yanıt metni) ister.</summary>
     public static readonly ErTrigger[] NoteRequired =

@@ -43,7 +43,7 @@ public class ReportTransitionServiceTests(PostgresApiFactory factory) : IClassFi
         var user = await db.Users.SingleAsync(u => u.UserName == userName);
         var org = await db.Organizations.SingleAsync(o => o.Id == user.OrganizationId);
         var service = new ReportTransitionService(db, scope.ServiceProvider.GetRequiredService<ReportAccess>(),
-            scope.ServiceProvider.GetRequiredService<IReportContent>(), notifier);
+            scope.ServiceProvider.GetRequiredService<ReportContent>(), notifier);
         return (service, new Actor(user, org), db);
     }
 

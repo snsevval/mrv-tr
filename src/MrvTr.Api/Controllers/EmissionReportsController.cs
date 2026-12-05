@@ -1,3 +1,5 @@
+using MrvTr.Application.Annual;
+using MrvTr.Application.Sources;
 using MrvTr.Api.Hosting;
 using MrvTr.Application.Common;
 using MrvTr.Application.Reports;
@@ -24,7 +26,7 @@ namespace MrvTr.Api.Controllers;
 [ApiController]
 [Route("api/emission-reports")]
 public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Services.ActorResolver actors,
-    ReportAccess access, ReportTransitionService transitions, MrvTr.Api.Services.ReportContent reportContent) : ControllerBase
+    ReportAccess access, ReportTransitionService transitions, ReportContent reportContent) : ControllerBase
 {
     // Rapor geçişinin kuralları servis katmanında (MrvTr.Application.Reports.ReportTransitionService),
     // bildirimler MrvTr.Api.Services.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
@@ -183,7 +185,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
                 reportId = duplicate.CompanyId == org.Id ? (Guid?)duplicate.Id : null });
 
         decimal total;
-        FleetController.AnnualReportFigures? annualFigures = null;
+        AnnualReportFigures? annualFigures = null;
         if (req.FromAnnual)
         {
             var annual = await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(record =>
@@ -191,7 +193,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
             if (annual is null)
                 return UnprocessableEntity(new { message = "Save the annual emissions record of this period before creating the report." });
 
-            annualFigures = FleetController.ReadAnnualReportFigures(annual);
+            annualFigures = AnnualRecords.ReportFigures(annual);
             if (annualFigures.Total is not { } annualTotal)
                 return UnprocessableEntity(new { message = "Complete the missing gas values to calculate the annual MRV total." });
 
@@ -199,7 +201,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
             // yıllık kayıtlarını da toplar (MRV = tüm dönem). ETS yalnız kendi şirketinin sorumluluğundadır.
             var others = await db.AnnualEmissions.AsNoTracking().Where(record =>
                 record.ShipId == period.ShipId && record.CompanyId != org.Id && record.Period == req.Period).ToListAsync(token);
-            foreach (var other in others.Select(FleetController.ReadAnnualReportFigures))
+            foreach (var other in others.Select(AnnualRecords.ReportFigures))
             {
                 annualTotal += other.Total ?? 0m;
                 annualFigures = annualFigures with
@@ -536,7 +538,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
         {
             var record = p.regime == nameof(Regime.Mrv)
                 ? annual.FirstOrDefault(a => a.ShipId == p.ShipId && a.CompanyId == p.CompanyId && a.Period == p.Period) : null;
-            var range = record is null ? ((DateOnly, DateOnly, bool)?)null : FleetController.ReadAnnualRange(record);
+            var range = record is null ? ((DateOnly, DateOnly, bool)?)null : AnnualRecords.Range(record);
             var partial = range is { Item3: true };
             var status = Enum.Parse<EmissionReportStatus>(p.status);
             lastVr.TryGetValue(p.Id, out var vr);
@@ -572,7 +574,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
     private IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Organization org) => access.Visible(q, org, flagScope);
 
     private async Task<object?> DetailAsync(Guid id, ApplicationUser user, Organization actor,
-        FleetController.AnnualReportFigures? annualFigures = null)
+        AnnualReportFigures? annualFigures = null)
     {
         var r = await db.EmissionReports.Include(x => x.Ship).Include(x => x.Company).Include(x => x.Events)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -585,7 +587,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
                 record.RecordedAt <= r.UpdatedAt);
             if (annual is not null)
             {
-                var figures = FleetController.ReadAnnualReportFigures(annual);
+                var figures = AnnualRecords.ReportFigures(annual);
                 if (figures.Total is { } total && decimal.Round(total, 6, MidpointRounding.AwayFromZero) == r.Total)
                     annualFigures = figures;
             }

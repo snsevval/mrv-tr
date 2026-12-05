@@ -315,7 +315,7 @@ public partial class FleetController : ControllerBase
         var partials = partialReports.Select(r =>
         {
             var rec = annual.FirstOrDefault(a => a.CompanyId == r.CompanyId && a.Period == r.Period);
-            var range = rec is null ? ((DateOnly, DateOnly, bool)?)null : ReadAnnualRange(rec);
+            var range = rec is null ? ((DateOnly, DateOnly, bool)?)null : MrvTr.Application.Annual.AnnualRecords.Range(rec);
             return new { r.Period, r.company, r.status, fromDate = range?.Item1, toDate = range?.Item2 };
         }).ToList();
         // Add ship preview: ISM Company sütunu = geminin son sorumlu şirketi

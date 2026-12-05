@@ -1,17 +1,14 @@
 using Microsoft.EntityFrameworkCore;
-using MrvTr.Api.Controllers;
-using MrvTr.Application.Reports;
+using MrvTr.Application.Annual;
+using MrvTr.Application.Sources;
 using MrvTr.Domain;
 using MrvTr.Domain.Reporting;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Reports;
 
-/// <summary>
-/// <see cref="IReportContent"/> uygulaması — GEÇİCİ olarak Api'de: yıllık emisyon kaydını okuyan kod
-/// (FleetController.AnnualEmissions) servis katmanına taşınınca bu sınıf da oraya taşınacak.
-/// </summary>
-public sealed class ReportContent(MrvTrDbContext db) : IReportContent
+/// <summary>Raporun içeriğine dair hesaplar: anlık kopya ve "dayandığı veri değişti mi?" denetimi.</summary>
+public sealed class ReportContent(MrvTrDbContext db)
 {
     /// <summary>B1: raporun o anki tam içeriği (belge sürümü / durum geçişi anında saklanır, sonradan değişmez).</summary>
     public async Task<string> SnapshotAsync(EmissionReport r)
@@ -39,7 +36,7 @@ public sealed class ReportContent(MrvTrDbContext db) : IReportContent
             }).ToList();
         var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking()
             .SingleOrDefaultAsync(a => a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period) : null;
-        var figures = annual is null ? null : FleetController.ReadAnnualReportFigures(annual);
+        var figures = annual is null ? null : AnnualRecords.ReportFigures(annual);
         return System.Text.Json.JsonSerializer.Serialize(new
         {
             capturedAt = DateTime.UtcNow, status = r.Status.ToString(), r.Revision, regime = r.Regime.ToString(), r.Period, r.Total,
@@ -68,8 +65,8 @@ public sealed class ReportContent(MrvTrDbContext db) : IReportContent
             a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period, token) : null;
         if (annual is not null)
         {
-            var (from, to, _) = FleetController.ReadAnnualRange(annual);
-            var included = FleetController.ReadAnnualSourceIds(annual);
+            var (from, to, _) = AnnualRecords.Range(annual);
+            var included = AnnualRecords.SourceIds(annual);
             var fuelKeys = MrvTr.Domain.Emissions.EmissionCalculator.Factors.Keys.ToArray();
             var missing = await db.Voyages.AsNoTracking().AnyAsync(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId
                 && v.DepartureDate >= from && v.DepartureDate <= to && v.ArrivalDate >= from && v.ArrivalDate <= to
@@ -95,8 +92,8 @@ public sealed class ReportContent(MrvTrDbContext db) : IReportContent
     {
         var records = await db.AnnualEmissions.AsNoTracking().Where(a => a.ShipId == shipId && a.Period == period).ToListAsync(token);
         var own = records.FirstOrDefault(a => a.CompanyId == companyId);
-        if (own is null || FleetController.ReadAnnualReportFigures(own).Total is not { } total) return null;
-        total += records.Where(a => a.CompanyId != companyId).Sum(a => FleetController.ReadAnnualReportFigures(a).Total ?? 0m);
+        if (own is null || AnnualRecords.ReportFigures(own).Total is not { } total) return null;
+        total += records.Where(a => a.CompanyId != companyId).Sum(a => AnnualRecords.ReportFigures(a).Total ?? 0m);
         return decimal.Round(total, 6, MidpointRounding.AwayFromZero);
     }
 }

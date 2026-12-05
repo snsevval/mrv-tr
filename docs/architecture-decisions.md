@@ -39,7 +39,7 @@ Api uygular (`Application/Reports/Ports.cs`):
 | Port | Uygulama | Durum |
 |---|---|---|
 | `IReportNotifier` | `Api/Services/ReportNotifier.cs` | Kalıcı. Outbox geldiğinde onunla değiştirilecek. |
-| `IReportContent` | `Api/Services/ReportContent.cs` | **Geçici.** Yıllık emisyon kaydını okuyan kod `FleetController`'da; servis katmanına taşınınca port kaldırılacak. |
+| ~~`IReportContent`~~ | — | Kaldırıldı: yıllık kayıt okuma kodu servis katmanına taşındı, `ReportContent` artık doğrudan `Application/Reports`'ta. |
 
 ## KK-004 — Yetki kuralları tek yerde, testle korunur
 
@@ -56,9 +56,18 @@ test kırmızıya döner.
 | Emisyon raporu görünürlük / ilişki kuralları | ✅ `ReportAccess` (controller'daki eski metotlar buraya yönlenir) |
 | Emisyon raporunun geri kalanı | Sırada |
 | İzleme planı | Bekliyor (bayrak kapsamı kodu `ActorResolver`'a bağlanacak) |
-| Filo, yıllık emisyonlar | Bekliyor (`IReportContent` geçici portu bununla kalkacak) |
+| Yıllık emisyon kaydının biçimi ve okunması | ✅ `Application/Annual/AnnualRecord.cs` (biçim `AnnualRecordFormatTests` ile korunur) |
+| Filo, yıllık emisyon uç noktaları | Bekliyor |
 | Ortaklık, yapılandırma, yönetici, mesajlar, giriş | Bekliyor |
 
 **Bilinen sıra hatası (taşınırken düzeltilecek):** `PUT api/config/companies/{ref}` ve
 `PUT api/monitoring-plans/{id}/sections/{key}` girdiyi kayıt sahipliğinden önce doğruluyor. Veri sızmıyor, ama doğru sıra
 önce "bu kayıt senin mi?", sonra "girdi doğru mu?".
+
+## KK-005 — Veritabanında JSON olarak saklanan biçimler servis katmanında tanımlanır
+
+Yıllık emisyon kaydı (`AnnualEmission.Payload`) veritabanında JSON olarak durur. Biçimini tanımlayan tipler eskiden
+`FleetController`'ın içindeydi: resmî verinin biçimi bir HTTP controller'ında tanımlanmıştı. Artık
+`Application/Annual/AnnualRecord.cs`'te. **Bu tiplerde bir alanın adını değiştirmek mevcut kayıtları okunamaz yapar;**
+`AnnualRecordFormatTests` alan adlarını sabitler. Ad değişikliği ancak bir veri göçüyle yapılır. (Uzun vadede resmî ve
+sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
