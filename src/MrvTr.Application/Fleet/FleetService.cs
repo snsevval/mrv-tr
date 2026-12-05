@@ -812,6 +812,14 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     /// Sefer için DEĞİŞMEZ girdi anlık görüntüsü (YG-042) + rejim başına kalıcı hesaplama kaydı
     /// (aktif rejim profili sürümüne bağlı; YG-041/045). Yeni kayıtlar context'e eklenir (SaveChanges çağıran yapar).
     /// </summary>
+    /// <summary>Tarihte geçerli onaylı profil (en yeni); tarih bütün profillerden eskiyse ilk profil (KK-010).</summary>
+    private static RegimeProfile? RegimeProfileAt(List<RegimeProfile> approved, Regime r, DateOnly at) =>
+        approved.Where(p => p.Regime == r && p.ValidFrom <= at && (p.ValidTo == null || p.ValidTo > at))
+            .OrderByDescending(p => p.ValidFrom).ThenByDescending(p => p.Version).FirstOrDefault()
+        ?? approved.Where(p => p.Regime == r).OrderBy(p => p.ValidFrom).ThenBy(p => p.Version).FirstOrDefault();
+
+    private static EmissionCalculator.Gwp GwpOf(RegimeProfile? p) => p is null ? EmissionCalculator.Gwp.Ar5 : new(p.GwpCh4, p.GwpN2o);
+
     private async Task<List<CalculationRecord>> BuildCalculationRecordsAsync(Voyage voyage, int year, bool ice)
     {
         var payload = JsonSerializer.Serialize(new
@@ -827,16 +835,12 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         // Seferin tarihinde (varış) geçerli, onaylı rejim profili — BUGÜNÜN değil. Hesap o profilin GWP değerleriyle yapılır:
         // kayıttaki profil ile sonuç her zaman tutarlıdır. Sefer bütün profillerden eskiyse sistemin ilk profili uygulanır.
         var approved = await db.RegimeProfiles.Where(p => p.Approved).ToListAsync();
-        var at = voyage.ArrivalDate;
-        RegimeProfile? ProfileFor(Regime r) =>
-            approved.Where(p => p.Regime == r && p.ValidFrom <= at && (p.ValidTo == null || p.ValidTo > at))
-                .OrderByDescending(p => p.ValidFrom).ThenByDescending(p => p.Version).FirstOrDefault()
-            ?? approved.Where(p => p.Regime == r).OrderBy(p => p.ValidFrom).ThenBy(p => p.Version).FirstOrDefault();
+        RegimeProfile? ProfileFor(Regime r) => RegimeProfileAt(approved, r, voyage.ArrivalDate);
         var scopeNote = string.Join(" + ", voyage.FuelEntries.Select(f => f.Category).Distinct());
 
         var records = new List<CalculationRecord>();
         foreach (var rr in VoyageEmissions.Compute(voyage, year, ice, r =>
-            ProfileFor(Enum.Parse<Regime>(r)) is { } p ? new EmissionCalculator.Gwp(p.GwpCh4, p.GwpN2o) : EmissionCalculator.Gwp.Ar5))
+            GwpOf(ProfileFor(Enum.Parse<Regime>(r)))))
         {
             var regime = Enum.Parse<Regime>(rr.Regime);
             var profile = ProfileFor(regime);

@@ -278,12 +278,15 @@ public sealed partial class FleetService
     {
         var sourceIds = sources.Select(voyage => voyage.Id).ToArray();
         var iceSources = await FindAnnualIceSourcesAsync(sourceIds, token);
+        // Dönemin (kaydın bitiş tarihi) rejim profillerinin GWP değerleri — sefer hesabıyla aynı kural (KK-010)
+        var approved = await db.RegimeProfiles.Where(p => p.Approved).ToListAsync(token);
+        var gwp = (Mrv: GwpOf(RegimeProfileAt(approved, Regime.Mrv, to)), Ets: GwpOf(RegimeProfileAt(approved, Regime.Ets, to)));
         var automaticRows = sources
             .SelectMany(voyage => voyage.FuelEntries.Where(fuel => fuel.Mass > 0 && EmissionCalculator.Factors.ContainsKey(fuel.FuelKey)),
                 (voyage, fuel) => CalculateAnnualRow(
                     new FuelLine(fuel.FuelKey, fuel.Mass, fuel.Machine, fuel.Category, fuel.RedII),
                     period, iceSources.Contains(voyage.Id),
-                    fuel.PortActivity ?? voyage.PortActivity ?? (fuel.Category == InPortCategory ? "Port call" : "Voyage")))
+                    fuel.PortActivity ?? voyage.PortActivity ?? (fuel.Category == InPortCategory ? "Port call" : "Voyage"), gwp))
             .GroupBy(row => new { row.FuelKey, row.SourceClass, row.Category, row.Activity })
             .Select(group => group.First() with
             {
@@ -295,7 +298,7 @@ public sealed partial class FleetService
             .OrderBy(row => row.Activity).ThenBy(row => row.FuelKey).ThenBy(row => row.SourceClass).ThenBy(row => row.Category);
         var manualDetails = manualRows.Select(row => CalculateAnnualRow(
             new FuelLine(row.FuelKey!, row.Mass, row.Machine!, row.Category!), period, false,
-            row.Activity ?? row.Category!, row));
+            row.Activity ?? row.Category!, gwp, row));
 
         return new AnnualDetails(period, from, to, partial, discriminateIce, sourceIds,
             automaticRows.Concat(manualDetails).ToArray(), manualRows,
@@ -332,10 +335,10 @@ public sealed partial class FleetService
     }
 
     private static AnnualEmissionRow CalculateAnnualRow(
-        FuelLine line, int period, bool ice, string activity, AnnualManualRow? manual = null)
+        FuelLine line, int period, bool ice, string activity, (EmissionCalculator.Gwp Mrv, EmissionCalculator.Gwp Ets) gwp, AnnualManualRow? manual = null)
     {
-        var emissions = EmissionCalculator.Mrv(line);
-        var ets = EmissionCalculator.EtsBreakdown(emissions, line, period, ice);
+        var emissions = EmissionCalculator.Mrv(line, gwp.Mrv);
+        var ets = EmissionCalculator.EtsBreakdown(emissions, line, period, ice, gwp.Ets);   // kütleler GWP'den bağımsız; CO₂e ETS profiliyle
         return new AnnualEmissionRow(line.FuelKey, line.Mass, line.Machine, line.Category, activity,
             FuelConsumption, manual?.SourceType, manual?.SourceName, manual?.Diff, "Default",
             emissions.Co2e, ets.Co2e, emissions.Co2, manual is not null, AnnualGas.From(emissions), AnnualGas.From(ets));

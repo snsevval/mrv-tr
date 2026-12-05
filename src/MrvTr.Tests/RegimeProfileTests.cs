@@ -69,4 +69,41 @@ public class RegimeProfileTests(PostgresApiFactory factory) : IClassFixture<Post
             Assert.NotEqual(march.Total, july.Total);
         }
     }
+
+    [Fact]
+    public async Task Annual_record_is_calculated_with_the_profile_valid_for_its_period()
+    {
+        var gwp = new EmissionCalculator.Gwp(31m, 265m);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MrvTrDbContext>();
+            foreach (var regime in new[] { Regime.Mrv, Regime.Ets })
+                db.RegimeProfiles.Add(new RegimeProfile
+                {
+                    Regime = regime, Version = 3, RuleVersion = $"{regime}-2027", MethodVersion = "EmissionCalculator-1.1", FactorSource = "test",
+                    GwpCh4 = gwp.Ch4, GwpN2o = gwp.N2o, ValidFrom = new DateOnly(2027, 1, 1), PreparedBy = "a", ApprovedBy = "b", Approved = true,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var client = factory.CreateClient();
+        (await client.PostAsJsonAsync("/api/auth/login", new { username = "sirket", password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/fleet/ships/9308182/voyages", new
+        {
+            departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = "2027-03-01", arrivalDate = "2027-03-05", distanceNm = 1000, seaHours = 80,
+            etsYear = 2027, iceClass = false, fuels = new[] { new { fuelKey = "HFO", mass = 100m, category = "EU–EU" } },
+        })).EnsureSuccessStatusCode();
+
+        var preview = await client.PostAsJsonAsync("/api/fleet/ships/9308182/annual-emissions/preview",
+            new { period = 2027, fromDate = "2027-01-01", toDate = "2027-12-31" });
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        var row = System.Text.Json.JsonDocument.Parse(await preview.Content.ReadAsStringAsync()).RootElement.GetProperty("rows")
+            .EnumerateArray().Single(r => r.GetProperty("fuelKey").GetString() == "HFO");
+
+        var line = new FuelLine("HFO", 100m, "Not applicable", "EU–EU");
+        var expectedMrv = EmissionCalculator.Mrv(line, gwp);
+        Assert.Equal(expectedMrv.Co2e, row.GetProperty("mrv").GetDecimal());   // 2027 kaydı: profil 3 (CH₄ GWP 31), AR5 değil
+        Assert.NotEqual(EmissionCalculator.Mrv(line).Co2e, row.GetProperty("mrv").GetDecimal());
+        Assert.Equal(EmissionCalculator.EtsBreakdown(expectedMrv, line, 2027, false, gwp).Co2e, row.GetProperty("ets").GetDecimal());
+    }
 }

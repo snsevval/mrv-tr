@@ -129,5 +129,4 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
 - **Bilinçli tercih:** yakıt emisyon faktörleri, metan kayması ve ETS kademe oranları **kodda** kalır (hesap motoru testleriyle
   korunur, kod incelemesinden geçer); hangi kod sürümüyle hesaplandığı profilin `MethodVersion` alanında kayıtlıdır. Bu değerler
   değişirse yeni kod sürümü + yeni profil yayımlanır; geçmiş hesap kayıtları kendi sonuçlarını korur.
-- **Kalan iş:** yıllık emisyon kaydı ekranındaki hesap (FleetService.Annual) henüz profil GWP'sini değil AR5 varsayılanını
-  kullanır (bugünkü tüm profillerle aynı değer). Yeni GWP'li bir profil onaylanmadan önce bu yol da profile bağlanmalı.
+- Yıllık emisyon kaydı (FleetService.Annual) da aynı kuralla hesaplanır: kaydın dönem bitişinde geçerli onaylı profilin GWP değerleri.
