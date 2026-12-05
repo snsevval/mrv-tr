@@ -16,6 +16,8 @@ public enum ErrorKind
     Invalid,
     /// <summary>İstek biçimsel olarak hatalı (ör. geçersiz bölüm anahtarı) — HTTP 400.</summary>
     BadRequest,
+    /// <summary>Dış hizmet (ör. e-posta sunucusu) şu an kullanılamıyor — HTTP 503.</summary>
+    Unavailable,
 }
 
 /// <param name="Recorded">Reddedilen deneme kaydın geçmişine yazıldı (denetim izi).</param>
@@ -27,6 +29,7 @@ public sealed record Error(ErrorKind Kind, string? Message = null, bool Recorded
     public static Error Conflict(string message) => new(ErrorKind.Conflict, message);
     public static Error Invalid(string message) => new(ErrorKind.Invalid, message);
     public static Error BadRequest(string message) => new(ErrorKind.BadRequest, message);
+    public static Error Unavailable(string message) => new(ErrorKind.Unavailable, message);
 }
 
 /// <summary>Ya değer ya hata. Servisler istisna fırlatmak yerine beklenen başarısızlıkları böyle döndürür.</summary>
@@ -54,3 +57,9 @@ public sealed record Nothing
 {
     public static readonly Nothing Value = new();
 }
+
+/// <summary>Yüklenen dosya (HTTP'den bağımsız): ad, tür, boyut ve içeriği okuyan akış.</summary>
+public sealed record IncomingFile(string FileName, string? ContentType, long Length, Func<Stream> OpenReadStream);
+
+/// <summary>İndirilecek dosya (Api: dosya yanıtı).</summary>
+public sealed record FileDownload(byte[] Content, string ContentType, string FileName);

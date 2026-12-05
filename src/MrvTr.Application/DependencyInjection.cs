@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using MrvTr.Application.Administration;
+using MrvTr.Application.Configuration;
+using MrvTr.Application.Emissions;
 using MrvTr.Application.Fleet;
+using MrvTr.Application.Partnerships;
 using MrvTr.Application.Messaging;
 using MrvTr.Application.Plans;
 using MrvTr.Application.Reports;
@@ -22,6 +26,16 @@ public static class DependencyInjection
         services.AddScoped<ReportVerification>();
         services.AddScoped<MonitoringPlanService>();
         services.AddScoped<FleetService>();
+        services.AddScoped<ShipQueryService>();
+        services.AddScoped<ConfigService>();
+        services.AddScoped<CompanyConfigService>();
+        services.AddScoped<DocumentService>();
+        services.AddScoped<AccreditationService>();
+        services.AddScoped<PartnershipService>();
+        services.AddScoped<AdminUserService>();
+        services.AddScoped<FlagStateService>();
+        services.AddScoped<MessageService>();
+        services.AddScoped<EmissionService>();
         return services;
     }
 }

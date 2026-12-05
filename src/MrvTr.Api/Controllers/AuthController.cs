@@ -43,7 +43,7 @@ public class AuthController(
         if (!result.Succeeded)
             return UnprocessableEntity(new { message = result.Errors.Any(e => e.Code == "PasswordMismatch")
                 ? "The current password is not correct." : string.Join(" ", result.Errors.Select(e => e.Description)) });
-        var must = (await userManager.GetClaimsAsync(user)).Where(c => c.Type == ConfigController.MustChangePasswordClaim).ToList();
+        var must = (await userManager.GetClaimsAsync(user)).Where(c => c.Type == MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim).ToList();
         if (must.Count > 0) await userManager.RemoveClaimsAsync(user, must);
         await signInManager.RefreshSignInAsync(user);
         return Ok(await BuildMe(user));
@@ -60,12 +60,12 @@ public class AuthController(
 
         // Config > Users: son kullanma tarihi geçmiş kullanıcı giriş yapamaz
         var claims = await userManager.GetClaimsAsync(user);
-        var expiry = claims.FirstOrDefault(c => c.Type == ConfigController.ExpiryClaim)?.Value;
+        var expiry = claims.FirstOrDefault(c => c.Type == MrvTr.Application.Configuration.ConfigService.ExpiryClaim)?.Value;
         if (expiry is not null && string.CompareOrdinal(expiry, TurkeyTime.Today.ToString("yyyy-MM-dd")) < 0)
             return Unauthorized(new { message = "Your user account has expired." });
 
         // E2: kurum yöneticisinin pasifleştirdiği kullanıcı giriş yapamaz
-        if (claims.Any(c => c.Type == ConfigController.DeactivatedClaim)
+        if (claims.Any(c => c.Type == MrvTr.Application.Configuration.ConfigService.DeactivatedClaim)
             && await userManager.CheckPasswordAsync(user, request.Password))
             return StatusCode(403, new { message = "Your user account has been deactivated by the administrator of your organisation. Please contact your administrator." });
 
@@ -80,21 +80,21 @@ public class AuthController(
         if (account is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare, IsApproved: false })
         {
             await signInManager.SignOutAsync();
-            if (claims.Any(c => c.Type == ConfigController.SuspendedClaim))
+            if (claims.Any(c => c.Type == MrvTr.Application.Configuration.ConfigService.SuspendedClaim))
                 return StatusCode(403, new { message = "Your Flag State account has been suspended by the System Administrator." });
             return StatusCode(403, new { message = "Your Flag State account has not yet been confirmed by the System Administrator. You will be informed by email once your legal mandate is confirmed." });
         }
 
         // H50: sistem yöneticisinin askıya aldığı hesap giriş yapamaz
-        if (claims.Any(c => c.Type == ConfigController.SuspendedClaim))
+        if (claims.Any(c => c.Type == MrvTr.Application.Configuration.ConfigService.SuspendedClaim))
         {
             await signInManager.SignOutAsync();
             return StatusCode(403, new { message = "Your account has been suspended by the System Administrator. Please contact the support team." });
         }
 
         // Last Login (Config > Users listesi için)
-        var now = new System.Security.Claims.Claim(ConfigController.LastLoginClaim, DateTime.UtcNow.ToString("o"));
-        var last = claims.FirstOrDefault(c => c.Type == ConfigController.LastLoginClaim);
+        var now = new System.Security.Claims.Claim(MrvTr.Application.Configuration.ConfigService.LastLoginClaim, DateTime.UtcNow.ToString("o"));
+        var last = claims.FirstOrDefault(c => c.Type == MrvTr.Application.Configuration.ConfigService.LastLoginClaim);
         if (last is null) await userManager.AddClaimAsync(user, now);
         else await userManager.ReplaceClaimAsync(user, last, now);
 
@@ -131,7 +131,7 @@ public class AuthController(
         if (user is null)
             return Unauthorized();
         // H50: oturum açıkken askıya alınan kullanıcı bir sonraki ekran geçişinde çıkarılır
-        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && (c.ClaimType == ConfigController.SuspendedClaim || c.ClaimType == ConfigController.DeactivatedClaim)))
+        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && (c.ClaimType == MrvTr.Application.Configuration.ConfigService.SuspendedClaim || c.ClaimType == MrvTr.Application.Configuration.ConfigService.DeactivatedClaim)))
         {
             await signInManager.SignOutAsync();
             return Unauthorized();
@@ -146,24 +146,24 @@ public class AuthController(
         var org = await db.Organizations.FindAsync(user.OrganizationId);
         // kullanıcının kendi şehir / ülkesi (Config özeti) — profil claim'leri
         var profile = await db.UserClaims.Where(c => c.UserId == user.Id
-                && (c.ClaimType == ConfigController.ClaimPrefix + "city" || c.ClaimType == ConfigController.ClaimPrefix + "country"))
+                && (c.ClaimType == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "city" || c.ClaimType == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "country"))
             .Select(c => new { c.ClaimType, c.ClaimValue }).ToListAsync();
-        string? P(string k) => profile.FirstOrDefault(c => c.ClaimType == ConfigController.ClaimPrefix + k)?.ClaimValue;
+        string? P(string k) => profile.FirstOrDefault(c => c.ClaimType == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + k)?.ClaimValue;
         var isVerifier = org is not null && org.Type == MrvTr.Domain.OrganizationType.Dogrulayici;
         var verifierCompanies = isVerifier
-            ? await ConfigController.VerifierCompanies(db, org!.Id)
+            ? await MrvTr.Application.Configuration.ConfigService.VerifierCompanies(db, org!.Id)
                 .Select(o => db.VerifierAccreditations.Any(a => a.VerifierId == o.Id))
                 .ToListAsync()
             : new List<bool>();
         var flags = await db.UserClaims.Where(c => c.UserId == user.Id
-                && (c.ClaimType == ConfigController.MustChangePasswordClaim || c.ClaimType == ConfigController.ClaimPrefix + "createdBy"))
+                && (c.ClaimType == MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim || c.ClaimType == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"))
             .Select(c => c.ClaimType).ToListAsync();
         return new
         {
             // Config > Users > Add User: "Request new password at next login"
-            mustChangePassword = flags.Contains(ConfigController.MustChangePasswordClaim),
+            mustChangePassword = flags.Contains(MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim),
             // "created user": ortaklık kuramaz, diğer kullanıcıları yönetemez
-            createdUser = flags.Contains(ConfigController.ClaimPrefix + "createdBy"),
+            createdUser = flags.Contains(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"),
             city = P("city"),
             country = P("country"),
             userId = user.Id,

@@ -28,6 +28,7 @@ public static class ResultHttp
             (ErrorKind.Conflict, _) => c.StatusCode(StatusCodes.Status409Conflict, body),
             (ErrorKind.Invalid, _) => c.StatusCode(StatusCodes.Status422UnprocessableEntity, body),
             (ErrorKind.BadRequest, _) => c.BadRequest(body),
+            (ErrorKind.Unavailable, _) => c.StatusCode(StatusCodes.Status503ServiceUnavailable, body),
             _ => throw new ArgumentOutOfRangeException(nameof(error), error.Kind, null),
         };
     }
@@ -37,6 +38,7 @@ public static class ResultHttp
     {
         CreatedAt created => c.Created(created.Location, created.Body),
         Nothing => c.NoContent(),
+        FileDownload file => c.File(file.Content, file.ContentType, file.FileName),
         var value => c.Ok(value),
     };
 

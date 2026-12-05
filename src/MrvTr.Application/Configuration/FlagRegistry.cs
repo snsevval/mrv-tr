@@ -1,4 +1,4 @@
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Configuration;
 
 /// <summary>
 /// THETIS Flag State: bir ülkenin birden fazla bayrağı (sicili) olabilir; ör. France → France, French Polynesia (FR),

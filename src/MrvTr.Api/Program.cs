@@ -130,7 +130,7 @@ app.UseRateLimiter();
 app.Use(async (ctx, next) =>
 {
     if (ctx.User.Identity?.IsAuthenticated == true
-        && ctx.User.HasClaim(c => c.Type == MrvTr.Api.Controllers.ConfigController.MustChangePasswordClaim)
+        && ctx.User.HasClaim(c => c.Type == MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim)
         && ctx.Request.Path.StartsWithSegments("/api")
         && !ctx.Request.Path.StartsWithSegments("/api/auth"))
     {

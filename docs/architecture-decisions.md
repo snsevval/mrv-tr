@@ -58,10 +58,11 @@ test kırmızıya döner.
 | Emisyon raporunun geri kalanı (komutlar, tablolar, bulgular, ICB, VR) | ✅ ReportCommands, ReportTables, ReportFindings, ReportIcb, ReportVerification |
 | İzleme planı + XML içe aktarım | ✅ `MonitoringPlanService` (bayrak kapsamının ikinci kopyası silindi; yanıtlar henüz anonim nesne, alanları `ApiContractTests` sabitler) |
 | Yıllık emisyon kaydının biçimi ve okunması | ✅ `Application/Annual/AnnualRecord.cs` (biçim `AnnualRecordFormatTests` ile korunur) |
-| Filo, yıllık emisyon uç noktaları | Bekliyor |
-| Ortaklık, yapılandırma, yönetici, mesajlar, giriş | Bekliyor |
+| Filo, yıllık emisyon uç noktaları | ✅ `FleetService` |
+| Ortaklık, yapılandırma, şirketler, belgeler, akreditasyon, yönetici, bayrak devletleri, mesajlar, gemi sorgusu, hesaplama | ✅ ilgili servisler (`Application/Partnerships`, `Configuration`, `Administration`, `Fleet`, `Emissions`) |
+| Giriş / çıkış, kayıt, parola kurtarma, sağlık, genel bilgi | **Bilinçli olarak Api'de**: oturum çerezi ve istek adresiyle (aktivasyon / sıfırlama bağlantısı) çalışırlar, iş verisi taşımazlar |
 
-**Bilinen sıra hatası (taşınırken düzeltilecek):** `PUT api/config/companies/{ref}` girdiyi kayıt sahipliğinden önce doğruluyor (MP bölüm kaydetmedeki aynı hata düzeltildi). Veri sızmıyor, ama doğru sıra
+**Sıra hataları düzeltildi:** şirket güncelleme ve MP bölüm kaydetme artık önce kayıt sahipliğini, sonra girdiyi denetler. Veri sızmıyor, ama doğru sıra
 önce "bu kayıt senin mi?", sonra "girdi doğru mu?".
 
 ## KK-005 — Veritabanında JSON olarak saklanan biçimler servis katmanında tanımlanır
@@ -71,3 +72,10 @@ Yıllık emisyon kaydı (`AnnualEmission.Payload`) veritabanında JSON olarak du
 `Application/Annual/AnnualRecord.cs`'te. **Bu tiplerde bir alanın adını değiştirmek mevcut kayıtları okunamaz yapar;**
 `AnnualRecordFormatTests` alan adlarını sabitler. Ad değişikliği ancak bir veri göçüyle yapılır. (Uzun vadede resmî ve
 sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
+
+## KK-006 — Altyapı ve paylaşılan servisler
+
+- E-posta gönderici `Infrastructure/Email`: HTTP bilmez (isteğin dili başlık değeri olarak gelir).
+- Mesaj panosu ve bildirimciler `Application`'da; bildirim portları (`IReportNotifier`, `IPlanNotifier`) outbox için yerinde.
+- Servis HTTP'yi bilmeden özel yanıtları ifade eder: `CreatedAt` (201), `Nothing` (204), `FileDownload` (dosya), `IncomingFile` (yükleme); `Api/Hosting/ResultHttp.cs` çevirir.
+- Yanıt gövdeleri rapor modülünde tipli kayıtlar, diğer modüllerde henüz anonim nesne; alanları `ApiContractTests` sabitler. Tipli kayıtlara geçiş, OpenAPI dokümanıyla birlikte yapılacak.
