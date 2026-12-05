@@ -173,5 +173,14 @@
   "Could not be saved.": "Kaydedilemedi.",
   "The PDF could not be generated.": "PDF oluşturulamadı.",
   "The PDF font could not be loaded.": "PDF yazı tipi yüklenemedi.",
-  "Generating PDF…": "PDF oluşturuluyor…"
+  "Generating PDF…": "PDF oluşturuluyor…",
+  "Your user account has been deactivated by the administrator of your organisation. Please contact your administrator.": "Kullanıcı hesabınız kurumunuzun yöneticisi tarafından pasifleştirildi. Lütfen kurum yöneticinize başvurun.",
+  "Only the administrator of your organisation can deactivate users.": "Kullanıcıları yalnız kurumunuzun yöneticisi pasifleştirebilir.",
+  "You cannot deactivate your own account.": "Kendi hesabınızı pasifleştiremezsiniz.",
+  "The user is already deactivated.": "Kullanıcı zaten pasif.",
+  "The user is not deactivated.": "Kullanıcı pasif değil.",
+  "This accreditation record has been deactivated. Reactivate it before editing.": "Bu akreditasyon kaydı pasifleştirilmiş. Düzenlemeden önce yeniden etkinleştirin.",
+  "This accreditation record is already deactivated.": "Bu akreditasyon kaydı zaten pasif.",
+  "This accreditation record is not deactivated.": "Bu akreditasyon kaydı pasif değil.",
+  "This accreditation record has been deactivated by the verifier.": "Bu akreditasyon kaydı doğrulayıcı tarafından pasifleştirilmiş."
 }

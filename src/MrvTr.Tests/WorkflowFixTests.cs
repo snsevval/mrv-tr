@@ -131,7 +131,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await T(idare, "EkBilgiIste", null)).StatusCode);
         var before = factory.Mail?.Sent.Count ?? 0;
         (await T(idare, "EkBilgiIste", "Please provide bunker delivery notes.")).EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("additional information requested"));
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("ek bilgi istedi"));
         Assert.Contains("EkBilgiYanitla", Triggers(diger));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await T(diger, "EkBilgiYanitla", "")).StatusCode);
         (await T(diger, "EkBilgiYanitla", "BDNs uploaded to Docs.")).EnsureSuccessStatusCode();
@@ -215,7 +215,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var before = factory.Mail?.Sent.Count ?? 0;
         (await dogrulayici.PostAsJsonAsync($"/api/emission-reports/{id}/transition",
             new { trigger = "DuzeltmeIste", note = "ER document version generated|Verifier|Fuel consumption of AE1 is missing." })).EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("returned to the company"));
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("şirkete iade edildi"));
         var ev = J(await sirket.GetStringAsync($"/api/emission-reports/{id}")).GetProperty("events").EnumerateArray()
             .Last(e => e.GetProperty("trigger").GetString() == "DuzeltmeIste");
         Assert.Contains("Fuel consumption of AE1 is missing.", ev.GetProperty("note").GetString());
@@ -236,7 +236,7 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         var before = factory.Mail?.Sent.Count ?? 0;
         (await c.PostAsJsonAsync("/api/registration/activate", new { token = link[(link.LastIndexOf('/') + 1)..], username = "h47pt",
             password = "Deneme!123", retypePassword = "Deneme!123" })).EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("New Flag State account pending confirmation"));
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.Subject.Contains("Onay bekleyen yeni Bayrak Devleti hesabı"));
     }
 
     /// <summary>Gece 00:00–03:00 arasında da Türkiye'nin günü kullanılır.</summary>

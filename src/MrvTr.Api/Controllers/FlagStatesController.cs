@@ -72,10 +72,12 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
             await userManager.AddClaimAsync(u, new System.Security.Claims.Claim(ConfigController.ConfirmedByClaim,
                 $"{admin?.FullName ?? admin?.UserName ?? "System Administrator"}|{DateTime.UtcNow:o}"));
         foreach (var u in await db.Users.Where(x => x.OrganizationId == id && x.Email != null).ToListAsync())
-            await mail.SendAsync(u.Email!, "[MRV-TR] Flag state account confirmed",
-                $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>"
-                + $"<p>System Administrator has confirmed your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
-                + "You can now log in in MRV-TR.</p><p>This is an automatic email and replies will not be received.</p>");
+            await mail.SendAsync(u.Email!, new("[MRV-TR] Flag state account confirmed", "[MRV-TR] Bayrak Devleti hesabı onaylandı"),
+                MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName)
+                + new MrvTr.Api.Services.EmailSender.L(
+                    $"<p>System Administrator has confirmed your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). You can now log in in MRV-TR.</p>",
+                    $"<p>Sistem Yöneticisi, {System.Net.WebUtility.HtmlEncode(org.Country ?? "")} bayrağının temsilcisi olarak yasal yetkinizi onayladı. Artık MRV-TR'ye giriş yapabilirsiniz.</p>")
+                + MrvTr.Api.Services.EmailSender.NoReply);
         await board.ToOrganizationAsync(id, MessageLevel.Info, $"The System Administrator has confirmed your legal mandate as representative of {org.Country}'s flag(s).");
         return Ok(new { confirmed = true });
     }
@@ -83,11 +85,10 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
     private async Task<Organization?> FlagOrg(Guid id) =>
         await db.Organizations.FirstOrDefaultAsync(o => o.Id == id && o.Type == OrganizationType.YetkiliIdare && o.Country != null && o.Country != "");
 
-    private async Task Notify(Guid orgId, string subject, string body)
+    private async Task Notify(Guid orgId, MrvTr.Api.Services.EmailSender.L subject, MrvTr.Api.Services.EmailSender.L body)
     {
         foreach (var u in await db.Users.Where(x => x.OrganizationId == orgId && x.Email != null).ToListAsync())
-            await mail.SendAsync(u.Email!, subject, $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>{body}"
-                + "<p>This is an automatic email and replies will not be received.</p>");
+            await mail.SendAsync(u.Email!, subject, MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName) + body + MrvTr.Api.Services.EmailSender.NoReply);
     }
 
     private async Task<bool> IsSuspended(Guid orgId)
@@ -105,9 +106,11 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
         if (org is null) return NotFound();
         if (org.IsApproved || await IsSuspended(id))
             return Conflict(new { message = "Only applications pending confirmation can be rejected. Suspend a confirmed account instead." });
-        await Notify(id, "[MRV-TR] Flag state account not confirmed",
-            $"<p>System Administrator could not confirm your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
-            + "Your registration has been rejected and the account removed.</p>");
+        await Notify(id, new("[MRV-TR] Flag state account not confirmed", "[MRV-TR] Bayrak Devleti hesabı onaylanmadı"),
+            new($"<p>System Administrator could not confirm your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). "
+                + "Your registration has been rejected and the account removed.</p>",
+                $"<p>Sistem Yöneticisi, {System.Net.WebUtility.HtmlEncode(org.Country ?? "")} bayrağının temsilcisi olarak yasal yetkinizi onaylayamadı. "
+                + "Kaydınız reddedildi ve hesabınız silindi.</p>"));
         foreach (var u in await db.Users.Where(x => x.OrganizationId == id).ToListAsync()) await userManager.DeleteAsync(u);
         db.Organizations.Remove(org);
         await db.SaveChangesAsync();
@@ -129,8 +132,9 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
             await userManager.AddClaimAsync(u, new System.Security.Claims.Claim(ConfigController.SuspendedClaim, DateTime.UtcNow.ToString("o")));
             await userManager.UpdateSecurityStampAsync(u);   // açık oturumlar geçersiz olur
         }
-        await Notify(id, "[MRV-TR] Flag state account suspended",
-            "<p>Your Flag State account in MRV-TR has been suspended by the System Administrator. You can no longer log in.</p>");
+        await Notify(id, new("[MRV-TR] Flag state account suspended", "[MRV-TR] Bayrak Devleti hesabı askıya alındı"),
+            new("<p>Your Flag State account in MRV-TR has been suspended by the System Administrator. You can no longer log in.</p>",
+                "<p>MRV-TR'deki Bayrak Devleti hesabınız Sistem Yöneticisi tarafından askıya alındı. Artık giriş yapamazsınız.</p>"));
         return Ok(new { suspended = true });
     }
 
@@ -147,8 +151,9 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
         db.UserClaims.RemoveRange(claims);
         org.IsApproved = true;
         await db.SaveChangesAsync();
-        await Notify(id, "[MRV-TR] Flag state account reactivated",
-            "<p>Your Flag State account in MRV-TR has been reactivated by the System Administrator. You can now log in again.</p>");
+        await Notify(id, new("[MRV-TR] Flag state account reactivated", "[MRV-TR] Bayrak Devleti hesabı yeniden etkinleştirildi"),
+            new("<p>Your Flag State account in MRV-TR has been reactivated by the System Administrator. You can now log in again.</p>",
+                "<p>MRV-TR'deki Bayrak Devleti hesabınız Sistem Yöneticisi tarafından yeniden etkinleştirildi. Tekrar giriş yapabilirsiniz.</p>"));
         return Ok(new { reactivated = true });
     }
 }

@@ -97,12 +97,11 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
     private void Log(string userId, string action, ApplicationUser me, string? reason) =>
         db.AccountEvents.Add(new AccountEvent { UserId = userId, Action = action, ByUserName = me.FullName ?? me.UserName ?? "", Reason = reason });
 
-    private async Task Tell(ApplicationUser u, string subject, string body)
+    private async Task Tell(ApplicationUser u, MrvTr.Api.Services.EmailSender.L subject, MrvTr.Api.Services.EmailSender.L body)
     {
         if (string.IsNullOrEmpty(u.Email)) return;
-        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, $"<p>Dear {WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>{body}"
-            + "<p>For additional support please contact the support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>"
-            + "<p>This is an automatic email and replies will not be received.</p>");
+        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName) + body
+            + MrvTr.Api.Services.EmailSender.SupportLine + MrvTr.Api.Services.EmailSender.NoReply);
     }
 
     [HttpPost("{id}/suspend")]
@@ -121,8 +120,9 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         await userManager.UpdateSecurityStampAsync(user);
         Log(user.Id, "Suspended", me, reason);
         await db.SaveChangesAsync();
-        await Tell(user, "Your account has been suspended",
-            $"<p>The System Administrator has suspended your MRV-TR account.</p><p><b>Reason:</b> {WebUtility.HtmlEncode(reason)}</p>");
+        await Tell(user, new("Your account has been suspended", "Hesabınız askıya alındı"),
+            new($"<p>The System Administrator has suspended your MRV-TR account.</p><p><b>Reason:</b> {WebUtility.HtmlEncode(reason)}</p>",
+                $"<p>Sistem Yöneticisi MRV-TR hesabınızı askıya aldı.</p><p><b>Gerekçe:</b> {WebUtility.HtmlEncode(reason)}</p>"));
         return Ok(new { status = "Suspended" });
     }
 
@@ -141,7 +141,9 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         await userManager.ResetAccessFailedCountAsync(user);
         Log(user.Id, "Reactivated", me!, (req.Reason ?? "").Trim() is { Length: > 0 } r ? r : null);
         await db.SaveChangesAsync();
-        await Tell(user, "Your account has been reactivated", "<p>The System Administrator has reactivated your MRV-TR account. You can log in again.</p>");
+        await Tell(user, new("Your account has been reactivated", "Hesabınız yeniden etkinleştirildi"),
+            new("<p>The System Administrator has reactivated your MRV-TR account. You can log in again.</p>",
+                "<p>Sistem Yöneticisi MRV-TR hesabınızı yeniden etkinleştirdi. Tekrar giriş yapabilirsiniz.</p>"));
         return Ok(new { status = "Active" });
     }
 
@@ -166,10 +168,14 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         if (string.IsNullOrEmpty(user!.Email)) return UnprocessableEntity(new { message = "The user has no email address." });
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var link = MrvTr.Api.Services.PublicUrl.Resolve(Request, config) + $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
-        await Tell(user, "Password reset for MRV-TR",
-            "<p>The System Administrator has started a password reset for your MRV-TR account.</p>"
-            + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(link)}\">here</a>.</p>"
-            + $"<p>If the link does not work, copy this address into your browser:<br>{WebUtility.HtmlEncode(link)}</p>");
+        var url = WebUtility.HtmlEncode(link);
+        await Tell(user, new("Password reset for MRV-TR", "MRV-TR parola sıfırlama"),
+            new("<p>The System Administrator has started a password reset for your MRV-TR account.</p>"
+                + $"<p>To define a new password, please click <a href=\"{url}\">here</a>.</p>"
+                + $"<p>If the link does not work, copy this address into your browser:<br>{url}</p>",
+                "<p>Sistem Yöneticisi MRV-TR hesabınız için parola sıfırlama başlattı.</p>"
+                + $"<p>Yeni parola belirlemek için <a href=\"{url}\">buraya</a> tıklayın.</p>"
+                + $"<p>Bağlantı çalışmazsa bu adresi tarayıcınıza kopyalayın:<br>{url}</p>"));
         if (mail.LastSendFailed) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "The password reset email could not be sent." });
         Log(user.Id, "PasswordResetSent", me!, null);
         await db.SaveChangesAsync();

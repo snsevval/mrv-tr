@@ -59,6 +59,11 @@ public class AuthController(
         if (expiry is not null && string.CompareOrdinal(expiry, TurkeyTime.Today.ToString("yyyy-MM-dd")) < 0)
             return Unauthorized(new { message = "Your user account has expired." });
 
+        // E2: kurum yöneticisinin pasifleştirdiği kullanıcı giriş yapamaz
+        if (claims.Any(c => c.Type == ConfigController.DeactivatedClaim)
+            && await userManager.CheckPasswordAsync(user, request.Password))
+            return StatusCode(403, new { message = "Your user account has been deactivated by the administrator of your organisation. Please contact your administrator." });
+
         var result = await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: true, lockoutOnFailure: true);
         if (result.IsLockedOut)
             return StatusCode(403, new { message = "Your account is temporarily locked after several failed login attempts. Please try again later or contact the System Administrator." });
@@ -88,7 +93,20 @@ public class AuthController(
         if (last is null) await userManager.AddClaimAsync(user, now);
         else await userManager.ReplaceClaimAsync(user, last, now);
 
+        await RememberLangAsync(user);
         return Ok(await BuildMe(user));
+    }
+
+    /// <summary>E-postalar kullanıcının arayüz dilinde gider: istek başlığındaki dil (X-Mrv-Lang) kullanıcıya kaydedilir.</summary>
+    private async Task RememberLangAsync(ApplicationUser user)
+    {
+        var h = Request.Headers["X-Mrv-Lang"].ToString().ToLowerInvariant();
+        if (h is not ("tr" or "en")) return;
+        var cur = await db.UserClaims.FirstOrDefaultAsync(c => c.UserId == user.Id && c.ClaimType == MrvTr.Api.Services.EmailSender.LangClaim);
+        if (cur?.ClaimValue == h) return;
+        if (cur is null) db.UserClaims.Add(new Microsoft.AspNetCore.Identity.IdentityUserClaim<string> { UserId = user.Id, ClaimType = MrvTr.Api.Services.EmailSender.LangClaim, ClaimValue = h });
+        else cur.ClaimValue = h;
+        await db.SaveChangesAsync();
     }
 
     [HttpPost("logout")]
@@ -108,11 +126,12 @@ public class AuthController(
         if (user is null)
             return Unauthorized();
         // H50: oturum açıkken askıya alınan kullanıcı bir sonraki ekran geçişinde çıkarılır
-        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && c.ClaimType == ConfigController.SuspendedClaim))
+        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && (c.ClaimType == ConfigController.SuspendedClaim || c.ClaimType == ConfigController.DeactivatedClaim)))
         {
             await signInManager.SignOutAsync();
             return Unauthorized();
         }
+        await RememberLangAsync(user);
 
         return Ok(await BuildMe(user));
     }

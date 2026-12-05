@@ -56,7 +56,7 @@ public class AccountAndMessageTests(PostgresApiFactory factory) : IClassFixture<
         var id = await UserId(admin, "dogrulayici");
         var before = factory.Mail?.Sent.Count ?? 0;
         (await admin.PostAsync($"/api/admin/users/{id}/send-password-reset", null)).EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.To == "dogrulayici@mrv.local" && m.Subject.Contains("Password reset"));
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.To == "dogrulayici@mrv.local" && m.Subject.Contains("parola sıfırlama"));
         Assert.Contains(J(await admin.GetStringAsync($"/api/admin/users/{id}/history")).GetProperty("events").EnumerateArray(),
             e => e.GetProperty("action").GetString() == "PasswordResetSent");
     }

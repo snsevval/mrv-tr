@@ -170,6 +170,15 @@ function doTitle() {
 
 export function startI18n() {
   document.documentElement.lang = lang
+  // sunucu e-postaları kullanıcının arayüz dilinde gönderir: her API isteğine dil başlığı eklenir
+  const nativeFetch = window.fetch.bind(window)
+  window.fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input?.url || ''
+    if (!/^\/api\//.test(url)) return nativeFetch(input, init)
+    const headers = new Headers(init.headers || (typeof input === 'string' ? undefined : input.headers))
+    headers.set('X-Mrv-Lang', lang)
+    return nativeFetch(input, { ...init, headers })
+  }
   if (lang === 'tr' || collect) {
     walk(document.body)
     new MutationObserver(list => {

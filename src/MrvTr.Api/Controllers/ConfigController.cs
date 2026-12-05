@@ -37,6 +37,8 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     public const string ConfirmedByClaim = ClaimPrefix + "confirmedBy";
     /// <summary>Bayrak devleti hesabı sistem yöneticisince askıya alındı (H46).</summary>
     public const string SuspendedClaim = ClaimPrefix + "suspended";
+    /// <summary>E2: kurum yöneticisinin pasifleştirdiği kullanıcı ("zaman|yapan"); kayıt silinmez, giriş yapamaz, e-posta almaz.</summary>
+    public const string DeactivatedClaim = MrvTr.Api.Services.EmailSender.DeactivatedClaim;
 
     private async Task<Organization?> FlagOrg(ApplicationUser me)
     {
@@ -193,7 +195,8 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
                 {
                     u.Id, userName = u.UserName, name = u.FullName, email = u.Email,
                     lastLogin = Claim(u.Id, LastLoginClaim), expiryDate = expiry,
-                    status = expiry is not null && string.CompareOrdinal(expiry, today) < 0 ? "Inactive" : "Active",
+                    status = Claim(u.Id, DeactivatedClaim) is not null || (expiry is not null && string.CompareOrdinal(expiry, today) < 0) ? "Inactive" : "Active",
+                    deactivated = Claim(u.Id, DeactivatedClaim)?.Split('|') is [var dAt, var dBy] ? new { at = dAt, by = dBy } : null,
                     created = Claim(u.Id, ClaimPrefix + "createdBy") is not null,
                     createdAt = Claim(u.Id, CreatedAtClaim) ?? activated.FirstOrDefault(r => r.Email == u.Email)?.ActivatedAt?.ToString("o"), telephone = u.PhoneNumber,
                     address = Claim(u.Id, ClaimPrefix + "address"), city = Claim(u.Id, ClaimPrefix + "city"),
@@ -257,6 +260,39 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     }
 
     // Edit User (THETIS): kurum yöneticisi kurumundaki herkesi, "created user" yalnız kendini düzenler
+    /// <summary>E2: kurum yöneticisi kendi kurumundaki kullanıcıyı pasifleştirir (kendini değil); açık oturumu düşer.</summary>
+    [HttpPost("users/{id}/deactivate")]
+    public Task<IActionResult> DeactivateUser(string id) => SetUserActive(id, false);
+
+    [HttpPost("users/{id}/reactivate")]
+    public Task<IActionResult> ReactivateUser(string id) => SetUserActive(id, true);
+
+    private async Task<IActionResult> SetUserActive(string id, bool active)
+    {
+        var me = await userManager.GetUserAsync(User);
+        if (me is null) return Unauthorized();
+        var user = await userManager.FindByIdAsync(id);
+        if (user is null || user.OrganizationId != me.OrganizationId) return NotFound();
+        var myClaims = await userManager.GetClaimsAsync(me);
+        if (me.Role != OrgRole.KurumYoneticisi || myClaims.Any(c => c.Type == ClaimPrefix + "createdBy"))
+            return StatusCode(403, new { message = "Only the administrator of your organisation can deactivate users." });
+        if (user.Id == me.Id) return Conflict(new { message = "You cannot deactivate your own account." });
+        var claims = await userManager.GetClaimsAsync(user);
+        var current = claims.FirstOrDefault(c => c.Type == DeactivatedClaim);
+        if (!active)
+        {
+            if (current is not null) return Conflict(new { message = "The user is already deactivated." });
+            await userManager.AddClaimAsync(user, new Claim(DeactivatedClaim, $"{DateTime.UtcNow:o}|{me.FullName ?? me.UserName}"));
+            await userManager.UpdateSecurityStampAsync(user);   // açık oturum düşer
+        }
+        else
+        {
+            if (current is null) return Conflict(new { message = "The user is not deactivated." });
+            await userManager.RemoveClaimAsync(user, current);
+        }
+        return Ok(new { status = active ? "Active" : "Inactive" });
+    }
+
     [HttpPut("users/{id}")]
     public async Task<IActionResult> UpdateUser(string id, UpdateUserRequest req)
     {

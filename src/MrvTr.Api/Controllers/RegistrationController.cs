@@ -26,9 +26,11 @@ public class RegistrationController(
     MrvTr.Api.Services.MessageBoard board,
     ILogger<RegistrationController> log) : ControllerBase
 {
-    private const string HelpDesk = "If you need any further support please contact MRV-TR support team through the email "
-        + MrvTr.Api.Services.EmailSender.SupportLink;
-    private const string NoReply = "This is an automatic email and replies will not be received.";
+    private static readonly MrvTr.Api.Services.EmailSender.L HelpDesk = new(
+        "If you need any further support please contact MRV-TR support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink,
+        "Başka bir desteğe ihtiyaç duyarsanız MRV-TR destek ekibine şu adresten ulaşabilirsiniz: " + MrvTr.Api.Services.EmailSender.SupportLink);
+    private static readonly MrvTr.Api.Services.EmailSender.L NoReply = new("This is an automatic email and replies will not be received.",
+        "Bu e-posta otomatik olarak gönderilmiştir; yanıtlar okunmaz.");
 
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
     private static string H(string v) => System.Net.WebUtility.HtmlEncode(v);
@@ -113,14 +115,25 @@ public class RegistrationController(
         else
             log.LogInformation("[MRV-TR] Activation link for MRV-TR registration → {Email} (valid 24 hours)", email);
         // THETIS "[THETIS-MRV] Activation link for THETIS MRV registration" (Flag State için onay uyarısı kalın)
-        await mail.SendAsync(email, "[MRV-TR] Activation link for MRV-TR registration",
-            "<p>You have received this email because you have registered in the MRV-TR. In case you have not done so, please ignore this message.</p>"
-            + $"<p>To activate your account, please click <a href=\"{H(PublicUrl + link)}\">here</a> and define your password.</p>"
-            // e-posta servisi bağlantıyı takip adresine çevirip bozarsa: adres düz metin olarak da (tıklanabilirliği posta istemcisi verir)
-            + $"<p>If the link does not work, copy this address into your browser:<br>{H(PublicUrl + link)}</p>"
-            + "<p>In case the account is not activated within 24 hours, the registration will be automatically discarded and this link will no longer work.</p>"
-            + (role == OrganizationType.YetkiliIdare ? "<p><b>Please, be aware that Flag state accounts will be confirmed by the System Administrator before they can be used.</b></p>" : "")
-            + $"<p>{HelpDesk}<br>{NoReply}</p>", token);
+        // kayıt olan kişinin arayüz dilinde (Türkçe / İngilizce)
+        var url = H(PublicUrl + link);
+        bool flagState = role == OrganizationType.YetkiliIdare;
+        await mail.SendAsync(email, new("[MRV-TR] Activation link for MRV-TR registration", "[MRV-TR] MRV-TR kayıt etkinleştirme bağlantısı"),
+            new MrvTr.Api.Services.EmailSender.L(
+                "<p>You have received this email because you have registered in MRV-TR. In case you have not done so, please ignore this message.</p>"
+                + $"<p>To activate your account, please click <a href=\"{url}\">here</a> and define your password.</p>"
+                // e-posta servisi bağlantıyı takip adresine çevirip bozarsa: adres düz metin olarak da (tıklanabilirliği posta istemcisi verir)
+                + $"<p>If the link does not work, copy this address into your browser:<br>{url}</p>"
+                + "<p>In case the account is not activated within 24 hours, the registration will be automatically discarded and this link will no longer work.</p>"
+                + (flagState ? "<p><b>Please, be aware that Flag state accounts will be confirmed by the System Administrator before they can be used.</b></p>" : "")
+                + $"<p>{HelpDesk.En}<br>{NoReply.En}</p>",
+                "<p>Bu e-postayı MRV-TR'ye kayıt olduğunuz için aldınız. Kayıt olmadıysanız bu e-postayı dikkate almayınız.</p>"
+                + $"<p>Hesabınızı etkinleştirmek için <a href=\"{url}\">buraya</a> tıklayıp parolanızı belirleyin.</p>"
+                + $"<p>Bağlantı çalışmazsa bu adresi tarayıcınıza kopyalayın:<br>{url}</p>"
+                + "<p>Hesap 24 saat içinde etkinleştirilmezse kayıt otomatik olarak silinir ve bu bağlantı geçersiz olur.</p>"
+                + (flagState ? "<p><b>Bayrak Devleti hesapları kullanılmadan önce Sistem Yöneticisi tarafından onaylanır.</b></p>" : "")
+                + $"<p>{HelpDesk.Tr}<br>{NoReply.Tr}</p>"),
+            MrvTr.Api.Services.EmailSender.RequestLang(Request), token);
         // B11: SMTP hatası yutulmaz — kullanıcı aktivasyon e-postasının gitmediğini öğrenir
         if (mail.LastSendFailed)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
@@ -194,20 +207,30 @@ public class RegistrationController(
         if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
             foreach (var adminEmail in await db.Users.Where(u => u.Email != null
                     && db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi)).Select(u => u.Email!).ToListAsync(ct))
-                await mail.SendAsync(adminEmail, "[MRV-TR] New Flag State account pending confirmation",
-                    $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
-                    + "<p>Please confirm or reject the legal mandate in Flag States.</p>", ct);
+                await mail.SendAsync(adminEmail, new("[MRV-TR] New Flag State account pending confirmation", "[MRV-TR] Onay bekleyen yeni Bayrak Devleti hesabı"),
+                    new MrvTr.Api.Services.EmailSender.L(
+                        $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
+                        + "<p>Please confirm or reject the legal mandate in Flag States.</p>",
+                        $"<p>{H(reg.Name)} ({H(reg.Email)}), {H(reg.Country)} Bayrak Devleti temsilcisi olarak kayıt oldu ve hesabını etkinleştirdi.</p>"
+                        + "<p>Lütfen Bayrak Devletleri ekranından yasal yetkiyi onaylayın ya da reddedin.</p>"), null, ct);
         if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
             await board.ToUsersAsync(await db.Users.Where(u => db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi))
                 .Select(u => u.Id).ToListAsync(ct), MessageLevel.Warning,
                 $"New Flag State account pending confirmation: {reg.Name} ({reg.Country}).", "#private/flagstates");
         // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
-        await mail.SendAsync(reg.Email, "[MRV-TR] Activation confirmation for MRV-TR",
+        await mail.SendAsync(reg.Email, new("[MRV-TR] Activation confirmation for MRV-TR", "[MRV-TR] MRV-TR hesap etkinleştirme onayı"),
             reg.RegisteringAs == OrganizationType.YetkiliIdare
-                ? $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR as representative of a Flag state.</p>"
-                  + $"<p>System Administrator has been notified to confirm your legal mandate as representative of {H(reg.Country)}'s flag(s) and you will be informed to this email address during the next days. "
-                  + $"Only after confirmation, you will be granted access to the system. {HelpDesk}</p><p>{NoReply}</p>"
-                : $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR. You can now log in to the system.</p><p>{HelpDesk}</p><p>{NoReply}</p>", ct);
+                ? new MrvTr.Api.Services.EmailSender.L(
+                    $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR as representative of a Flag state.</p>"
+                    + $"<p>System Administrator has been notified to confirm your legal mandate as representative of {H(reg.Country)}'s flag(s) and you will be informed to this email address during the next days. "
+                    + $"Only after confirmation, you will be granted access to the system. {HelpDesk.En}</p><p>{NoReply.En}</p>",
+                    $"<p>Sayın {H(reg.Name)}</p><p>MRV-TR'de Bayrak Devleti temsilcisi olarak kayıt işleminizi tamamladınız.</p>"
+                    + $"<p>{H(reg.Country)} bayrağının temsilcisi olarak yasal yetkinizin onaylanması için Sistem Yöneticisine bildirim gönderildi; sonuç önümüzdeki günlerde bu e-posta adresine bildirilecek. "
+                    + $"Sisteme ancak onaydan sonra erişebilirsiniz. {HelpDesk.Tr}</p><p>{NoReply.Tr}</p>")
+                : new MrvTr.Api.Services.EmailSender.L(
+                    $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR. You can now log in to the system.</p><p>{HelpDesk.En}</p><p>{NoReply.En}</p>",
+                    $"<p>Sayın {H(reg.Name)}</p><p>MRV-TR'de kayıt işleminizi tamamladınız. Artık sisteme giriş yapabilirsiniz.</p><p>{HelpDesk.Tr}</p><p>{NoReply.Tr}</p>"),
+            MrvTr.Api.Services.EmailSender.RequestLang(Request), ct);
         return Ok(new { message = "Your password has been recorded and your account is now activated." });
     }
 

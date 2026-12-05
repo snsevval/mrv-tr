@@ -37,11 +37,11 @@ public class AddShipTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
 
         (await other.PostAsJsonAsync("/api/fleet/ships/9999991/wrong-company", new { scopes = new[] { "FuelEu" }, notify = true })).EnsureSuccessStatusCode();
         Assert.Contains(factory.Mail!.Sent, m => m.To == "sirket@mrv.local"
-            && m.Subject == "[MRV-TR] Ship SHIPEX NO1 (IMO 9999991) has been reported in wrong company for Fuel EU");
+            && m.Subject == "[MRV-TR] SHIPEX NO1 (IMO 9999991) gemisi Fuel EU kapsamında yanlış şirkette kayıtlı olarak bildirildi");
 
         (await holder.PostAsJsonAsync("/api/fleet/ships/9999991/release", new { scope = "FuelEu" })).EnsureSuccessStatusCode();
         Assert.Contains(factory.Mail!.Sent, m => m.To == "digersirket@mrv.local"
-            && m.Subject == "[MRV-TR] Ship SHIPEX NO1 (IMO 9999991) has been released from the current company for Fuel EU");
+            && m.Subject == "[MRV-TR] SHIPEX NO1 (IMO 9999991) gemisi Fuel EU kapsamında mevcut şirketten bırakıldı");
         Assert.Equal(2, J(await other.GetStringAsync("/api/fleet/ships/lookup/9999991")).GetProperty("freeScopes").GetArrayLength());
     }
 

@@ -46,5 +46,19 @@
   "The MRV-TR Administration shall only keep the data for the time necessary to fulfil the purpose of processing.": "MRV-TR İdaresi verileri yalnız işleme amacının gerektirdiği süre boyunca saklar.",
   "The Data Subjects have the right of access to their personal data and the right to rectify any such data that is inaccurate or incomplete. Should the Data Subjects have any queries concerning the processing of their personal data, they shall address them to the data controller through the MRV-TR support team.": "İlgili kişiler kişisel verilerine erişme, yanlış ya da eksik verilerin düzeltilmesini isteme hakkına sahiptir. Kişisel verilerin işlenmesine ilişkin sorular MRV-TR destek ekibi aracılığıyla veri sorumlusuna iletilir.",
   "The Data Subjects shall have right of recourse at any time to the Personal Data Protection Authority (KVKK).": "İlgili kişiler her zaman Kişisel Verileri Koruma Kurumuna başvurabilir.",
-  "MP not in MRV-TR": "MP sistemde yok"
+  "MP not in MRV-TR": "MP sistemde yok",
+  "Deactivate user": "Kullanıcıyı pasifleştir",
+  "Reactivate user": "Kullanıcıyı yeniden etkinleştir",
+  "Reactivate this user? The user will be able to log in again.": "Bu kullanıcı yeniden etkinleştirilsin mi? Kullanıcı tekrar giriş yapabilecek.",
+  "Deactivate this user? The user will no longer be able to log in or receive emails. The record and its history are kept and the user can be reactivated later.": "Bu kullanıcı pasifleştirilsin mi? Kullanıcı artık giriş yapamaz ve e-posta almaz. Kayıt ve geçmişi silinmez; kullanıcı daha sonra yeniden etkinleştirilebilir.",
+  "User reactivated": "Kullanıcı yeniden etkinleştirildi",
+  "User deactivated": "Kullanıcı pasifleştirildi",
+  "Deactivate": "Pasifleştir",
+  "Deactivated": "Pasif",
+  "Reactivate this accreditation record?": "Bu akreditasyon kaydı yeniden etkinleştirilsin mi?",
+  "Deactivate this accreditation record? It will be kept in the history but no longer used. If it is the active record, the most recent other record becomes active.": "Bu akreditasyon kaydı pasifleştirilsin mi? Kayıt geçmişte kalır ama artık kullanılmaz. Etkin kayıtsa, diğer kayıtlardan en yenisi etkin olur.",
+  "Accreditation reactivated": "Akreditasyon yeniden etkinleştirildi",
+  "Accreditation deactivated": "Akreditasyon pasifleştirildi",
+  "Deactivated by the verifier": "Doğrulayıcı tarafından pasifleştirildi",
+  "The action could not be completed.": "İşlem tamamlanamadı."
 }

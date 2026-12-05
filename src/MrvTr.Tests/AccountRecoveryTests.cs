@@ -20,7 +20,7 @@ public class AccountRecoveryTests(PostgresApiFactory factory) : IClassFixture<Po
 
         var r = await c.PostAsJsonAsync("/api/auth/forgot-password", new { login = "digersirket" });
         r.EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent, m => m.To == "digersirket@mrv.local" && m.Subject == "[MRV-TR] Password reset for MRV-TR");
+        Assert.Contains(factory.Mail!.Sent, m => m.To == "digersirket@mrv.local" && m.Subject == "[MRV-TR] MRV-TR parola sıfırlama");
         var link = J(await r.Content.ReadAsStringAsync()).GetProperty("resetLink").GetString()!;
         var parts = link.Split('/');
         var userId = Uri.UnescapeDataString(parts[^2]); var token = Uri.UnescapeDataString(parts[^1]);
@@ -36,6 +36,6 @@ public class AccountRecoveryTests(PostgresApiFactory factory) : IClassFixture<Po
 
         var u = await c.PostAsJsonAsync("/api/auth/forgot-username", new { email = "digersirket@mrv.local" });
         u.EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent, m => m.To == "digersirket@mrv.local" && m.Subject == "[MRV-TR] Username for MRV-TR");
+        Assert.Contains(factory.Mail!.Sent, m => m.To == "digersirket@mrv.local" && m.Subject == "[MRV-TR] MRV-TR kullanıcı adınız");
     }
 }

@@ -606,12 +606,12 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
     /// <summary>H69 / H33: plan durum değişikliği karşı tarafa bildirilir (doğrulayıcı kararı + gerekçe şirkete; gönderim doğrulayıcıya).</summary>
     private async Task NotifyPlanAsync(MonitoringPlan plan, MpTrigger trigger, string? note)
     {
-        var title = trigger switch
+        MrvTr.Api.Services.EmailSender.L? title = trigger switch
         {
-            MpTrigger.DogrulayiciyaGonder => "submitted to the verifier",
-            MpTrigger.Degerlendir => "assessed by the verifier",
-            MpTrigger.RevizyonIste => "returned to the company by the verifier",
-            MpTrigger.IdareyeSun => "submitted to the Administering Authority",
+            MpTrigger.DogrulayiciyaGonder => new("submitted to the verifier", "doğrulayıcıya gönderildi"),
+            MpTrigger.Degerlendir => new("assessed by the verifier", "doğrulayıcı tarafından değerlendirildi"),
+            MpTrigger.RevizyonIste => new("returned to the company by the verifier", "doğrulayıcı tarafından şirkete iade edildi"),
+            MpTrigger.IdareyeSun => new("submitted to the Administering Authority", "Yetkili İdareye sunuldu"),
             _ => null,
         };
         if (title is null) return;
@@ -623,14 +623,19 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                     && (u.OrganizationId == a.VerifierId || u.OrganizationId == a.Verifier.ParentOrganizationId)))
                 .Select(u => u.Email!).ToListAsync()
             : await db.Users.Where(u => u.OrganizationId == plan.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
-        var subject = $"[MRV-TR] Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}";
+        MrvTr.Api.Services.EmailSender.L subject = new($"[MRV-TR] Monitoring plan {ship.Name} (IMO {ship.Imo}): {title.En}",
+            $"[MRV-TR] İzleme planı {ship.Name} (IMO {ship.Imo}): {title.Tr}");
+        var name = System.Net.WebUtility.HtmlEncode(ship.Name);
+        var body = new MrvTr.Api.Services.EmailSender.L($"<p>The monitoring plan of {name} (IMO {ship.Imo}) has been {title.En}.</p>",
+                $"<p>{name} (IMO {ship.Imo}) gemisinin izleme planı {title.Tr}.</p>")
+            + (string.IsNullOrWhiteSpace(note) ? "" : new MrvTr.Api.Services.EmailSender.L($"<p><b>Comments:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>",
+                $"<p><b>Açıklama:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>"))
+            + MrvTr.Api.Services.EmailSender.NoReply;
         foreach (var email in to.Distinct())
-            await mail.SendAsync(email, subject, $"<p>The monitoring plan of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) has been {title}.</p>"
-                + (string.IsNullOrWhiteSpace(note) ? "" : $"<p><b>Comments:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>")
-                + "<p>This is an automatic email and replies will not be received.</p>");
+            await mail.SendAsync(email, subject, body);
         // H19: aynı kişilerin mesaj panosu
         await board.ToEmailsAsync(to, trigger == MpTrigger.RevizyonIste ? MessageLevel.Warning : MessageLevel.Info,
-            $"Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}." + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"),
+            $"Monitoring plan {ship.Name} (IMO {ship.Imo}): {title.En}." + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"),
             $"#private/myfleet/ship/{ship.Imo}/{(plan.Regime == Regime.FuelEu ? "feu-mp" : "mrv-mp")}/{plan.Id}/mp-particulars");
     }
 

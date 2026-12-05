@@ -36,6 +36,10 @@ public class VerifierAccreditation
     public AccreditationStatus? Status { get; set; }
     public bool IsActive { get; set; }
 
+    /// <summary>E2: kayıt silinmez, pasifleştirilir (hatalı / geçersiz kayıt). Pasif kayıt hiçbir hesaplamada sayılmaz; geri alınabilir.</summary>
+    public DateTime? DeactivatedAt { get; set; }
+    public string? DeactivatedBy { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>"Save and notify": sistem yöneticisine bildirildiği an (bildirilmezse yönetici haberdar olmaz).</summary>
     public DateTime? NotifiedAt { get; set; }

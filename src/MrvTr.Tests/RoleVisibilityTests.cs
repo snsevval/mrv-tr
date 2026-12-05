@@ -122,6 +122,10 @@ public class RecordingEmailSender(Microsoft.Extensions.Configuration.IConfigurat
     Microsoft.Extensions.Logging.ILogger<MrvTr.Api.Services.EmailSender> log) : MrvTr.Api.Services.EmailSender(config, log)
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string To, string Subject)> Sent { get; } = new();
+    /// <summary>Alıcının dil tercihi (gerçek gönderici kullanıcı ayarından okur); yoksa Türkçe.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> Lang { get; } = new();
+    protected override Task<(string lang, bool active)> RecipientAsync(string email) =>
+        Task.FromResult((Lang.TryGetValue(email, out var l) ? l : "tr", true));
     public override Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
     {
         Sent.Enqueue((to, subject));

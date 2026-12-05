@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Mail;
+using Microsoft.EntityFrameworkCore;
+using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Api.Services;
 
@@ -8,8 +10,48 @@ namespace MrvTr.Api.Services;
 /// Email:Smtp:Host yapılandırılmışsa SMTP ile gönderilir; yoksa içerik loglanır (geliştirme / kurulum öncesi).
 /// Yapılandırma: Email:Smtp:Host, Port (587), User, Password, EnableSsl (true), From (no-reply adresi).
 /// </summary>
-public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null)
+public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null, MrvTrDbContext? db = null)
 {
+    /// <summary>İki dilli e-posta metni. Alıcının dili kullanıcı ayarından (mrv:lang) gelir; bilinmiyorsa Türkçe.</summary>
+    public sealed record L(string En, string Tr)
+    {
+        public string For(string lang) => lang == "en" ? En : Tr;
+        public static L operator +(L a, L b) => new(a.En + b.En, a.Tr + b.Tr);
+        public static implicit operator L(string s) => new(s, s);
+    }
+    public const string LangClaim = "mrv:lang";
+    public const string DeactivatedClaim = "mrv:deactivated";
+    /// <summary>İsteği yapanın arayüz dili (X-Mrv-Lang): kayıt, parola ve aktivasyon e-postaları için.</summary>
+    public static string RequestLang(HttpRequest r) => string.Equals(r.Headers["X-Mrv-Lang"].ToString(), "en", StringComparison.OrdinalIgnoreCase) ? "en" : "tr";
+    public static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
+    public static L Dear(string? name) => new($"<p>Dear {H(name)}</p>", $"<p>Sayın {H(name)}</p>");
+    public static L NoReply => new("<p>This is an automatic email and replies will not be received.</p>",
+        "<p>Bu e-posta otomatik olarak gönderilmiştir; yanıtlar okunmaz.</p>");
+    public static L SupportLine => new("<p>For additional support please contact the MRV-TR support team through the email " + SupportLink + "</p>",
+        "<p>Destek için MRV-TR destek ekibine şu adresten ulaşabilirsiniz: " + SupportLink + "</p>");
+    public static L AutoFooter => new("<p>This is an automatically generated email, please do not reply. For additional support please contact the MRV-TR support team through the email " + SupportLink + "</p>",
+        "<p>Bu e-posta otomatik olarak gönderilmiştir, lütfen yanıtlamayınız. Destek için MRV-TR destek ekibine şu adresten ulaşabilirsiniz: " + SupportLink + "</p>");
+
+    /// <summary>Alıcının dilinde gönderir (lang verilirse o dilde). Kurum yöneticisinin pasifleştirdiği kullanıcıya e-posta gitmez (E2).</summary>
+    public async Task SendAsync(string to, L subject, L htmlBody, string? lang = null, CancellationToken token = default)
+    {
+        var (userLang, active) = await RecipientAsync(to);
+        if (!active) return;
+        var l = lang ?? userLang;
+        await SendAsync(to, subject.For(l), htmlBody.For(l), token);
+    }
+
+    protected virtual async Task<(string lang, bool active)> RecipientAsync(string email)
+    {
+        if (db is null) return ("tr", true);
+        var norm = email.Trim().ToUpperInvariant();
+        var id = await db.Users.AsNoTracking().Where(u => u.NormalizedEmail == norm).Select(u => u.Id).FirstOrDefaultAsync();
+        if (id is null) return ("tr", true);
+        var claims = await db.UserClaims.AsNoTracking().Where(c => c.UserId == id && (c.ClaimType == LangClaim || c.ClaimType == DeactivatedClaim))
+            .Select(c => new { c.ClaimType, c.ClaimValue }).ToListAsync();
+        return (claims.Any(c => c.ClaimType == LangClaim && c.ClaimValue == "en") ? "en" : "tr", !claims.Any(c => c.ClaimType == DeactivatedClaim));
+    }
+
     public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
     /// <summary>B11: son gönderim SMTP hatasıyla başarısız oldu mu? (istek başına servis; çağıran kullanıcıya bildirir)</summary>
     public bool LastSendFailed { get; private set; }
@@ -45,7 +87,11 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
             };
             if (!string.IsNullOrEmpty(config["Email:Smtp:User"]))
                 client.Credentials = new NetworkCredential(config["Email:Smtp:User"], config["Email:Smtp:Password"]);
-            using var msg = new MailMessage(config["Email:Smtp:From"] ?? "no-reply@mrv-tr.local", to, subject, htmlBody) { IsBodyHtml = true };
+            // Türkçe karakterler (ı, ş, ğ …) konu ve gövdede bozulmasın
+            using var msg = new MailMessage(config["Email:Smtp:From"] ?? "no-reply@mrv-tr.local", to, subject, htmlBody)
+            {
+                IsBodyHtml = true, BodyEncoding = System.Text.Encoding.UTF8, SubjectEncoding = System.Text.Encoding.UTF8, HeadersEncoding = System.Text.Encoding.UTF8,
+            };
             // Brevo bağlantı/açılma takibi kapalı: aktivasyon ve sıfırlama bağlantıları takip adresine çevrilmeden doğrudan gitsin
             foreach (var h in new[] { "X-Mailin-Track", "X-Mailin-Track-Clicks", "X-Mailin-Track-Links", "X-Mailin-Track-Opens" })
                 msg.Headers.Add(h, "0");

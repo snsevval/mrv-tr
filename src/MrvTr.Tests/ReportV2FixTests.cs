@@ -168,6 +168,6 @@ public class PartnershipNotificationTests(PostgresApiFactory factory) : IClassFi
         var partnership = await PartnershipAsync(sirket, dogrulayici, "h68");
         var before = factory.Mail?.Sent.Count ?? 0;
         (await sirket.DeleteAsync($"/api/partnerships/{partnership}")).EnsureSuccessStatusCode();
-        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.To == "dogrulayici@mrv.local" && m.Subject.Contains("deleted the partnership"));
+        Assert.Contains(factory.Mail!.Sent.Skip(before), m => m.To == "dogrulayici@mrv.local" && m.Subject.Contains("ortaklığı sonlandırdı"));
     }
 }

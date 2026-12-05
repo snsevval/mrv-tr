@@ -2372,3 +2372,5 @@ body:has(#gdBtn:not([hidden])) #view { padding-bottom: 72px; }
 .lang-sw button.on { background: #fff; color: #00405e; font-weight: 700; }
 /* Türkçe etiketler daha uzun: değerden ayrılsın */
 .summary .k, .fields .k { padding-right: 8px; }
+/* E2: pasifleştirilmiş akreditasyon kaydı */
+.acc-off { color: #8a5a00; font-size: 12px; }

@@ -114,6 +114,8 @@ export interface Accreditation {
   nab: string
   accreditationDate: string
   observations: string | null
+  deactivatedAt?: string | null
+  deactivatedBy?: string | null
   status: string | null
   active: boolean
   notifiedAt: string | null
@@ -594,6 +596,10 @@ export const api = {
     const base = `/api/config/verifiers/${encodeURIComponent(verifierId)}/accreditations`
     return ok<Accreditation>(await fetch(id ? `${base}/${encodeURIComponent(id)}` : base, id ? { ...jsonPost(body), method: 'PUT' } : jsonPost(body)))
   },
+  // E2: akreditasyon kaydı silinmez, pasifleştirilir
+  async setAccreditationActive(verifierId: string, id: string, active: boolean): Promise<Accreditation> {
+    return ok<Accreditation>(await fetch(`/api/config/verifiers/${encodeURIComponent(verifierId)}/accreditations/${encodeURIComponent(id)}/${active ? 'reactivate' : 'deactivate'}`, jsonPost({})))
+  },
   async adminFlagStates(): Promise<{ flagStates: { id: string; name: string; country: string | null; city: string | null; confirmed: boolean; user: string | null;
     userName: string | null; email: string | null; telephone: string | null; activatedAt: string | null; status: 'Pending' | 'Confirmed' | 'Suspended' }[] }> {
     return ok(await fetch('/api/admin/flag-states', opts))
@@ -768,6 +774,10 @@ export const api = {
   },
   async addConfigUser(user: Record<string, unknown>): Promise<void> {
     await ok(await fetch('/api/config/users', jsonPost(user)))
+  },
+  // E2: kurum yöneticisi kullanıcıyı pasifleştirir / yeniden etkinleştirir (kayıt silinmez)
+  async setConfigUserActive(id: string, active: boolean): Promise<void> {
+    await ok(await fetch(`/api/config/users/${encodeURIComponent(id)}/${active ? 'reactivate' : 'deactivate'}`, jsonPost({})))
   },
   async updateConfigUser(id: string, user: Record<string, unknown>): Promise<void> {
     await ok(await fetch(`/api/config/users/${encodeURIComponent(id)}`, { ...jsonPost(user), method: 'PUT' }))

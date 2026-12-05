@@ -36,16 +36,16 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
         return asked is not null && (answered is null || answered < asked);
     }
 
-    private static readonly Dictionary<ErTrigger, string> NotifyTitle = new()
+    private static readonly Dictionary<ErTrigger, MrvTr.Api.Services.EmailSender.L> NotifyTitle = new()
     {
-        [ErTrigger.EkBilgiIste] = "additional information requested by the Administering Authority",
-        [ErTrigger.KararOncesiDuzeltmeIste] = "correction requested by the Administering Authority before decision",
-        [ErTrigger.IdariKararVer] = "administrative decision taken",
-        [ErTrigger.EkBilgiYanitla] = "the company responded to the additional information request",
+        [ErTrigger.EkBilgiIste] = new("additional information requested by the Administering Authority", "Yetkili İdare ek bilgi istedi"),
+        [ErTrigger.KararOncesiDuzeltmeIste] = new("correction requested by the Administering Authority before decision", "Yetkili İdare karar öncesi düzeltme istedi"),
+        [ErTrigger.IdariKararVer] = new("administrative decision taken", "idari karar verildi"),
+        [ErTrigger.EkBilgiYanitla] = new("the company responded to the additional information request", "şirket ek bilgi talebini yanıtladı"),
         // H33 / H69: doğrulayıcı kararları şirkete bildirilir (iade / olumsuz sonuç gerekçesiyle)
-        [ErTrigger.DuzeltmeIste] = "returned to the company by the verifier",
-        [ErTrigger.OlumsuzSonucla] = "verified as not compliant",
-        [ErTrigger.Dogrula] = "verified as satisfactory",
+        [ErTrigger.DuzeltmeIste] = new("returned to the company by the verifier", "doğrulayıcı tarafından şirkete iade edildi"),
+        [ErTrigger.OlumsuzSonucla] = new("verified as not compliant", "uygun değil olarak doğrulandı"),
+        [ErTrigger.Dogrula] = new("verified as satisfactory", "uygun olarak doğrulandı"),
     };
 
     private async Task NotifyTransitionAsync(EmissionReport report, ErTrigger trigger, string? note)
@@ -75,17 +75,21 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             ? await db.Users.Where(u => u.Email != null && db.Organizations.Any(o => o.Id == u.OrganizationId
                 && o.Type == OrganizationType.YetkiliIdare && (o.Country == null || o.Country == ""))).Select(u => u.Email!).ToListAsync()
             : await db.Users.Where(u => u.OrganizationId == report.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
-        var subject = $"[MRV-TR] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}";
+        MrvTr.Api.Services.EmailSender.L subject = new($"[MRV-TR] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.En}",
+            $"[MRV-TR] Emisyon raporu {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.Tr}");
         // belge sürümü işaretli notta gerekçe üçüncü alandır ("ER document version generated|kullanıcı|gerekçe")
         if (note is not null && note.StartsWith("ER document version generated")) note = note.Split('|').ElementAtOrDefault(2);
         foreach (var email in to.Distinct())
-            await mail.SendAsync(email, subject, $"<p>Emission report of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) for {report.Period}: "
-                + $"{System.Net.WebUtility.HtmlEncode(title)}.</p><p><b>Details:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>"
-                + "<p>This is an automatic email and replies will not be received.</p>");
+            await mail.SendAsync(email, subject, new MrvTr.Api.Services.EmailSender.L(
+                    $"<p>Emission report of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) for {report.Period}: "
+                    + $"{System.Net.WebUtility.HtmlEncode(title.En)}.</p><p><b>Details:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>",
+                    $"<p>{System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) gemisinin {report.Period} emisyon raporu: "
+                    + $"{System.Net.WebUtility.HtmlEncode(title.Tr)}.</p><p><b>Ayrıntılar:</b> {System.Net.WebUtility.HtmlEncode(note ?? "")}</p>")
+                + MrvTr.Api.Services.EmailSender.NoReply);
         // H19: aynı kişilerin mesaj panosu
         var level = trigger == ErTrigger.OlumsuzSonucla ? MessageLevel.Error
             : trigger is ErTrigger.DuzeltmeIste or ErTrigger.EkBilgiIste or ErTrigger.KararOncesiDuzeltmeIste ? MessageLevel.Warning : MessageLevel.Info;
-        await board.ToEmailsAsync(to, level, $"Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}."
+        await board.ToEmailsAsync(to, level, $"Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title.En}."
             + (string.IsNullOrWhiteSpace(note) ? "" : $" {note}"), link);
     }
 

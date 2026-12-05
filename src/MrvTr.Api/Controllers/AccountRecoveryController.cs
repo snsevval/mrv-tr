@@ -24,8 +24,6 @@ public class AccountRecoveryController(
     public record ResetPasswordRequest(string? UserId, string? Token, string? Password, string? RetypePassword);
 
     private const string Generic = "If the information provided matches an account, an email has been sent with further instructions.";
-    private const string Footer = "<p>This is an automatically generated email, please do not reply. For additional support please contact MRV-TR support team "
-        + "through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
 
     [HttpPost("forgot-password")]
@@ -39,11 +37,17 @@ public class AccountRecoveryController(
         {
             var token = await userManager.GeneratePasswordResetTokenAsync(user);
             link = $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
-            await mail.SendAsync(user.Email, "[MRV-TR] Password reset for MRV-TR",
-                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? user.UserName ?? "")}</p>"
-                + "<p>You have requested to reset your password in MRV-TR. In case you have not done so, please ignore this message.</p>"
-                + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(PublicUrl + link)}\">here</a>.</p>"
-                + $"<p>If the link does not work, copy this address into your browser:<br>{WebUtility.HtmlEncode(PublicUrl + link)}</p>" + Footer);
+            var url = WebUtility.HtmlEncode(PublicUrl + link);
+            await mail.SendAsync(user.Email, new("[MRV-TR] Password reset for MRV-TR", "[MRV-TR] MRV-TR parola sıfırlama"),
+                MrvTr.Api.Services.EmailSender.Dear(user.FullName ?? user.UserName)
+                + new MrvTr.Api.Services.EmailSender.L(
+                    "<p>You have requested to reset your password in MRV-TR. In case you have not done so, please ignore this message.</p>"
+                    + $"<p>To define a new password, please click <a href=\"{url}\">here</a>.</p>"
+                    + $"<p>If the link does not work, copy this address into your browser:<br>{url}</p>",
+                    "<p>MRV-TR parolanızı sıfırlamak için talepte bulundunuz. Bu talebi siz yapmadıysanız bu e-postayı dikkate almayınız.</p>"
+                    + $"<p>Yeni parola belirlemek için <a href=\"{url}\">buraya</a> tıklayın.</p>"
+                    + $"<p>Bağlantı çalışmazsa bu adresi tarayıcınıza kopyalayın:<br>{url}</p>")
+                + MrvTr.Api.Services.EmailSender.AutoFooter);
         }
         // Sıfırlama bağlantısı YALNIZ geliştirmede ekranda gösterilir; canlıda yalnız e-postayla gider
         // (canlıda SMTP eksikse ekrana basmak, kullanıcı adını bilen herkese hesabı devralma imkânı verirdi — H2)
@@ -57,8 +61,11 @@ public class AccountRecoveryController(
         if (email == "") return BadRequest(new { message = "Please enter your email." });
         var user = await userManager.FindByEmailAsync(email);
         if (user is { Email: not null })
-            await mail.SendAsync(user.Email, "[MRV-TR] Username for MRV-TR",
-                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? "")}</p><p>Your username in MRV-TR is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>" + Footer);
+            await mail.SendAsync(user.Email, new("[MRV-TR] Username for MRV-TR", "[MRV-TR] MRV-TR kullanıcı adınız"),
+                MrvTr.Api.Services.EmailSender.Dear(user.FullName)
+                + new MrvTr.Api.Services.EmailSender.L($"<p>Your username in MRV-TR is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>",
+                    $"<p>MRV-TR kullanıcı adınız: <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b></p>")
+                + MrvTr.Api.Services.EmailSender.AutoFooter);
         return Ok(new { message = Generic, username = env.IsDevelopment() ? user?.UserName : null });
     }
 

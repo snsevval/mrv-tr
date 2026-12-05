@@ -1628,7 +1628,17 @@ function renderConfig(tab) {
       const b = e.target.closest('[data-cfg-user]'); if (!b) return; e.stopPropagation();
       const u = shownUsers[Number(b.dataset.cfgUser)];
       if (!u) return;
-      popup(b, `<div class="item${u.editable === false ? ' disabled' : ''}" data-go="edit">Edit</div>`, () => { if (u.editable !== false) openCfgUser(load, u, availableFlags, canManage); });
+      // E2: kurum yöneticisi başka kullanıcıyı pasifleştirir / yeniden etkinleştirir (kayıt silinmez; pasif kullanıcı giriş yapamaz)
+      const self = u.userName === CURRENT_ME?.userName;
+      const act = canManage && !self ? `<div class="item" data-go="${u.deactivated ? 'reactivate' : 'deactivate'}">${u.deactivated ? 'Reactivate user' : 'Deactivate user'}</div>` : '';
+      popup(b, `<div class="item${u.editable === false ? ' disabled' : ''}" data-go="edit">Edit</div>${act}`, async go => {
+        if (go === 'edit') { if (u.editable !== false) openCfgUser(load, u, availableFlags, canManage); return; }
+        const on = go === 'reactivate';
+        if (!window.confirm(`${u.name || u.userName} (${u.userName})\n\n${on ? 'Reactivate this user? The user will be able to log in again.'
+          : 'Deactivate this user? The user will no longer be able to log in or receive emails. The record and its history are kept and the user can be reactivated later.'}`)) return;
+        try { await api.setConfigUserActive(u.id, on); toast(on ? 'User reactivated' : 'User deactivated'); load(); }
+        catch (err) { toast((err && err.message) || 'The action could not be completed.'); }
+      });
     };
     $('#cfgAddUser', body).onclick = () => openCfgUser(load, null, availableFlags, canManage);
     return;
@@ -2305,7 +2315,8 @@ async function cfgDrawAccreditations(pane, v, changed) {
   pane.innerHTML = `<table class="grid cfg-grid acc-grid"><thead><tr><th></th><th>Date ↑</th><th>NAB</th><th>Number</th><th>Accreditation status</th><th>Active</th></tr></thead>
     <tbody>${list.length ? list.map((a, i) => `<tr><td><button type="button" class="btn split" data-acc="${i}">Actions<i></i></button></td>
       <td>${esc(accDate(a.accreditationDate))}</td><td class="cfg-ellipsis" title="${esc(a.nab)}">${esc(a.nab)}</td><td>${esc(a.number)}</td>
-      <td>${esc(ACC_STATUS_LABEL[a.status] || '')}</td><td>${a.active ? '<span class="acc-ok" aria-label="Active">✔</span>' : ''}</td></tr>`).join('')
+      <td>${esc(ACC_STATUS_LABEL[a.status] || '')}</td><td>${a.deactivatedAt ? `<span class="acc-off" title="${esc(`${a.deactivatedBy || ''} ${fmtDMY(a.deactivatedAt)}`.trim())}">Deactivated</span>`
+        : a.active ? '<span class="acc-ok" aria-label="Active">✔</span>' : ''}</td></tr>`).join('')
       : '<tr><td colspan="6">No records found!</td></tr>'}</tbody></table>
     ${canEdit ? '<div class="pagebtns"><button type="button" class="btn" id="accAdd">Add accreditation</button></div>' : ''}`;
   const reload = () => { changed(); cfgDrawAccreditations(pane, v, changed); };
@@ -2313,7 +2324,17 @@ async function cfgDrawAccreditations(pane, v, changed) {
   pane.onclick = e => {
     const b = e.target.closest('[data-acc]'); if (!b) return; e.stopPropagation();
     const a = list[Number(b.dataset.acc)];
-    popup(b, `<div class="item${canEdit ? '' : ' disabled'}" data-go="edit">Edit</div>`, () => { if (canEdit) openAccreditation(v, a, false, reload); });
+    // E2: kayıt silinmez; pasifleştirilir (geçmişte kalır, hiçbir hesaplamada sayılmaz) ve geri alınabilir
+    const off = !!a.deactivatedAt;
+    popup(b, `<div class="item${canEdit && !off ? '' : ' disabled'}" data-go="edit">Edit</div>
+      <div class="item${canEdit ? '' : ' disabled'}" data-go="${off ? 'reactivate' : 'deactivate'}">${off ? 'Reactivate' : 'Deactivate'}</div>`, async go => {
+      if (!canEdit) return;
+      if (go === 'edit') { if (!off) openAccreditation(v, a, false, reload); return; }
+      if (!window.confirm(`${a.number} — ${a.nab}\n\n${off ? 'Reactivate this accreditation record?'
+        : 'Deactivate this accreditation record? It will be kept in the history but no longer used. If it is the active record, the most recent other record becomes active.'}`)) return;
+      try { await api.setAccreditationActive(v.id, a.id, off); toast(off ? 'Accreditation reactivated' : 'Accreditation deactivated'); reload(); }
+      catch (err) { toast((err && err.message) || 'The action could not be completed.'); }
+    });
   };
 }
 function openAccreditation(v, a, first, onSaved) {
@@ -2553,8 +2574,8 @@ async function renderAdminAccreditations() {
   const opts = cur => ['', ...Object.keys(ACC_STATUS_LABEL)].map(k => `<option value="${k}"${k === (cur || '') ? ' selected' : ''}>${k ? ACC_STATUS_LABEL[k] : ''}</option>`).join('');
   box.innerHTML = `<table class="grid cfg-grid adm-acc"><thead><tr><th>Verifier</th><th>Number</th><th>NAB</th><th>Date</th><th>Observations</th><th>Notified</th><th>Active</th><th>Accreditation status</th><th></th></tr></thead>
     <tbody>${list.length ? list.map((a, i) => `<tr><td>${esc(a.verifier)}</td><td>${esc(a.number)}</td><td>${esc(a.nab)}</td><td>${esc(accDate(a.accreditationDate))}</td>
-      <td class="adm-obs">${esc(a.observations || '')}</td><td>${accStamp(a.notifiedAt)}</td><td>${a.active ? '<span class="acc-ok">✔</span>' : ''}</td>
-      <td><select data-adm-acc="${i}" aria-label="Accreditation status of ${esc(a.verifier)}">${opts(a.status)}</select></td>
+      <td class="adm-obs">${esc(a.observations || '')}</td><td>${accStamp(a.notifiedAt)}</td><td>${a.deactivatedAt ? '<span class="acc-off">Deactivated</span>' : a.active ? '<span class="acc-ok">✔</span>' : ''}</td>
+      <td><select data-adm-acc="${i}" aria-label="Accreditation status of ${esc(a.verifier)}"${a.deactivatedAt ? ' disabled title="Deactivated by the verifier"' : ''}>${opts(a.status)}</select></td>
       <td><button type="button" class="btn" data-adm-hist="${i}">History</button></td></tr>`).join('')
       : '<tr><td colspan="9">No records found!</td></tr>'}</tbody></table>`;
   // H49: akreditasyon durum geçmişi sistem yöneticisine de gösterilir
