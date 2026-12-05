@@ -570,7 +570,13 @@ const STATUS_TEXT: Record<number, string> = {
   500: 'An unexpected error occurred. Please try again later.',
   503: 'The service is temporarily unavailable. Please try again later.',
 }
-function errorText(status: number, b: { message?: string; errors?: Record<string, string[]> } | null): string {
+type ErrorBody = { message?: string; errors?: Record<string, string[]>; requestId?: string }
+function errorText(status: number, b: ErrorBody | null): string {
+  const text = baseErrorText(status, b)
+  // Sunucu hatasında takip numarası: kullanıcı destek ekibine iletir, ilgili loglar bu numarayla bulunur
+  return status >= 500 && b?.requestId ? `${text} (Error code: ${b.requestId})` : text
+}
+function baseErrorText(status: number, b: ErrorBody | null): string {
   if (b?.message) return b.message
   if (b?.errors && typeof b.errors === 'object') {
     // ASP.NET doğrulama yanıtı: alan adları ($.departureDate → departureDate)

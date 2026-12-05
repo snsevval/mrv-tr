@@ -127,6 +127,8 @@ export const TR_PATTERNS = [
   [/^((?:From voyages|Occurred within).+?) (CH₄|CO₂|N₂O|CO₂eq)( stored| utilised)?$/, (a, g, k, tx) => `${tx(a)} ${g}${k === ' stored' ? ' (depolanan)' : k === ' utilised' ? ' (kullanılan)' : ''}`],
   [/^(Company|Verifier|Flag|Administering Authority), (.+)$/, (a, b, tx) => `${tx(a)}, ${b === 'Created' ? 'Oluşturulan kullanıcı' : tx(b)}`],
   [/^(Fossil fuel|Non-fossil fuel) · (.+?) · Default: (.+)$/, (a, b, c, tx) => `${tx(a)} · ${tx(b)} · Varsayılan: ${c}`],
+  // sunucu hatası + takip numarası
+  [/^(.+) \(Error code: ([A-Za-z0-9._-]+)\)$/, (m, c, tx) => `${tx(m)} (Hata kodu: ${c})`],
   // genel hata mesajları: "The X could not be loaded." / "Could not load the X."
   [/^The (.+) could not be (loaded|saved|deleted|updated|sent|found|changed|created|generated|recorded|reset|assigned|confirmed|activated|uploaded|downloaded|published|dismissed|recalculated|validated|submitted|reported|completed|read)\.$/,
     (n, v) => `${NOUN[n] || 'Kayıt'} ${VERB[v]}.`],

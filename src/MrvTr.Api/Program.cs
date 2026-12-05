@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
+using MrvTr.Api.Hosting;
 using MrvTr.Infrastructure;
 using MrvTr.Infrastructure.Persistence;
 using Serilog;
@@ -8,10 +9,13 @@ using Serilog;
 var builder = WebApplication.CreateBuilder(args);
 
 // Yapılandırılmış loglama (iş verisinden ayrı — rapor NG-012)
+// Her log satırı isteğin takip numarasını taşır (Hosting/ErrorHandling.cs)
 builder.Host.UseSerilog((context, cfg) => cfg
     .ReadFrom.Configuration(context.Configuration)
-    .WriteTo.Console());
+    .Enrich.FromLogContext()
+    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {RequestId} {Message:lj}{NewLine}{Exception}"));
 
+builder.Services.AddErrorHandling();
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
@@ -75,6 +79,11 @@ else if (migrateOnStartup || provisionFirstCompany || app.Configuration.GetValue
     if (provisionFirstCompany)
         await DbSeeder.BootstrapFirstCompanyAsync(scope.ServiceProvider, bootstrap);
 }
+
+// Boru hattının başı: takip numarası + beklenmeyen hata yakalama, ardından her isteğin tek satırlık özeti
+// ("HTTP POST /api/... responded 200 in 12.3 ms") — yavaş istekler loglardan görülür
+app.UseErrorHandling();
+app.UseSerilogRequestLogging();
 
 if (app.Environment.IsDevelopment() || !app.Configuration.GetValue<bool>("Hosting:ExternalHttps"))
     app.UseHttpsRedirection();
