@@ -56,7 +56,7 @@ public class AuthController(
         var user = await userManager.FindByNameAsync(request.Username)
                    ?? await userManager.FindByEmailAsync(request.Username);
         if (user is null)
-            return Unauthorized(new { message = "Invalid username or password." });
+            { MrvTr.Infrastructure.Telemetry.LoginFailures.Add(1); return Unauthorized(new { message = "Invalid username or password." }); }
 
         // Config > Users: son kullanma tarihi geçmiş kullanıcı giriş yapamaz
         var claims = await userManager.GetClaimsAsync(user);
@@ -73,7 +73,7 @@ public class AuthController(
         if (result.IsLockedOut)
             return StatusCode(403, new { message = "Your account is temporarily locked after several failed login attempts. Please try again later or contact the System Administrator." });
         if (!result.Succeeded)
-            return Unauthorized(new { message = "Invalid username or password." });
+            { MrvTr.Infrastructure.Telemetry.LoginFailures.Add(1); return Unauthorized(new { message = "Invalid username or password." }); }
 
         // THETIS: Flag State hesabı, sistem yöneticisi yasal yetkiyi onaylayana kadar kullanılamaz
         var account = await db.Organizations.FindAsync(user.OrganizationId);

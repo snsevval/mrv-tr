@@ -20,6 +20,7 @@ builder.Host.UseSerilog((context, cfg) => cfg
 
 builder.Services.AddErrorHandling();
 builder.Services.AddSecurity(builder.Configuration);
+builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();

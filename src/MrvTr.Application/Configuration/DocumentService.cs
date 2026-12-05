@@ -59,9 +59,17 @@ public sealed class DocumentService(UserManager<ApplicationUser> userManager, Mr
         // Tür beyaz listesi + içerik doğrulama: içerik türünü sunucu belirler
         var content = ms.ToArray();
         var (contentType, typeError) = DocumentRules.Check(name, content);
-        if (typeError is not null) return Error.Invalid(typeError);
+        if (typeError is not null)
+        {
+            MrvTr.Infrastructure.Telemetry.DocumentsRejected.Add(1, new KeyValuePair<string, object?>("reason", typeError == DocumentRules.NotAllowedMessage ? "type" : "content"));
+            return Error.Invalid(typeError);
+        }
         var (verdict, detail) = await scanner.ScanAsync(content, CancellationToken.None);
-        if (verdict == MrvTr.Infrastructure.Files.ScanVerdict.Infected) return Error.Invalid("The file was rejected by the virus scanner.");
+        if (verdict == MrvTr.Infrastructure.Files.ScanVerdict.Infected)
+        {
+            MrvTr.Infrastructure.Telemetry.DocumentsRejected.Add(1, new KeyValuePair<string, object?>("reason", "virus"));
+            return Error.Invalid("The file was rejected by the virus scanner.");
+        }
         if (verdict == MrvTr.Infrastructure.Files.ScanVerdict.Unavailable) return Error.Unavailable("The virus scanner is not available. Please try again later.");
         var d = new StoredDocument
         {

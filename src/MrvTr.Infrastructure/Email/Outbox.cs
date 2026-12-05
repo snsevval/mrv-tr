@@ -102,10 +102,12 @@ public sealed class EmailDispatcher(IServiceScopeFactory scopes, IConfiguration 
                 email.SentAt = DateTime.UtcNow;
                 email.LastError = null;
                 sent++;
+                Telemetry.EmailsSent.Add(1);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 email.Attempts++;
+                Telemetry.EmailsFailed.Add(1);
                 email.LastError = ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message;
                 email.NextAttemptAt = DateTime.UtcNow.AddMinutes(Math.Min(60, Math.Pow(2, email.Attempts - 1)));
                 log.LogWarning("Email to {To} failed (attempt {Attempt}/{Max}): {Error}", email.To, email.Attempts, MaxAttempts, email.LastError);
@@ -113,6 +115,8 @@ public sealed class EmailDispatcher(IServiceScopeFactory scopes, IConfiguration 
         }
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
+        Interlocked.Exchange(ref Telemetry.PendingEmails,
+            await db.OutgoingEmails.LongCountAsync(e => e.SentAt == null && e.Attempts < MaxAttempts, token));
         return sent;
     }
 }

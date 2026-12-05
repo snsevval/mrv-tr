@@ -45,6 +45,19 @@ public sealed class ReportTransitionService(MrvTrDbContext db, ReportAccess acce
     /// </summary>
     public async Task<Result<EmissionReport>> TransitionAsync(Actor actor, Guid reportId, ErTrigger trigger, string? note)
     {
+        using var activity = MrvTr.Infrastructure.Telemetry.Source.StartActivity("report.transition");
+        activity?.SetTag("report.id", reportId);
+        activity?.SetTag("report.trigger", trigger.ToString());
+        var result = await TransitionCoreAsync(actor, reportId, trigger, note);
+        var outcome = result.IsSuccess ? "done" : result.Error!.Kind.ToString();
+        activity?.SetTag("report.outcome", outcome);
+        MrvTr.Infrastructure.Telemetry.ReportTransitions.Add(1,
+            new KeyValuePair<string, object?>("trigger", trigger.ToString()), new KeyValuePair<string, object?>("outcome", outcome));
+        return result;
+    }
+
+    private async Task<Result<EmissionReport>> TransitionCoreAsync(Actor actor, Guid reportId, ErTrigger trigger, string? note)
+    {
         if (actor.IsReadOnly) return Error.Forbidden();
         var org = actor.Organization;
 

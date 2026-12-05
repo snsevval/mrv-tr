@@ -54,6 +54,7 @@ public static partial class Concurrency
                 // kayıt yoksa uç nokta kendi 404'ünü verir; varsa ve sürüm farklıysa değişiklik reddedilir
                 if (current is not null && ifMatch.Trim() != Tag(current))
                 {
+                    MrvTr.Infrastructure.Telemetry.ConcurrencyConflicts.Add(1, new KeyValuePair<string, object?>("resource", resource));
                     ctx.Response.StatusCode = StatusCodes.Status412PreconditionFailed;
                     await ctx.Response.WriteAsJsonAsync(new { message = ChangedMessage });
                     return;

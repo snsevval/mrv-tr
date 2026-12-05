@@ -46,7 +46,9 @@ public static class Security
             o.AddPolicy(SensitivePolicy, ctx => PerClientPerMinute(ctx, SensitivePolicy, defaultLimit: 5));
         });
 
-        services.AddHealthChecks().AddDbContextCheck<MrvTrDbContext>("database", tags: ["ready"]);
+        services.AddHealthChecks()
+            .AddDbContextCheck<MrvTrDbContext>("database", tags: ["ready"])
+            .AddCheck<EmailOutboxHealthCheck>("email-outbox", tags: ["ready"]);
         return services;
     }
 
