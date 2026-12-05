@@ -84,6 +84,19 @@ public class ApiContractTests(PostgresApiFactory factory) : IClassFixture<Postgr
         source.EnsureSuccessStatusCode();
         AssertKeys(JsonDocument.Parse(await source.Content.ReadAsStringAsync()).RootElement, ["items", "added"], "Kaynak tablosu");
 
+        // Bulgular ve doğrulama raporu sekmesi
+        var finding = await sirket.PostAsJsonAsync($"/api/emission-reports/{draft}/findings",
+            new { finding = "Misstatement", status = "Open", description = "Eksik sefer", regulationReference = "Md. 14" });
+        finding.EnsureSuccessStatusCode();
+        AssertKeys(JsonDocument.Parse(await finding.Content.ReadAsStringAsync()).RootElement,
+            ["id", "number", "finding", "regulationReference", "status", "description", "reportedAt", "reportedBy", "editedAt", "editedBy"], "Bulgu");
+        AssertKeys(JsonDocument.Parse(await sirket.GetStringAsync($"/api/emission-reports/{draft}/findings")).RootElement, ["findings"], "Bulgu listesi");
+        var vr = JsonDocument.Parse(await sirket.GetStringAsync($"/api/emission-reports/{draft}/verification-reports")).RootElement;
+        AssertKeys(vr, ["canEdit", "erStatus", "vrStatus", "erReference", "docExpiryDate", "mpReferences", "regime", "signatories", "versions",
+            "period", "ship", "company", "verifier"], "Doğrulama raporu sekmesi");
+        AssertKeys(vr.GetProperty("ship"), ["imo", "name", "shipType", "flag"], "VR gemi künyesi");
+        AssertKeys(vr.GetProperty("company"), ["name", "address", "city", "country", "ppb", "number"], "VR şirket künyesi");
+
         var document = JsonDocument.Parse(await sirket.GetStringAsync($"/api/emission-reports/{id}/document")).RootElement;
         AssertKeys(document, ["capturedAt", "status", "revision", "regime", "period", "total", "partialFrom", "partialTo", "ship",
             "company", "content", "equipment", "sources", "voyages", "annual"], "Rapor belgesi");

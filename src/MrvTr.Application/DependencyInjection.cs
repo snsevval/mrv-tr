@@ -14,6 +14,9 @@ public static class DependencyInjection
         services.AddScoped<ReportQueries>();
         services.AddScoped<ReportCommands>();
         services.AddScoped<ReportTables>();
+        services.AddScoped<ReportFindings>();
+        services.AddScoped<ReportIcb>();
+        services.AddScoped<ReportVerification>();
         return services;
     }
 }
