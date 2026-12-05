@@ -1,31 +1,27 @@
-using Microsoft.AspNetCore.Mvc;
+using MrvTr.Application.Common;
 using Microsoft.EntityFrameworkCore;
-using MrvTr.Api.MonitoringPlanXml;
+using MrvTr.Application.Plans.Xml;
 using MrvTr.Domain;
 using MrvTr.Domain.Monitoring;
 
-namespace MrvTr.Api.Controllers;
+namespace MrvTr.Application.Plans;
 
 /// <summary>
 /// THETIS C16 "Upload MP through XML" (My Fleet › Upload data in bulk › Monitoring Plan):
 /// Validate file → "Data upload validation" (sayaçlar + log; hata varsa Submit file kapalı) → Submit file →
 /// "Data upload results". Planlar dosyadakiyle TAMAMEN değişir (plan yoksa taslak açılır). Doğrulayıcıya gönderim otomatik değil.
 /// </summary>
-public partial class MonitoringPlansController
+public sealed partial class MonitoringPlanService
 {
     public record XmlUploadRequest(string? FileName, string? Content, Regime Regime = Regime.Mrv, bool Submit = false);
-
-    [HttpPost("xml")]
-    [RequestSizeLimit(12_000_000)]
-    public async Task<IActionResult> UploadXml(XmlUploadRequest req)
+    public async Task<Result<object>> UploadXml(Actor actor, XmlUploadRequest req)
     {
-        var (user, org, error) = await ActorAsync();
-        if (error is not null) return error;
-        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Forbid();
-        if (req.Regime is not (Regime.Mrv or Regime.FuelEu)) return BadRequest(new { message = "Unsupported regime." });
+        var user = actor.User; var org = actor.Organization;
+        if (org!.Type != OrganizationType.Sirket || user!.Role == OrgRole.SaltOkuyucu) return Error.Forbidden();
+        if (req.Regime is not (Regime.Mrv or Regime.FuelEu)) return Error.BadRequest("Unsupported regime.");
         var fileName = Path.GetFileName(req.FileName ?? "upload.xml");
-        if (string.IsNullOrWhiteSpace(req.Content)) return UnprocessableEntity(new { message = "The selected file is empty." });
-        if (req.Content.Length > MpXmlParser.MaxChars) return UnprocessableEntity(new { message = "The file is too large." });
+        if (string.IsNullOrWhiteSpace(req.Content)) return Error.Invalid("The selected file is empty.");
+        if (req.Content.Length > MpXmlParser.MaxChars) return Error.Invalid("The file is too large.");
 
         var (plans, log) = MpXmlParser.Parse(req.Content);
 

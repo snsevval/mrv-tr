@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using MrvTr.Api.MonitoringPlanXml;
+using MrvTr.Application.Plans.Xml;
 using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Tests;

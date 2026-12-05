@@ -45,6 +45,27 @@ public class ApiContractTests(PostgresApiFactory factory) : IClassFixture<Postgr
     ];
 
     [Fact]
+    public async Task Monitoring_plan_responses_keep_their_fields()
+    {
+        var sirket = await LoginAsync("sirket");
+        var created = await sirket.PostAsJsonAsync("/api/monitoring-plans", new { imo = "9127459", regime = "Mrv", title = "Sözleşme MP" });
+        Assert.Equal(System.Net.HttpStatusCode.Created, created.StatusCode);
+        var detail = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
+        string[] detailKeys = ["id", "imo", "shipName", "regime", "version", "status", "title", "createdAt", "updatedAt", "creationDate",
+            "sections", "documentVersions", "equipment", "sources", "canEditEquipment", "companyName", "verifierName", "availableTriggers",
+            "terminal", "events"];
+        AssertKeys(detail, detailKeys, "Plan detayı");
+        AssertKeys(detail.GetProperty("events")[0], ["from", "to", "trigger", "actorOrgType", "actorOrgName", "rejected", "note", "at", "actorUserName"], "Plan olayı");
+        var id = detail.GetProperty("id").GetString();
+        var section = await sirket.PutAsJsonAsync($"/api/monitoring-plans/{id}/sections/company", new { name = "x" });
+        section.EnsureSuccessStatusCode();
+        AssertKeys(JsonDocument.Parse(await section.Content.ReadAsStringAsync()).RootElement, detailKeys, "Bölüm kaydetme yanıtı");
+        var list = JsonDocument.Parse(await sirket.GetStringAsync("/api/monitoring-plans")).RootElement;
+        AssertKeys(list, ["count", "plans"], "Plan listesi");
+        AssertKeys(list.GetProperty("plans")[0], ["id", "imo", "shipName", "regime", "version", "status", "title", "updatedAt"], "Plan listesi satırı");
+    }
+
+    [Fact]
     public async Task Emission_report_responses_keep_their_fields()
     {
         var sirket = await LoginAsync("sirket");

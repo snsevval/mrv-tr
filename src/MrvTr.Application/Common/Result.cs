@@ -14,6 +14,8 @@ public enum ErrorKind
     Conflict,
     /// <summary>Girdi geçersiz ya da eksik.</summary>
     Invalid,
+    /// <summary>İstek biçimsel olarak hatalı (ör. geçersiz bölüm anahtarı) — HTTP 400.</summary>
+    BadRequest,
 }
 
 /// <param name="Recorded">Reddedilen deneme kaydın geçmişine yazıldı (denetim izi).</param>
@@ -24,6 +26,7 @@ public sealed record Error(ErrorKind Kind, string? Message = null, bool Recorded
     public static Error Forbidden(string? message = null) => new(ErrorKind.Forbidden, message);
     public static Error Conflict(string message) => new(ErrorKind.Conflict, message);
     public static Error Invalid(string message) => new(ErrorKind.Invalid, message);
+    public static Error BadRequest(string message) => new(ErrorKind.BadRequest, message);
 }
 
 /// <summary>Ya değer ya hata. Servisler istisna fırlatmak yerine beklenen başarısızlıkları böyle döndürür.</summary>
@@ -38,5 +41,7 @@ public readonly struct Result<T>
     public T Value => IsSuccess ? _value! : throw new InvalidOperationException($"Result is a failure: {Error}");
 
     public static implicit operator Result<T>(T value) => new(value, null);
+    /// <summary>Açık başarı (T = object olduğunda örtük dönüşüm çalışmaz).</summary>
+    public static Result<T> Success(T value) => new(value, null);
     public static implicit operator Result<T>(Error error) => new(default, error);
 }

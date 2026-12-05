@@ -4,7 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using MrvTr.Domain;
 
-namespace MrvTr.Api.MonitoringPlanXml;
+namespace MrvTr.Application.Plans.Xml;
 
 /// <summary>Log satırı (THETIS "Log file"): "5003734: ship -> monitoringPlanShip.flag: Please enter a value".</summary>
 public sealed record MpXmlLogEntry(string Level, string? Imo, int? Line, string Message);

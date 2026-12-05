@@ -31,6 +31,7 @@ builder.Services.AddScoped<MrvTr.Api.Services.MessageBoard>();
 builder.Services.AddApplication();
 builder.Services.AddScoped<MrvTr.Api.Services.ActorResolver>();
 builder.Services.AddScoped<MrvTr.Application.Reports.IReportNotifier, MrvTr.Api.Services.ReportNotifier>();
+builder.Services.AddScoped<MrvTr.Application.Plans.IPlanNotifier, MrvTr.Api.Services.PlanNotifier>();
 // Şifreleme anahtarları veritabanında: bulut sunucusu yeniden başlasa da oturumlar ve sıfırlama bağlantıları geçerli kalır
 builder.Services.AddDataProtection().SetApplicationName("mrv-tr")
     .PersistKeysToDbContext<MrvTr.Infrastructure.Persistence.MrvTrDbContext>();

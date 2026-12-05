@@ -55,14 +55,13 @@ test kırmızıya döner.
 | Emisyon raporu durum geçişi | ✅ `ReportTransitionService` |
 | Emisyon raporu görünürlük / ilişki kuralları | ✅ `ReportAccess` (controller'daki eski metotlar buraya yönlenir) |
 | Emisyon raporu okuma (liste, detay, belge, sürüm) | ✅ `ReportQueries`; yanıtlar tipli (`ReportViews.cs`), alanları `ApiContractTests` sabitler |
-| Emisyon raporunun geri kalanı (komutlar, tablolar, bulgular, ICB, VR) | Sırada |
-| İzleme planı | Bekliyor (bayrak kapsamı kodu `ActorResolver`'a bağlanacak) |
+| Emisyon raporunun geri kalanı (komutlar, tablolar, bulgular, ICB, VR) | ✅ ReportCommands, ReportTables, ReportFindings, ReportIcb, ReportVerification |
+| İzleme planı + XML içe aktarım | ✅ `MonitoringPlanService` (bayrak kapsamının ikinci kopyası silindi; yanıtlar henüz anonim nesne, alanları `ApiContractTests` sabitler) |
 | Yıllık emisyon kaydının biçimi ve okunması | ✅ `Application/Annual/AnnualRecord.cs` (biçim `AnnualRecordFormatTests` ile korunur) |
 | Filo, yıllık emisyon uç noktaları | Bekliyor |
 | Ortaklık, yapılandırma, yönetici, mesajlar, giriş | Bekliyor |
 
-**Bilinen sıra hatası (taşınırken düzeltilecek):** `PUT api/config/companies/{ref}` ve
-`PUT api/monitoring-plans/{id}/sections/{key}` girdiyi kayıt sahipliğinden önce doğruluyor. Veri sızmıyor, ama doğru sıra
+**Bilinen sıra hatası (taşınırken düzeltilecek):** `PUT api/config/companies/{ref}` girdiyi kayıt sahipliğinden önce doğruluyor (MP bölüm kaydetmedeki aynı hata düzeltildi). Veri sızmıyor, ama doğru sıra
 önce "bu kayıt senin mi?", sonra "girdi doğru mu?".
 
 ## KK-005 — Veritabanında JSON olarak saklanan biçimler servis katmanında tanımlanır

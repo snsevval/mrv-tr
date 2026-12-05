@@ -27,6 +27,7 @@ public static class ResultHttp
             (ErrorKind.Forbidden, _) => c.StatusCode(StatusCodes.Status403Forbidden, body),
             (ErrorKind.Conflict, _) => c.StatusCode(StatusCodes.Status409Conflict, body),
             (ErrorKind.Invalid, _) => c.StatusCode(StatusCodes.Status422UnprocessableEntity, body),
+            (ErrorKind.BadRequest, _) => c.BadRequest(body),
             _ => throw new ArgumentOutOfRangeException(nameof(error), error.Kind, null),
         };
     }

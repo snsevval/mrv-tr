@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using MrvTr.Application.Plans;
 using MrvTr.Application.Reports;
 
 namespace MrvTr.Application;
@@ -17,6 +18,7 @@ public static class DependencyInjection
         services.AddScoped<ReportFindings>();
         services.AddScoped<ReportIcb>();
         services.AddScoped<ReportVerification>();
+        services.AddScoped<MonitoringPlanService>();
         return services;
     }
 }
