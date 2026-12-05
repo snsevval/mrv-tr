@@ -17,7 +17,7 @@ export const SHELL_HTML = `
   <div class="logo"><span class="mark"></span><b>MRV</b>-TR</div>
   <nav class="main" lang="en">
     <a href="#public/eumrv" data-pub="eumrv">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>EU MRV</a>
+      <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>MRV-TR</a>
     <a href="#public/emission-report" data-pub="emission-report">
       <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l3.5-4 3 2.2 4.5-6"/></svg><span>CO<sub>2</sub> Emission Report</span></a>
     <a href="#public/register" data-pub="register">
