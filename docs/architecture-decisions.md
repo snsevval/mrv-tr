@@ -79,3 +79,14 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
 - Mesaj panosu ve bildirimciler `Application`'da; bildirim portları (`IReportNotifier`, `IPlanNotifier`) outbox için yerinde.
 - Servis HTTP'yi bilmeden özel yanıtları ifade eder: `CreatedAt` (201), `Nothing` (204), `FileDownload` (dosya), `IncomingFile` (yükleme); `Api/Hosting/ResultHttp.cs` çevirir.
 - Yanıt gövdeleri rapor modülünde tipli kayıtlar, diğer modüllerde henüz anonim nesne; alanları `ApiContractTests` sabitler. Tipli kayıtlara geçiş, OpenAPI dokümanıyla birlikte yapılacak.
+
+## KK-007 — E-posta kuyruğu (outbox)
+
+- Bildirim e-postaları (rapor / plan durumu, ortaklık, duyuru…) gönderim anında SMTP'ye gitmez; `OutgoingEmails` tablosuna
+  yazılır. Yazma, işlemi yapan veritabanı işleminin içindedir: işlem geri alınırsa e-posta da gitmez, tamamlanırsa kaybolmaz.
+- `EmailDispatcher` (arka plan işçisi) birkaç saniyede bir kuyruğu gönderir; geçici SMTP hatasında 1, 2, 4 … en çok 60 dk
+  arayla yeniden dener (10 deneme). Birden fazla sunucuda aynı e-posta iki kez gitmez (`FOR UPDATE SKIP LOCKED`).
+- **Kullanıcının o an beklediği** e-postalar (kayıt aktivasyonu, yöneticinin başlattığı parola sıfırlama) `SendNowAsync` ile
+  hemen gönderilir; gönderilemezse kullanıcıya hemen söylenir (B11).
+- **"Parolamı / kullanıcı adımı unuttum" bilinçli olarak kuyruktadır:** anında gönderilseydi yanıt süresi, girilen adresin
+  sistemde kayıtlı olup olmadığını sızdırırdı.

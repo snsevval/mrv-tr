@@ -29,6 +29,10 @@ public static class DependencyInjection
             .AddEntityFrameworkStores<MrvTrDbContext>()
             .AddDefaultTokenProviders();
 
+        // E-posta: taşıyıcı (SMTP) + kuyruğu gönderen arka plan işçisi
+        services.AddSingleton<MrvTr.Infrastructure.Email.IEmailTransport, MrvTr.Infrastructure.Email.SmtpEmailTransport>();
+        services.AddHostedService<MrvTr.Infrastructure.Email.EmailDispatcher>();
+
         return services;
     }
 }

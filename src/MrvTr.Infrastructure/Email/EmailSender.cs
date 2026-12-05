@@ -10,10 +10,13 @@ namespace MrvTr.Infrastructure.Email;
 
 /// <summary>
 /// THETIS-MRV e-postaları ("[THETIS-MRV] Activation link…", "Activation confirmation…", …).
-/// Email:Smtp:Host yapılandırılmışsa SMTP ile gönderilir; yoksa içerik loglanır (geliştirme / kurulum öncesi).
-/// Yapılandırma: Email:Smtp:Host, Port (587), User, Password, EnableSsl (true), From (no-reply adresi).
+/// Email:Smtp:Host yapılandırılmışsa e-posta KUYRUĞA (OutgoingEmails) yazılır ve arka planda gönderilir (EmailDispatcher);
+/// kullanıcı SMTP'yi beklemez, geçici SMTP hatasında yeniden denenir, işlem geri alınırsa e-posta da geri alınır.
+/// SMTP yoksa içerik loglanır (geliştirme / kurulum öncesi).
+/// Yapılandırma: Email:Smtp:Host, Port (587), User, Password, EnableSsl (true), From (no-reply adresi); Email:Outbox:PollSeconds (5).
 /// </summary>
-public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null, MrvTrDbContext? db = null)
+public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostEnvironment? env = null, MrvTrDbContext? db = null,
+    IEmailTransport? transport = null)
 {
     /// <summary>İki dilli e-posta metni. Alıcının dili kullanıcı ayarından (mrv:lang) gelir; bilinmiyorsa Türkçe.</summary>
     public sealed record L(string En, string Tr)
@@ -46,6 +49,19 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         await SendAsync(to, subject.For(l), htmlBody.For(l), token);
     }
 
+    /// <summary>
+    /// Kullanıcının O AN beklediği e-posta (kayıt aktivasyonu, yöneticinin başlattığı parola sıfırlama): kuyruğa girmeden hemen
+    /// gönderilir; gönderilemezse <see cref="LastSendFailed"/> çağırana bildirir (B11). Bildirim e-postaları SendAsync ile kuyruğa gider.
+    /// Not: "parolamı / kullanıcı adımı unuttum" bilinçli olarak kuyruktadır — yanıt süresi hesabın var olup olmadığını sızdırmaz.
+    /// </summary>
+    public async Task SendNowAsync(string to, L subject, L htmlBody, string? lang = null, CancellationToken token = default)
+    {
+        immediate = true;
+        try { await SendAsync(to, subject, htmlBody, lang, token); }
+        finally { immediate = false; }
+    }
+    private bool immediate;
+
     protected virtual async Task<(string lang, bool active)> RecipientAsync(string email)
     {
         if (db is null) return ("tr", true);
@@ -58,7 +74,7 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
     }
 
     public bool Configured => !string.IsNullOrWhiteSpace(config["Email:Smtp:Host"]);
-    /// <summary>B11: son gönderim SMTP hatasıyla başarısız oldu mu? (istek başına servis; çağıran kullanıcıya bildirir)</summary>
+    /// <summary>B11: e-posta gönderilemeyecek durumda mı (SMTP tanımsız / kuyruğa yazılamadı)? Çağıran kullanıcıya bildirir.</summary>
     public bool LastSendFailed { get; private set; }
 
     /// <summary>
@@ -86,27 +102,25 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         }
         try
         {
-            using var client = new SmtpClient(config["Email:Smtp:Host"], int.TryParse(config["Email:Smtp:Port"], out var p) ? p : 587)
+            if (db is not null && !immediate)
             {
-                EnableSsl = !string.Equals(config["Email:Smtp:EnableSsl"], "false", StringComparison.OrdinalIgnoreCase),
-            };
-            if (!string.IsNullOrEmpty(config["Email:Smtp:User"]))
-                client.Credentials = new NetworkCredential(config["Email:Smtp:User"], config["Email:Smtp:Password"]);
-            // Türkçe karakterler (ı, ş, ğ …) konu ve gövdede bozulmasın
-            using var msg = new MailMessage(config["Email:Smtp:From"] ?? "no-reply@mrv-tr.local", to, subject, htmlBody)
-            {
-                IsBodyHtml = true, BodyEncoding = System.Text.Encoding.UTF8, SubjectEncoding = System.Text.Encoding.UTF8, HeadersEncoding = System.Text.Encoding.UTF8,
-            };
-            // Brevo bağlantı/açılma takibi kapalı: aktivasyon ve sıfırlama bağlantıları takip adresine çevrilmeden doğrudan gitsin
-            foreach (var h in new[] { "X-Mailin-Track", "X-Mailin-Track-Clicks", "X-Mailin-Track-Links", "X-Mailin-Track-Opens" })
-                msg.Headers.Add(h, "0");
-            await client.SendMailAsync(msg, token);
+                // Kuyruğa yaz — değişiklik izleyicisine dokunmadan (bekleyen başka değişiklikleri erkenden kaydetmez) ve açık
+                // bir işlem varsa onun İÇİNDE: işlem geri alınırsa e-posta da gitmez.
+                var now = DateTime.UtcNow;
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "OutgoingEmails" ("Id", "To", "Subject", "HtmlBody", "CreatedAt", "Attempts", "NextAttemptAt")
+                    VALUES ({Guid.NewGuid()}, {to}, {subject}, {htmlBody}, {now}, 0, {now})
+                    """, token);
+                return;
+            }
+            // Hemen gönderilecek e-posta ya da veritabanı yok (araç / tek başına kullanım): doğrudan gönder
+            await (transport ?? new SmtpEmailTransport(config)).SendAsync(to, subject, htmlBody, token);
         }
-        catch (Exception ex) when (ex is SmtpException or InvalidOperationException)
+        catch (Exception ex) when (ex is SmtpException or InvalidOperationException or DbUpdateException or Npgsql.NpgsqlException or System.Net.Sockets.SocketException or IOException)
         {
             // e-posta hatası kaydı engellemez; loglanır ve çağırana bildirilir (B11)
             LastSendFailed = true;
-            log.LogError(ex, "[MRV-TR] email could not be sent → {To} · {Subject}", to, subject);
+            log.LogError(ex, "[MRV-TR] email could not be queued → {To} · {Subject}", to, subject);
         }
     }
 }

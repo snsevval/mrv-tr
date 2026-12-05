@@ -39,6 +39,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<AccountEvent> AccountEvents => Set<AccountEvent>();
     public DbSet<UserMessage> UserMessages => Set<UserMessage>();
+    public DbSet<MrvTr.Infrastructure.Email.OutgoingEmail> OutgoingEmails => Set<MrvTr.Infrastructure.Email.OutgoingEmail>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -62,6 +63,15 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
         builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
         base.OnModelCreating(builder);
+
+        // E-posta kuyruğu (outbox): gönderici yalnız bekleyenleri sırayla okur
+        builder.Entity<MrvTr.Infrastructure.Email.OutgoingEmail>(e =>
+        {
+            e.Property(x => x.To).HasMaxLength(320);
+            e.Property(x => x.Subject).HasMaxLength(1000);
+            e.Property(x => x.LastError).HasMaxLength(1000);
+            e.HasIndex(x => new { x.SentAt, x.NextAttemptAt });
+        });
 
         builder.Entity<Organization>(e =>
         {

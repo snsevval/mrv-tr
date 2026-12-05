@@ -123,7 +123,7 @@ public class RegistrationController(
         // kayıt olan kişinin arayüz dilinde (Türkçe / İngilizce)
         var url = H(PublicUrl + link);
         bool flagState = role == OrganizationType.YetkiliIdare;
-        await mail.SendAsync(email, new("[MRV-TR] Activation link for MRV-TR registration", "[MRV-TR] MRV-TR kayıt etkinleştirme bağlantısı"),
+        await mail.SendNowAsync(email, new("[MRV-TR] Activation link for MRV-TR registration", "[MRV-TR] MRV-TR kayıt etkinleştirme bağlantısı"),
             new MrvTr.Infrastructure.Email.EmailSender.L(
                 "<p>You have received this email because you have registered in MRV-TR. In case you have not done so, please ignore this message.</p>"
                 + $"<p>To activate your account, please click <a href=\"{url}\">here</a> and define your password.</p>"

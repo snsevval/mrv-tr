@@ -97,11 +97,14 @@ public sealed class AdminUserService(UserManager<ApplicationUser> userManager, M
     private void Log(string userId, string action, ApplicationUser me, string? reason) =>
         db.AccountEvents.Add(new AccountEvent { UserId = userId, Action = action, ByUserName = me.FullName ?? me.UserName ?? "", Reason = reason });
 
-    private async Task Tell(ApplicationUser u, MrvTr.Infrastructure.Email.EmailSender.L subject, MrvTr.Infrastructure.Email.EmailSender.L body)
+    /// <param name="now">Kullanıcının o an beklediği e-posta (parola sıfırlama): kuyruğa girmeden hemen gönderilir.</param>
+    private async Task Tell(ApplicationUser u, MrvTr.Infrastructure.Email.EmailSender.L subject, MrvTr.Infrastructure.Email.EmailSender.L body, bool now = false)
     {
         if (string.IsNullOrEmpty(u.Email)) return;
-        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName) + body
-            + MrvTr.Infrastructure.Email.EmailSender.SupportLine + MrvTr.Infrastructure.Email.EmailSender.NoReply);
+        var fullBody = MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName) + body
+            + MrvTr.Infrastructure.Email.EmailSender.SupportLine + MrvTr.Infrastructure.Email.EmailSender.NoReply;
+        if (now) await mail.SendNowAsync(u.Email, "[MRV-TR] " + subject, fullBody);
+        else await mail.SendAsync(u.Email, "[MRV-TR] " + subject, fullBody);
     }
     public async Task<Result<object>> Suspend(Actor actor, string id, ReasonRequest req)
     {
@@ -161,7 +164,7 @@ public sealed class AdminUserService(UserManager<ApplicationUser> userManager, M
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var link = publicBaseUrl + $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
         var url = WebUtility.HtmlEncode(link);
-        await Tell(user, new("Password reset for MRV-TR", "MRV-TR parola sıfırlama"),
+        await Tell(user, now: true, subject: new("Password reset for MRV-TR", "MRV-TR parola sıfırlama"), body:
             new("<p>The System Administrator has started a password reset for your MRV-TR account.</p>"
                 + $"<p>To define a new password, please click <a href=\"{url}\">here</a>.</p>"
                 + $"<p>If the link does not work, copy this address into your browser:<br>{url}</p>",
