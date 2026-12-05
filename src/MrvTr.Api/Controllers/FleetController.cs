@@ -35,7 +35,7 @@ public class FleetController(ActorResolver actors, FleetService fleet) : Control
     public Task<IActionResult> UpdateParticulars(string imo, ShipParticularsRequest req) => Run(a => fleet.UpdateParticulars(a, imo, req));
 
     [HttpGet("ships")]
-    public Task<IActionResult> MyFleet() => Run(a => fleet.MyFleet(a));
+    public Task<ActionResult<FleetList>> MyFleet() => this.Typed(actors, fleet.MyFleet);
 
     [HttpGet("verifiers")]
     public Task<IActionResult> AuthorizedVerifiers() => Run(a => fleet.AuthorizedVerifiers(a));
@@ -74,7 +74,7 @@ public class FleetController(ActorResolver actors, FleetService fleet) : Control
     public Task<IActionResult> DeleteVoyageEmissions(string imo, DeleteVoyageEmissionsRequest req) => Run(a => fleet.DeleteVoyageEmissions(a, imo, req));
 
     [HttpGet("ships/{imo}/voyages")]
-    public Task<IActionResult> ShipVoyages(string imo) => Run(a => fleet.ShipVoyages(a, imo));
+    public Task<ActionResult<VoyageList>> ShipVoyages(string imo) => this.Typed(actors, a => fleet.ShipVoyages(a, imo));
 
     [HttpGet("ships/{imo}/annual-emissions")]
     public Task<IActionResult> ShipAnnualEmissions(string imo, CancellationToken token) => Run(a => fleet.ShipAnnualEmissions(a, imo, token));

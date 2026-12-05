@@ -24,7 +24,7 @@ public class MessagesController(ActorResolver actors, MessageService service) : 
     }
 
     [HttpGet("api/messages")]
-    public Task<IActionResult> Mine() => Run(a => service.Mine(a));
+    public Task<ActionResult<MessageBoardView>> Mine() => this.Typed(actors, service.Mine);
 
     [HttpPost("api/messages/dismiss")]
     public Task<IActionResult> Dismiss(DismissRequest req) => Run(a => service.Dismiss(a, req));

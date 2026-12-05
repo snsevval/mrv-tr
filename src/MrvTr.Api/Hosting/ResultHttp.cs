@@ -45,4 +45,17 @@ public static class ResultHttp
     /// <summary>Başarıda <paramref name="ok"/> ile yanıt üretir, başarısızlıkta hatayı çevirir.</summary>
     public static async Task<IActionResult> ToHttpAsync<T>(this Result<T> result, ControllerBase c, Func<T, Task<IActionResult>> ok) =>
         result.IsSuccess ? await ok(result.Value) : result.Error!.ToHttp(c);
+
+    /// <summary>
+    /// Tipli okuma: kullanıcıyı çözer, servisi çağırır, başarıda 200 + <typeparamref name="T"/>. Eylem
+    /// <c>ActionResult&lt;T&gt;</c> döndürdüğü için API sözleşmesindeki yanıt şeması koddan çıkarılır (KK-012).
+    /// </summary>
+    public static async Task<ActionResult<T>> Typed<T>(this ControllerBase c, MrvTr.Api.Services.ActorResolver actors,
+        Func<Actor, Task<Result<T>>> action)
+    {
+        var (actor, error) = await actors.ResolveAsync(c.User, c);
+        if (error is not null) return (ActionResult)error;
+        var result = await action(actor!);
+        return result.IsSuccess ? c.Ok(result.Value) : (ActionResult)result.Error!.ToHttp(c);
+    }
 }

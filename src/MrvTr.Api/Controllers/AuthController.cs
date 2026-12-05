@@ -29,6 +29,7 @@ public class AuthController(
     [EnableRateLimiting(Security.LoginPolicy)]
     [HttpPost("change-password")]
     [Microsoft.AspNetCore.Authorization.Authorize]
+    [ProducesResponseType<CurrentUser>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req)
     {
         var user = await userManager.GetUserAsync(User);
@@ -51,6 +52,7 @@ public class AuthController(
 
     [EnableRateLimiting(Security.LoginPolicy)]
     [HttpPost("login")]
+    [ProducesResponseType<CurrentUser>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var user = await userManager.FindByNameAsync(request.Username)
@@ -122,7 +124,7 @@ public class AuthController(
     }
 
     [HttpGet("me")]
-    public async Task<IActionResult> Me()
+    public async Task<ActionResult<CurrentUser>> Me()
     {
         if (User.Identity?.IsAuthenticated != true)
             return Unauthorized();
@@ -141,7 +143,7 @@ public class AuthController(
         return Ok(await BuildMe(user));
     }
 
-    private async Task<object> BuildMe(ApplicationUser user)
+    private async Task<CurrentUser> BuildMe(ApplicationUser user)
     {
         var org = await db.Organizations.FindAsync(user.OrganizationId);
         // kullanıcının kendi şehir / ülkesi (Config özeti) — profil claim'leri
@@ -158,28 +160,29 @@ public class AuthController(
         var flags = await db.UserClaims.Where(c => c.UserId == user.Id
                 && (c.ClaimType == MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim || c.ClaimType == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"))
             .Select(c => c.ClaimType).ToListAsync();
-        return new
-        {
+        return new CurrentUser(
             // Config > Users > Add User: "Request new password at next login"
-            mustChangePassword = flags.Contains(MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim),
+            MustChangePassword: flags.Contains(MrvTr.Application.Configuration.ConfigService.MustChangePasswordClaim),
             // "created user": ortaklık kuramaz, diğer kullanıcıları yönetemez
-            createdUser = flags.Contains(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"),
-            city = P("city"),
-            country = P("country"),
-            userId = user.Id,
-            userName = user.UserName,
-            fullName = user.FullName,
-            email = user.Email,
-            organizationId = user.OrganizationId,
-            organizationName = org?.Name,
-            workspace = org?.Type.ToString(),   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
+            CreatedUser: flags.Contains(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"),
+            City: P("city"), Country: P("country"),
+            UserId: user.Id, UserName: user.UserName, FullName: user.FullName, Email: user.Email,
+            OrganizationId: user.OrganizationId, OrganizationName: org?.Name,
+            Workspace: org?.Type,   // Sirket / Dogrulayici / YetkiliIdare / SistemYonetimi
             // Bayrak devleti = ülkesi belli Yetkili İdare KURUMU (kullanıcının profil ülkesi değil; H35)
-            flagState = org is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare } && !string.IsNullOrWhiteSpace(org.Country),
-            orgRole = user.Role.ToString(),
-            // THETIS mesaj panosu: doğrulayıcı kurum künyesi (principal place of business / NAB / akreditasyon) girilmemiş
+            FlagState: org is { Type: MrvTr.Domain.OrganizationType.YetkiliIdare } && !string.IsNullOrWhiteSpace(org.Country),
+            OrgRole: user.Role,
             // THETIS mesaj panosu: hiç doğrulayıcı kurumu tanımlanmadı → Warning; tanımlı kurumda akreditasyon yok → Info
-            detailsPending = isVerifier && verifierCompanies.Count == 0,
-            accreditationPending = isVerifier && verifierCompanies.Any(accredited => !accredited),
-        };
+            DetailsPending: isVerifier && verifierCompanies.Count == 0,
+            AccreditationPending: isVerifier && verifierCompanies.Any(accredited => !accredited));
     }
 }
+
+/// <summary>
+/// Oturumdaki kullanıcı (giriş, parola değişikliği ve /api/auth/me yanıtı). <c>Workspace</c>: kurum türü (hangi çalışma alanı);
+/// <c>OrgRole</c>: kurum içi rol; <c>FlagState</c>: ülkesi belli yetkili idare (bayrak devleti).
+/// </summary>
+public sealed record CurrentUser(
+    bool MustChangePassword, bool CreatedUser, string? City, string? Country, string UserId, string? UserName, string? FullName,
+    string? Email, Guid OrganizationId, string? OrganizationName, OrganizationType? Workspace, bool FlagState, OrgRole OrgRole,
+    bool DetailsPending, bool AccreditationPending);

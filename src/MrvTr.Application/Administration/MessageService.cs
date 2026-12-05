@@ -23,13 +23,11 @@ public sealed class MessageService(UserManager<ApplicationUser> userManager, Mrv
     public record DismissRequest(List<Guid>? Ids);
     public record AnnouncementRequest(string? Text, MessageLevel Level = MessageLevel.Info, string? Audience = "All");
 
-    private static object Dto(UserMessage m) => new
-    {
-        m.Id, level = m.Level.ToString(), m.Text, m.Link, m.CreatedAt, m.DismissedAt, announcement = m.AnnouncementId != null,
-    };
+    private static MessageView Dto(UserMessage m) =>
+        new(m.Id, m.Level, m.Text, m.Link, m.CreatedAt, m.DismissedAt, m.AnnouncementId != null);
 
     /// <summary>Panodaki (kapatılmamış) mesajlar ve geçmiş (kapatılanlar dahil son 200).</summary>
-    public async Task<Result<object>> Mine(Actor actor)
+    public async Task<Result<MessageBoardView>> Mine(Actor actor)
     {
         var id = actor.UserId;
         if (id is null) return Error.Forbidden();
@@ -37,7 +35,7 @@ public sealed class MessageService(UserManager<ApplicationUser> userManager, Mrv
             .OrderByDescending(m => m.CreatedAt).Take(200).ToListAsync();
         var history = await db.UserMessages.AsNoTracking().Where(m => m.UserId == id)
             .OrderByDescending(m => m.CreatedAt).Take(200).ToListAsync();
-        return Ok(new { active = active.Select(Dto), history = history.Select(Dto) });
+        return new MessageBoardView([.. active.Select(Dto)], [.. history.Select(Dto)]);
     }
     public async Task<Result<object>> Dismiss(Actor actor, DismissRequest req)
     {
@@ -91,3 +89,9 @@ public sealed class MessageService(UserManager<ApplicationUser> userManager, Mrv
         return Ok(new { a.Id, recipients = users.Count });
     }
 }
+
+/// <summary>Mesaj panosu: kapatılmamış mesajlar ve geçmiş (kapatılanlar dahil son 200). <c>Link</c>: arayüz içi adres (#…).</summary>
+public sealed record MessageBoardView(IReadOnlyList<MessageView> Active, IReadOnlyList<MessageView> History);
+
+/// <summary><c>Announcement</c>: sistem yöneticisinin herkese duyurusu mu (kişiye özel bildirim değil).</summary>
+public sealed record MessageView(Guid Id, MessageLevel Level, string Text, string? Link, DateTime CreatedAt, DateTime? DismissedAt, bool Announcement);

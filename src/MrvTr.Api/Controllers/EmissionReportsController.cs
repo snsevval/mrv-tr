@@ -1,4 +1,4 @@
-﻿using MrvTr.Application.Annual;
+using MrvTr.Application.Annual;
 using MrvTr.Application.Sources;
 using MrvTr.Api.Hosting;
 using MrvTr.Application.Common;

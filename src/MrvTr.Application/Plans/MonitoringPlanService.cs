@@ -568,25 +568,20 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
     }
 
     // ===================== Görüntüleme (rol-süzülü) =====================
-    public async Task<Result<object>> List(Actor actor)
+    public async Task<Result<PlanList>> List(Actor actor)
     {
-        var org = actor.Organization;
-
         var q = Visible(db.MonitoringPlans.Include(p => p.Ship), actor);
-        var plans = await q.OrderByDescending(p => p.UpdatedAt).Select(p => new
-        {
-            p.Id, imo = p.Ship.Imo, shipName = p.Ship.Name, regime = p.Regime.ToString(),
-            p.Version, status = p.Status.ToString(), p.Title, p.UpdatedAt,
-        }).ToListAsync();
-        return Ok(new { count = plans.Count, plans });
+        var plans = await q.OrderByDescending(p => p.UpdatedAt).Select(p => new PlanListItem(
+            p.Id, p.Ship.Imo, p.Ship.Name, p.Regime, p.Version, p.Status, p.Title, p.UpdatedAt)).ToListAsync();
+        return new PlanList(plans.Count, plans);
     }
-    public async Task<Result<object>> Get(Actor actor, Guid id)
+    public async Task<Result<PlanDetail>> Get(Actor actor, Guid id)
     {
         var user = actor.User; var org = actor.Organization;
 
         bool visible = await Visible(db.MonitoringPlans, actor).AnyAsync(p => p.Id == id);
         if (!visible) return Error.NotFound(); // görünmüyorsa varlığını sızdırma
-        return Ok(await DetailAsync(id, user!, org!));
+        return await DetailAsync(id, user!, org!);
     }
 
     /// <summary>Rol + ilişki + belge durumuna göre görünür plan kümesi (rapor Tablo 41–42).</summary>
@@ -622,7 +617,7 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         }
     }
 
-    public async Task<object> DetailAsync(Guid id, ApplicationUser user, Organization actor)
+    public async Task<PlanDetail> DetailAsync(Guid id, ApplicationUser user, Organization actor)
     {
         var plan = await db.MonitoringPlans.Include(p => p.Ship).Include(p => p.Events)
             .FirstAsync(p => p.Id == id);
@@ -643,35 +638,25 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         var canEditEquipment = EquipmentIsEditable(plan.Status) && actor.Type == OrganizationType.Sirket &&
             plan.CompanyId == actor.Id && user.Role != OrgRole.SaltOkuyucu &&
             await HasActiveResponsibility(plan.ShipId, actor.Id, plan.Regime);
-        return new
-        {
-            plan.Id, imo = plan.Ship.Imo, shipName = plan.Ship.Name, regime = plan.Regime.ToString(),
-            plan.Version, status = plan.Status.ToString(), plan.Title, plan.CreatedAt, plan.UpdatedAt,
-            creationDate = plan.CreationDate ?? TurkeyTime.DateOf(plan.CreatedAt),
-            sections = string.IsNullOrEmpty(plan.SectionsJson) ? (System.Text.Json.JsonElement?)null : System.Text.Json.JsonDocument.Parse(plan.SectionsJson).RootElement,
-            documentVersions = (await db.MonitoringPlanDocumentVersions.AsNoTracking()
-                .Where(v => v.MonitoringPlanId == id && !v.Deleted).OrderBy(v => v.Number).ToListAsync())
-                .Select(v => new
-                {
-                    v.Id, v.Number, version = $"{plan.Version}.{v.Number:00}", v.At, status = v.Status.ToString(),
-                    v.UserName, entityType = v.EntityType.ToString(), v.EntityName, v.Observations,
-                    canEdit = v.EntityType == actor.Type, hasContent = v.ContentJson != null,
-                }),
-            equipment, sources, canEditEquipment, companyName, verifierName,
-            availableTriggers = MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString()),
-            terminal = MonitoringPlanWorkflow.IsTerminal(plan.Status),
-            events = plan.Events.OrderBy(e => e.At).Select(e => new
-            {
-                from = e.FromStatus.ToString(), to = e.ToStatus.ToString(), e.Trigger,
-                actorOrgType = e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At,
-                actorUserName = e.ActorUserId != null && userNames.TryGetValue(e.ActorUserId, out var n) ? n : null,
-            }),
-        };
+        var documentVersions = (await db.MonitoringPlanDocumentVersions.AsNoTracking()
+            .Where(v => v.MonitoringPlanId == id && !v.Deleted).OrderBy(v => v.Number).ToListAsync())
+            .Select(v => new PlanDocumentVersion(v.Id, v.Number, $"{plan.Version}.{v.Number:00}", v.At, v.Status,
+                v.UserName, v.EntityType, v.EntityName, v.Observations, v.EntityType == actor.Type, v.ContentJson != null)).ToList();
+        return new PlanDetail(
+            plan.Id, plan.Ship.Imo, plan.Ship.Name, plan.Regime, plan.Version, plan.Status, plan.Title, plan.CreatedAt, plan.UpdatedAt,
+            plan.CreationDate ?? TurkeyTime.DateOf(plan.CreatedAt),
+            string.IsNullOrEmpty(plan.SectionsJson) ? null : System.Text.Json.JsonDocument.Parse(plan.SectionsJson).RootElement,
+            documentVersions, equipment, [.. sources], canEditEquipment, companyName, verifierName,
+            [.. MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString())],
+            MonitoringPlanWorkflow.IsTerminal(plan.Status),
+            [.. plan.Events.OrderBy(e => e.At).Select(e => new PlanEventView(e.FromStatus, e.ToStatus, e.Trigger, e.ActorOrgType,
+                e.ActorOrgName, e.Rejected, e.Note, e.At,
+                e.ActorUserId != null && userNames.TryGetValue(e.ActorUserId, out var n) ? n : null))]);
     }
 }
 
 /// <summary>Oluşturulan planın kimliği ve detayı (Api "201 Created" yanıtı için).</summary>
-public sealed record CreatedPlan(Guid Id, object Detail);
+public sealed record CreatedPlan(Guid Id, PlanDetail Detail);
 
 /// <summary>Plan durum değiştirdiğinde ilgili kişilere haber verir (e-posta + mesaj panosu); Api uygular.</summary>
 public interface IPlanNotifier

@@ -126,7 +126,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     }
 
     // --- Kendi filom: aktif gemiler + aktif doğrulayıcı atamaları ---
-    public async Task<Result<object>> MyFleet(Actor actor)
+    public async Task<Result<FleetList>> MyFleet(Actor actor)
     {
         var (org, error) = Company(actor);
         if (error is not null) return error;
@@ -151,30 +151,23 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var result = ships.Select(s =>
         {
             var myScopes = mine.Where(m => m.ShipId == s.Id).Select(m => m.Scope).Distinct().ToList();
-            return new
-            {
-                s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = ShipParticulars.ToJson(s),
-                scopes = myScopes.Select(x => x.ToString()),
-                scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
-                {
-                    scope = h.Scope.ToString(), h.company, mine = h.CompanyId == org!.Id, effectiveDate = h.StartDate, nature = h.Nature,
-                    details = details.GetValueOrDefault((h.CompanyId, h.company)),
-                }),
+            return new FleetShip(s.Id, s.Imo, s.Name, s.ShipType, s.Flag, ShipParticulars.ToJson(s),
+                [.. myScopes.Select(x => x.ToString())],
+                [.. holders.Where(h => h.ShipId == s.Id).Select(h => new ScopeCompany(h.Scope.ToString(), h.company, h.CompanyId == org!.Id,
+                    h.StartDate, h.Nature, details.GetValueOrDefault((h.CompanyId, h.company))))],
                 // doğrulayıcılar yalnız şirketin üstlendiği kapsamlarda görünür
-                assignments = assignments
-                    .Where(a => a.ShipId == s.Id && myScopes.Contains(LegalScopes.Of(a.Regime)))
-                    .Select(a => new { a.Id, a.VerifierId, a.VerifierName, regime = a.Regime, startDate = a.StartDate }),
-            };
-        });
+                [.. assignments.Where(a => a.ShipId == s.Id && myScopes.Contains(LegalScopes.Of(a.Regime)))
+                    .Select(a => new FleetAssignment(a.Id, a.VerifierId, a.VerifierName, a.Regime, a.StartDate))]);
+        }).ToList();
 
         // THETIS: filodan çıkarılan gemiler "In Fleet = No" ile görüntülenmeye devam eder (işlenmiş veriler)
         var formerIds = await db.ResponsibilityPeriods
             .Where(rp => rp.CompanyId == org!.Id && rp.EndDate != null && rp.EndDate <= Today && !shipIds.Contains(rp.ShipId))
             .Select(rp => rp.ShipId).Distinct().ToListAsync();
         var formerShips = (await db.Ships.Where(s => formerIds.Contains(s.Id)).OrderBy(s => s.Imo).ToListAsync())
-            .Select(s => new { s.Id, s.Imo, s.Name, s.ShipType, s.Flag, particulars = ShipParticulars.ToJson(s) }).ToList();
+            .Select(s => new FleetShipSummary(s.Id, s.Imo, s.Name, s.ShipType, s.Flag, ShipParticulars.ToJson(s))).ToList();
 
-        return Ok(new { count = ships.Count, ships = result, formerShips });
+        return new FleetList(ships.Count, result, formerShips);
     }
 
     // --- Atanabilir doğrulayıcılar: o an AKTİF 'Yetkili' kuruluşlar (+ hangi rejimlerde) ---
@@ -859,7 +852,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     }
 
     /// <summary>Geminin seferleri + her sefer için KALICI hesaplama kayıtları (profil sürümü + girdi özeti).</summary>
-    public async Task<Result<object>> ShipVoyages(Actor actor, string imo)
+    public async Task<Result<VoyageList>> ShipVoyages(Actor actor, string imo)
     {
         // şirket kendi gemisi · doğrulayıcı atandığı gemide salt okunur (sorumlu şirketin seferleri)
         var (_, org, error) = await GetShipForReadAsync(actor, imo, CancellationToken.None);
@@ -872,22 +865,17 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var records = await db.CalculationRecords.Include(c => c.RegimeProfile).Include(c => c.InputSnapshot)
             .Where(c => ids.Contains(c.VoyageId)).ToListAsync();
 
-        var result = voyages.Select(v => new
-        {
+        var result = voyages.Select(v => new VoyageView(
             v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate,
             v.DepartureTime, v.ArrivalTime, v.PortActivity, v.PortCountry, v.DistanceNm, v.SeaHours,
             // FuelEU "Through Ice": seferin son hesap girdisindeki buz işareti
-            iceClass = records.Where(c => c.VoyageId == v.Id).OrderByDescending(c => c.ComputedAt)
+            records.Where(c => c.VoyageId == v.Id).OrderByDescending(c => c.ComputedAt)
                 .Select(c => c.InputSnapshot.Payload).FirstOrDefault() is { } payload
                 && JsonSerializer.Deserialize<AnnualSourceInput>(payload, AnnualJson)?.IceClass == true,
-            fuels = v.FuelEntries.Select(f => new { f.FuelKey, f.Mass, f.Category, f.Machine, portActivity = f.PortActivity ?? v.PortActivity }),
-            records = records.Where(c => c.VoyageId == v.Id).Select(c => new
-            {
-                regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote,
-                ruleVersion = c.RegimeProfile.RuleVersion, methodVersion = c.RegimeProfile.MethodVersion,
-                factorSource = c.RegimeProfile.FactorSource, inputHash = c.InputSnapshot.Hash, c.ComputedAt,
-            }),
-        });
-        return Ok(new { count = voyages.Count, voyages = result });
+            [.. v.FuelEntries.Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity))],
+            [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
+                c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
+                c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))])).ToList();
+        return new VoyageList(voyages.Count, result);
     }
 }

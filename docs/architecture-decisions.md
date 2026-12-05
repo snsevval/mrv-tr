@@ -158,5 +158,8 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak; gemi künyesi taş�
   (`Tests/Snapshots/response-shapes.json`) karşılaştırır: anonim nesneden tipli yanıta geçişte ya da bir yeniden adlandırmada
   arayüzün okuduğu biçim sessizce değişemez. Bilinçli değişiklikte ikisi de `UPDATE_API_SNAPSHOT=1` ile yenilenir ve fark
   arayüz ekibine bildirilir.
-- **Sınır:** 136 işlemin çoğunda başarılı yanıtın şeması henüz yok (yanıtlar anonim nesne). Tipli yanıta geçiş uç nokta uç
-  nokta yapılır; her adımda `ResponseShapeTests` biçimin değişmediğini kanıtlar.
+- **Tipli yanıtlar:** servis `Result<T>` döndürür, eylem `ActionResult<T>` (`this.Typed(actors, …)`); şema koddan çıkar.
+  Tipli olanlar: oturum (giriş, parola değişikliği, `/api/auth/me`), filo listesi, seferler, izleme planı listesi ve ayrıntısı,
+  emisyon raporu listesi ve ayrıntısı, mesaj panosu. Geçişte `ResponseShapeTests` hiçbir alanın değişmediğini doğruladı.
+- **Sınır:** kalan işlemlerde başarılı yanıtın şeması henüz yok (anonim nesne); biçimleri yine de `response-shapes.json`'da
+  rol rol yazılıdır. Rol başına farklı biçim döndüren uç noktalar (ör. `GET /api/ships`) tiplenirken ayrı tiplere bölünmeli.

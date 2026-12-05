@@ -116,8 +116,8 @@ public class MonitoringPlansController(ActorResolver actors, MonitoringPlanServi
 
     // ===================== Görüntüleme (rol-süzülü) =====================
     [HttpGet]
-    public Task<IActionResult> List() => Run(plans.List);
+    public Task<ActionResult<PlanList>> List() => this.Typed(actors, plans.List);
 
     [HttpGet("{id:guid}")]
-    public Task<IActionResult> Get(Guid id) => Run(a => plans.Get(a, id));
+    public Task<ActionResult<PlanDetail>> Get(Guid id) => this.Typed(actors, a => plans.Get(a, id));
 }
