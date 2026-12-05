@@ -45,3 +45,12 @@ public readonly struct Result<T>
     public static Result<T> Success(T value) => new(value, null);
     public static implicit operator Result<T>(Error error) => new(default, error);
 }
+
+/// <summary>Yeni bir kayıt oluştu: nerede bulunduğu ve yanıt gövdesi (Api: 201 Created).</summary>
+public sealed record CreatedAt(string Location, object Body);
+
+/// <summary>İşlem başarılı, döndürülecek içerik yok (Api: 204 No Content).</summary>
+public sealed record Nothing
+{
+    public static readonly Nothing Value = new();
+}

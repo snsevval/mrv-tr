@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Fleet;
 
 /// <summary>
 /// Gemi › Company sekmesi (H28): kapsamı üstlenen şirketin künyesi. Önce şirket hesabının Config › Companies kaydı

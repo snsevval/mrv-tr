@@ -1,15 +1,16 @@
+using MrvTr.Application.Common;
+using MrvTr.Application.Reports;
 using MrvTr.Application.Annual;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
 using MrvTr.Domain.Activity;
 using MrvTr.Domain.Emissions;
 
-namespace MrvTr.Api.Controllers;
+namespace MrvTr.Application.Fleet;
 
-public partial class FleetController
+public sealed partial class FleetService
 {
     private const string FuelConsumption = "Fuel Consumption";
     // Yıllık kaydın JSON biçimi ve okunması servis katmanında: MrvTr.Application.Annual (AnnualRecord.cs)
@@ -22,10 +23,9 @@ public partial class FleetController
         Guid[]? SourceIds, AnnualManualRow?[]? ManualRows,
         AnnualMeasurements? Measurements = null, string[]? ExcludedSourceKeys = null,
         AnnualTotalsOverrides? TotalsOverrides = null, bool? AutomaticFill = null);
-    [HttpGet("ships/{imo}/annual-emissions")]
-    public async Task<IActionResult> ShipAnnualEmissions(string imo, CancellationToken token)
+    public async Task<Result<object>> ShipAnnualEmissions(Actor actor, string imo, CancellationToken token)
     {
-        var (shipId, company, error) = await GetShipForReadAsync(imo, token);
+        var (shipId, company, error) = await GetShipForReadAsync(actor, imo, token);
         if (error is not null) return error;
 
         var companyId = company!.Id;
@@ -63,31 +63,27 @@ public partial class FleetController
             .ToListAsync(token);
         return Ok(new { items = items.Concat(foreignItems), availablePeriods, previousReports });
     }
-
-    [HttpPost("ships/{imo}/annual-emissions/preview")]
-    public async Task<IActionResult> PreviewAnnualEmissions(string imo, AnnualPreviewRequest req, CancellationToken token)
+    public async Task<Result<object>> PreviewAnnualEmissions(Actor actor, string imo, AnnualPreviewRequest req, CancellationToken token)
     {
-        var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
+        var (shipId, company, error) = await GetAnnualShipAsync(actor, imo, token);
         if (error is not null) return error;
         if (!ValidAnnualRange(req.Period, req.FromDate, req.ToDate))
-            return UnprocessableEntity(new { message = "Reporting dates must be within the selected year and in chronological order." });
+            return Error.Invalid("Reporting dates must be within the selected year and in chronological order.");
 
         var partial = req.FromDate != new DateOnly(req.Period, 1, 1) || req.ToDate != new DateOnly(req.Period, 12, 31);
         var sources = await GetAnnualSourcesAsync(shipId, company!.Id, req.FromDate, req.ToDate, null, token);
         var details = await BuildAnnualDetailsAsync(req.Period, req.FromDate, req.ToDate, partial, false, sources, [], token);
         return Ok(details with { AutomaticFill = true, Company = company.Name });
     }
-
-    [HttpPost("ships/{imo}/annual-emissions")]
-    public async Task<IActionResult> SaveAnnualEmissions(string imo, AnnualSaveRequest req, CancellationToken token)
+    public async Task<Result<object>> SaveAnnualEmissions(Actor actor, string imo, AnnualSaveRequest req, CancellationToken token)
     {
-        var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
+        var (shipId, company, error) = await GetAnnualShipAsync(actor, imo, token);
         if (error is not null) return error;
         if (!ValidAnnualRange(req.Period, req.FromDate, req.ToDate))
-            return UnprocessableEntity(new { message = "Reporting dates must be within the selected year and in chronological order." });
+            return Error.Invalid("Reporting dates must be within the selected year and in chronological order.");
 
         if (!ValidAnnualMeasurements(req.Measurements) || !ValidAnnualOverrides(req.TotalsOverrides))
-            return UnprocessableEntity(new { message = "Enter valid, non-negative values for annual measurements and totals." });
+            return Error.Invalid("Enter valid, non-negative values for annual measurements and totals.");
 
         var manualRows = new List<AnnualManualRow>();
         foreach (var row in req.ManualRows ?? [])
@@ -100,7 +96,7 @@ public partial class FleetController
                 row.Mass is <= 0 or >= 10_000_000_000m || !EmissionCalculator.CategoryFactor.ContainsKey(category) ||
                 !string.Equals(report, FuelConsumption, StringComparison.OrdinalIgnoreCase) ||
                 !ValidAnnualActivity(category, activity))
-                return UnprocessableEntity(new { message = "A fuel line requires a valid fuel type, amount, scope and fuel consumption report type." });
+                return Error.Invalid("A fuel line requires a valid fuel type, amount, scope and fuel consumption report type.");
 
             manualRows.Add(row with
             {
@@ -114,14 +110,14 @@ public partial class FleetController
         var sourceIds = req.SourceIds?.Distinct().ToArray() ?? [];
         var sources = await GetAnnualSourcesAsync(shipId, companyId, req.FromDate, req.ToDate, sourceIds, token);
         if (sources.Count != sourceIds.Length)
-            return Conflict(new { message = "The selected activity records have changed. Run the automatic fill again." });
+            return Error.Conflict("The selected activity records have changed. Run the automatic fill again.");
 
         var details = await BuildAnnualDetailsAsync(
             req.Period, req.FromDate, req.ToDate, req.Partial, req.DiscriminateIce, sources, manualRows, token);
         var excluded = (req.ExcludedSourceKeys ?? []).ToHashSet(StringComparer.Ordinal);
         var availableSourceKeys = details.Rows.Where(row => !row.Manual).Select(row => row.SourceKey!).ToHashSet(StringComparer.Ordinal);
         if (!excluded.IsSubsetOf(availableSourceKeys))
-            return Conflict(new { message = "The selected emission lines have changed. Run the automatic fill again." });
+            return Error.Conflict("The selected emission lines have changed. Run the automatic fill again.");
 
         details = details with
         {
@@ -152,63 +148,59 @@ public partial class FleetController
             EmissionReportStatus = reportStatuses.GetValueOrDefault(req.Period),
         });
     }
-
-    [HttpDelete("ships/{imo}/annual-emissions/{id:guid}")]
-    public async Task<IActionResult> DeleteAnnualEmissions(string imo, Guid id, CancellationToken token)
+    public async Task<Result<object>> DeleteAnnualEmissions(Actor actor, string imo, Guid id, CancellationToken token)
     {
-        var (shipId, company, error) = await GetAnnualShipAsync(imo, token);
+        var (shipId, company, error) = await GetAnnualShipAsync(actor, imo, token);
         if (error is not null) return error;
 
         var companyId = company!.Id;
         await using var transaction = await db.Database.BeginTransactionAsync(token);
-        await EmissionReportsController.LockShipForReportChangesAsync(db, shipId, token);
+        await ReportAccess.LockShipForReportChangesAsync(db, shipId, token);
         var records = db.AnnualEmissions.Where(record =>
             record.Id == id && record.ShipId == shipId && record.CompanyId == companyId);
         var period = await records.Select(record => (int?)record.Period).SingleOrDefaultAsync(token);
-        if (period is null) return NotFound();
+        if (period is null) return Error.NotFound();
 
         if (await db.EmissionReports.AnyAsync(report => report.ShipId == shipId && report.CompanyId == companyId &&
                 report.Regime == Regime.Mrv && report.Period == period.Value, token))
-            return Conflict(new { message = "An MRV emission report is linked to this annual record." });
+            return Error.Conflict("An MRV emission report is linked to this annual record.");
 
         await records.ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
-        return NoContent();
+        return Ok(Nothing.Value);
     }
 
     /// <summary>
     /// Okuma: şirket kendi gemisi; doğrulayıcı (THETIS: atandığı gemide salt okunur) geminin şu anki sorumlu şirketinin verisi.
     /// </summary>
-    private async Task<(Guid shipId, Organization? company, IActionResult? error)> GetShipForReadAsync(string imo, CancellationToken token)
+    private async Task<(Guid shipId, Organization? company, Error? error)> GetShipForReadAsync(Actor actor, string imo, CancellationToken token)
     {
-        var user = await userManager.GetUserAsync(User);
-        if (user is null) return (Guid.Empty, null, Unauthorized());
-        var org = await db.Organizations.FindAsync([user.OrganizationId], token);
+        var org = actor.Organization;
         if (org?.Type == OrganizationType.YetkiliIdare)
         {
             // yetkili idare: yalnız kendisine sunulmuş (İdareye sunuldu / karar verildi) raporun gemisi ve şirketi (rapor Tablo 42)
             var sub = await db.EmissionReports.Where(r => r.Ship.Imo == imo
                     && (r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdareyeSunuldu || r.Status == MrvTr.Domain.Reporting.EmissionReportStatus.IdariKararVerildi))
                 .OrderByDescending(r => r.Period).Select(r => new { r.ShipId, r.Company }).FirstOrDefaultAsync(token);
-            return sub is null ? (Guid.Empty, null, NotFound(new { message = "Ship not found." })) : (sub.ShipId, sub.Company, null);
+            return sub is null ? (Guid.Empty, null, Error.NotFound("Ship not found.")) : (sub.ShipId, sub.Company, null);
         }
-        if (org?.Type != OrganizationType.Dogrulayici) return await GetAnnualShipAsync(imo, token);
+        if (org?.Type != OrganizationType.Dogrulayici) return await GetAnnualShipAsync(actor, imo, token);
         var assigned = await db.VerifierAssignments
             .Where(a => a.Ship.Imo == imo && (a.VerifierId == org.Id || a.Verifier.ParentOrganizationId == org.Id)
                 && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
             .Select(a => new { a.ShipId, a.Regime }).ToListAsync(token);
-        if (assigned.Count == 0) return (Guid.Empty, null, NotFound(new { message = "Ship not found." }));
+        if (assigned.Count == 0) return (Guid.Empty, null, Error.NotFound("Ship not found."));
         var shipId = assigned[0].ShipId;
         var scopes = assigned.Select(a => LegalScopes.Of(a.Regime)).ToList();
         var holder = await db.ResponsibilityPeriods
             .Where(rp => rp.ShipId == shipId && scopes.Contains(rp.Scope) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
             .OrderBy(rp => rp.Scope).Select(rp => rp.Company).FirstOrDefaultAsync(token);
-        return holder is null ? (Guid.Empty, null, NotFound(new { message = "Ship not found." })) : (shipId, holder, null);
+        return holder is null ? (Guid.Empty, null, Error.NotFound("Ship not found.")) : (shipId, holder, null);
     }
 
-    private async Task<(Guid shipId, Organization? company, IActionResult? error)> GetAnnualShipAsync(string imo, CancellationToken token)
+    private async Task<(Guid shipId, Organization? company, Error? error)> GetAnnualShipAsync(Actor actor, string imo, CancellationToken token)
     {
-        var (company, error) = await GetCompanyAsync();
+        var (company, error) = Company(actor);
         if (error is not null) return (Guid.Empty, null, error);
 
         var companyId = company!.Id;
@@ -219,7 +211,7 @@ public partial class FleetController
             .FirstOrDefaultAsync(token);
         return shipId is { } id
             ? (id, company, null)
-            : (Guid.Empty, null, NotFound(new { message = "You have no active responsibility for this ship." }));
+            : (Guid.Empty, null, Error.NotFound("You have no active responsibility for this ship."));
     }
 
     private async Task<Dictionary<int, string>> GetAnnualReportStatusesAsync(

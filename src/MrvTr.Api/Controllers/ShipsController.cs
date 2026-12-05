@@ -91,7 +91,7 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                 .Where(rp => ids.Contains(rp.ShipId) && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
                 .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate, rp.Nature }).ToListAsync();
             // H28: doğrulayıcı geminin Company sekmesinde şirketin künyesini görür
-            var details = await Services.CompanyDetails.LoadAsync(db, holders.Select(h => (h.CompanyId, h.company)));
+            var details = await MrvTr.Application.Fleet.CompanyDetails.LoadAsync(db, holders.Select(h => (h.CompanyId, h.company)));
             var rows = ships.Select(s =>
             {
                 var scopes = asg.Where(a => a.ShipId == s.Id).Select(a => LegalScopes.Of(a.Regime)).Distinct().OrderBy(x => x).ToList();

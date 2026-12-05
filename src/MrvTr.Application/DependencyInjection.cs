@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using MrvTr.Application.Fleet;
+using MrvTr.Application.Messaging;
 using MrvTr.Application.Plans;
 using MrvTr.Application.Reports;
 
@@ -19,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<ReportIcb>();
         services.AddScoped<ReportVerification>();
         services.AddScoped<MonitoringPlanService>();
+        services.AddScoped<FleetService>();
         return services;
     }
 }

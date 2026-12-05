@@ -32,6 +32,14 @@ public static class ResultHttp
         };
     }
 
+    /// <summary>Genel sonuç: CreatedAt → 201, Nothing → 204, diğer değer → 200.</summary>
+    public static IActionResult ToHttp(this Result<object> result, ControllerBase c) => !result.IsSuccess ? result.Error!.ToHttp(c) : result.Value switch
+    {
+        CreatedAt created => c.Created(created.Location, created.Body),
+        Nothing => c.NoContent(),
+        var value => c.Ok(value),
+    };
+
     /// <summary>Başarıda <paramref name="ok"/> ile yanıt üretir, başarısızlıkta hatayı çevirir.</summary>
     public static async Task<IActionResult> ToHttpAsync<T>(this Result<T> result, ControllerBase c, Func<T, Task<IActionResult>> ok) =>
         result.IsSuccess ? await ok(result.Value) : result.Error!.ToHttp(c);
