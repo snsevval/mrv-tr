@@ -1,8 +1,7 @@
-using MrvTr.Application.Sources;
 using System.ComponentModel.DataAnnotations;
 using MrvTr.Domain;
 
-namespace MrvTr.Api.Controllers;
+namespace MrvTr.Application.Sources;
 
 public record EmissionSourceInput(
     [StringLength(100)] string? Number,
@@ -21,14 +20,14 @@ public record EmissionSourceInput(
     [Range(1900, 2100)] int? InstallYear = null,
     [StringLength(100)] string? UncertaintyBasis = null)
 {
-    internal EmissionSource ToSource()
+    public EmissionSource ToSource()
     {
         var source = new EmissionSource();
         ApplyTo(source);
         return source;
     }
 
-    internal void ApplyTo(EmissionSource source)
+    public void ApplyTo(EmissionSource source)
     {
         source.Number = Number?.Trim() ?? "";
         source.Identification = Identification.Trim();

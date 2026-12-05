@@ -88,6 +88,41 @@ public sealed class ReportAccess(MrvTrDbContext db)
                 && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= today && (va.EndDate == null || va.EndDate > today)));
     }
 
+    /// <summary>Şirket BUGÜN bu rejimin yasal kapsamında gemiden sorumlu mu?</summary>
+    public Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime)
+    {
+        var today = Today;
+        var scope = LegalScopes.Of(regime);
+        return db.ResponsibilityPeriods.AnyAsync(rp => rp.ShipId == shipId && rp.CompanyId == companyId && rp.Scope == scope
+            && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today));
+    }
+
+    /// <summary>THETIS: Pending akreditasyonla MP/ER görüntülenir; değerlendirme / doğrulama yalnız Accredited (Yetkili).</summary>
+    public Task<bool> AssignedVerifierAccredited(Guid shipId, Regime regime, Guid accountId)
+    {
+        var today = Today;
+        return db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
+            && (a.VerifierId == accountId || a.Verifier.ParentOrganizationId == accountId)
+            && a.StartDate <= today && (a.EndDate == null || a.EndDate > today)
+            && db.VerifierAuthorizations.Any(va => va.VerifierId == a.VerifierId && va.Regime == regime
+                && va.Status == VerifierAuthorizationStatus.Yetkili && va.StartDate <= today && (va.EndDate == null || va.EndDate > today)));
+    }
+
+    /// <summary>Gemiye bu rejimde BUGÜN atanmış doğrulayıcı var mı? verifierId null: herhangi biri.</summary>
+    public Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId)
+    {
+        var today = Today;
+        return db.VerifierAssignments.AnyAsync(a => a.ShipId == shipId && a.Regime == regime
+            && (verifierId == null || a.VerifierId == verifierId || a.Verifier.ParentOrganizationId == verifierId)
+            && a.StartDate <= today && (a.EndDate == null || a.EndDate > today));
+    }
+
+    /// <summary>Rapor oluşturma ile kaynak yıllık kaydın silinmesi aynı gemi kilidini kullanır (biri diğerini bekler).</summary>
+    public static Task<int> LockShipForReportChangesAsync(MrvTrDbContext db, Guid shipId, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM "Ships" WHERE "Id" = {shipId} FOR UPDATE
+            """, token);
+
     /// <summary>FEU raporunda bir işlem yapıldı: mevcut ICB'ler geçersiz (THETIS).</summary>
     public static Task InvalidateIcbAsync(MrvTrDbContext db, Guid reportId) =>
         db.InitialComplianceBalances.Where(i => i.ReportId == reportId && i.Status == IcbStatus.Valid)

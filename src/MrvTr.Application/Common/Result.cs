@@ -17,7 +17,8 @@ public enum ErrorKind
 }
 
 /// <param name="Recorded">Reddedilen deneme kaydın geçmişine yazıldı (denetim izi).</param>
-public sealed record Error(ErrorKind Kind, string? Message = null, bool Recorded = false)
+/// <param name="Extra">Yanıta eklenecek ek alanlar (ör. yinelenen raporun kimliği: reportId).</param>
+public sealed record Error(ErrorKind Kind, string? Message = null, bool Recorded = false, IReadOnlyDictionary<string, object?>? Extra = null)
 {
     public static Error NotFound(string? message = null) => new(ErrorKind.NotFound, message);
     public static Error Forbidden(string? message = null) => new(ErrorKind.Forbidden, message);

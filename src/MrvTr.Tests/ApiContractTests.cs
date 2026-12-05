@@ -65,6 +65,25 @@ public class ApiContractTests(PostgresApiFactory factory) : IClassFixture<Postgr
         transition.EnsureSuccessStatusCode();
         AssertKeys(JsonDocument.Parse(await transition.Content.ReadAsStringAsync()).RootElement, ReportDetailKeys, "Rapor geçişi yanıtı");
 
+        // Yinelenen rapor: 409 + kendi raporunun kimliği (arayüz mevcut rapora yönlendirir)
+        var duplicate = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9308182", regime = "Mrv", period = 2021 });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, duplicate.StatusCode);
+        var dup = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync()).RootElement;
+        AssertKeys(dup, ["message", "reportId"], "Yinelenen rapor yanıtı");
+        Assert.Equal(id, dup.GetProperty("reportId").GetString());
+
+        // Tablolar (taslak raporda): { items, added }
+        var draft = JsonDocument.Parse(await (await sirket.PostAsJsonAsync("/api/emission-reports",
+            new { imo = "9126742", regime = "Mrv", period = 2021 })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+        var equipment = await sirket.PostAsJsonAsync($"/api/emission-reports/{draft}/equipment", new { name = "Debimetre", appliedTo = "Tanks" });
+        equipment.EnsureSuccessStatusCode();
+        var eq = JsonDocument.Parse(await equipment.Content.ReadAsStringAsync()).RootElement;
+        AssertKeys(eq, ["items", "added"], "Ekipman tablosu");
+        AssertKeys(eq.GetProperty("items")[0], ["id", "name", "appliedTo", "technicalDescription"], "Ekipman satırı");
+        var source = await sirket.PostAsJsonAsync($"/api/emission-reports/{draft}/sources", new { identification = "ME", sourceClass = "Main engine" });
+        source.EnsureSuccessStatusCode();
+        AssertKeys(JsonDocument.Parse(await source.Content.ReadAsStringAsync()).RootElement, ["items", "added"], "Kaynak tablosu");
+
         var document = JsonDocument.Parse(await sirket.GetStringAsync($"/api/emission-reports/{id}/document")).RootElement;
         AssertKeys(document, ["capturedAt", "status", "revision", "regime", "period", "total", "partialFrom", "partialTo", "ship",
             "company", "content", "equipment", "sources", "voyages", "annual"], "Rapor belgesi");

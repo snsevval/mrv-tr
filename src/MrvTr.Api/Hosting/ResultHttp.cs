@@ -11,8 +11,14 @@ public static class ResultHttp
 {
     public static IActionResult ToHttp(this Error error, ControllerBase c)
     {
-        object? body = error.Message is null ? null
-            : error.Recorded ? new { message = error.Message, recorded = true } : new { message = error.Message };
+        object? body = null;
+        if (error.Message is not null)
+        {
+            var fields = new Dictionary<string, object?> { ["message"] = error.Message };
+            if (error.Recorded) fields["recorded"] = true;
+            foreach (var (key, value) in error.Extra ?? new Dictionary<string, object?>()) fields[key] = value;
+            body = fields;
+        }
         return (error.Kind, body) switch
         {
             (ErrorKind.NotFound, null) => c.NotFound(),
