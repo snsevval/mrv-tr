@@ -481,7 +481,8 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
     }
 
     /// <summary>Değerlendirmesinden 1 yıl geçen planları "Eskidi"ye geçirir (sistem eylemi, olay günlüğüne yazılır).</summary>
-    private async Task OutdateExpiredAsync()
+    /// <summary>Zamanlanmış iş (ScheduledJobs) çalıştırır; okuma isteği veritabanına yazmaz.</summary>
+    public async Task OutdateExpiredAsync()
     {
         var cutoff = DateTime.UtcNow - OutdateAfter;
         var candidates = await db.MonitoringPlans.Include(p => p.Events)
@@ -570,7 +571,6 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
     public async Task<Result<object>> List(Actor actor)
     {
         var org = actor.Organization;
-        await OutdateExpiredAsync();
 
         var q = Visible(db.MonitoringPlans.Include(p => p.Ship), actor);
         var plans = await q.OrderByDescending(p => p.UpdatedAt).Select(p => new
@@ -583,7 +583,6 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
     public async Task<Result<object>> Get(Actor actor, Guid id)
     {
         var user = actor.User; var org = actor.Organization;
-        await OutdateExpiredAsync();
 
         bool visible = await Visible(db.MonitoringPlans, actor).AnyAsync(p => p.Id == id);
         if (!visible) return Error.NotFound(); // görünmüyorsa varlığını sızdırma

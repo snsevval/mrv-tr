@@ -127,6 +127,8 @@ export const TR_PATTERNS = [
   [/^((?:From voyages|Occurred within).+?) (CH₄|CO₂|N₂O|CO₂eq)( stored| utilised)?$/, (a, g, k, tx) => `${tx(a)} ${g}${k === ' stored' ? ' (depolanan)' : k === ' utilised' ? ' (kullanılan)' : ''}`],
   [/^(Company|Verifier|Flag|Administering Authority), (.+)$/, (a, b, tx) => `${tx(a)}, ${b === 'Created' ? 'Oluşturulan kullanıcı' : tx(b)}`],
   [/^(Fossil fuel|Non-fossil fuel) · (.+?) · Default: (.+)$/, (a, b, c, tx) => `${tx(a)} · ${tx(b)} · Varsayılan: ${c}`],
+  // son tarih hatırlatması (mesaj panosu; zamanlanmış iş)
+  [/^submission deadline to the Administering Authority in (\d+) days? \((.+)\)$/, (n, d) => `Yetkili İdareye sunum için son tarihe ${n} gün kaldı (${d})`],
   // durum geçişi (veri geçmişi): "Draft → Submitted to Verifier" — iki ucu ayrı ayrı çevrilir
   [/^(.+?) → (.+)$/, (a, b, tx) => `${tx(a)} → ${tx(b)}`],
   // sunucu hatası + takip numarası

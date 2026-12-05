@@ -40,6 +40,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<AccountEvent> AccountEvents => Set<AccountEvent>();
     public DbSet<UserMessage> UserMessages => Set<UserMessage>();
     public DbSet<MrvTr.Infrastructure.Email.OutgoingEmail> OutgoingEmails => Set<MrvTr.Infrastructure.Email.OutgoingEmail>();
+    public DbSet<ScheduledNotice> ScheduledNotices => Set<ScheduledNotice>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -63,6 +64,9 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
         builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
         base.OnModelCreating(builder);
+
+        // Zamanlanmış bildirimler: anahtar tekil (aynı hatırlatma ikinci kez gitmez)
+        builder.Entity<ScheduledNotice>(e => { e.HasKey(x => x.Key); e.Property(x => x.Key).HasMaxLength(200); });
 
         // E-posta kuyruğu (outbox): gönderici yalnız bekleyenleri sırayla okur
         builder.Entity<MrvTr.Infrastructure.Email.OutgoingEmail>(e =>

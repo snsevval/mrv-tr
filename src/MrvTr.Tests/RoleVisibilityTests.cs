@@ -27,6 +27,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseEnvironment("Development"); // DbSeeder (göç + tohum) yalnız Development'ta koşar
         // Testler aynı istemciden dakikada yüzlerce kez giriş yapar; istek sınırlama kendi testinde açılır (SecurityHardeningTests)
         builder.UseSetting("RateLimiting:Enabled", "false");
+        builder.UseSetting("Jobs:Enabled", "false");
         // Production ortamını taklit eden testler için: geliştirme parolası içermeyen bir bağlantı dizesi
         // (DbContext aşağıda izole konteynere çevrildiği için bu dize hiç kullanılmaz; Development'ta appsettings.Development.json ezer)
         builder.UseSetting("ConnectionStrings:Default", "Host=unused;Database=unused;Username=unused;Password=unused");
