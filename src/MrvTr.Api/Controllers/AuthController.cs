@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using MrvTr.Api.Hosting;
 using MrvTr.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
@@ -23,6 +25,7 @@ public class AuthController(
     public record ChangePasswordRequest(string? CurrentPassword, string? NewPassword, string? RetypePassword);
 
     // İlk girişte zorunlu parola değişikliği (created user) — başarıyla değişince işaret kalkar, oturum yenilenir
+    [EnableRateLimiting(Security.LoginPolicy)]
     [HttpPost("change-password")]
     [Microsoft.AspNetCore.Authorization.Authorize]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req)
@@ -45,6 +48,7 @@ public class AuthController(
         return Ok(await BuildMe(user));
     }
 
+    [EnableRateLimiting(Security.LoginPolicy)]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {

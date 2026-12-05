@@ -329,6 +329,9 @@ function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800);
 }
+// Kendi düğmeleriyle kaydedilen formlar Enter'da sayfayı göndermez. Satır içi onsubmit="return false" yerine
+// (güvenlik politikası satır içi kodu engeller) tek bir dinleyici.
+document.addEventListener('submit', e => { if (e.target.closest?.('form[data-nosubmit]')) e.preventDefault(); }, true);
 // Centred modal dialog: dark title bar with a close ⊗, a body, and a footer of buttons.
 const openModals = [];
 document.addEventListener('keydown', e => {
@@ -1741,7 +1744,7 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
     <div class="cfg-head cfg-uhead"><span class="k">Username</span><span class="v" id="cuHUser">${val(u.userName)}</span>
       <span class="k">Name</span><span class="v" id="cuHName">${val(u.name)}</span><span class="k">Entity</span><span class="v">${edit ? cfgEntity() : ''}</span></div>
     <div class="tabs cfg-mtabs"><button class="active" type="button" data-cu-tab="details">Details</button><button type="button" data-cu-tab="notif">Email Notifications</button></div>
-    <form id="cfgUserForm" class="cfg-form" onsubmit="return false" autocomplete="off">
+    <form id="cfgUserForm" class="cfg-form" data-nosubmit autocomplete="off">
       <div data-cu-pane="details">
         ${edit ? ro('Username', u.userName, self ? '(Self register)' : '(Created)')
           : row('cuUser', 'Username', true, '<input id="cuUser" autocomplete="off">', '(Created)')}
@@ -2239,7 +2242,7 @@ function openCfgVerifier(existing, onSaved) {
       ${[['accr', 'Accreditations'], ['partners', 'Companies partnerships'], ['docs', 'Documents']].map(([k, l]) =>
         `<button type="button" data-cv-tab="${k}"${existing ? '' : ' disabled'}>${l}</button>`).join('')}</div>
     <div data-cv-pane="accr" hidden></div><div data-cv-pane="partners" hidden></div><div data-cv-pane="docs" hidden></div>
-    <form id="cfgVerForm" class="cfg-form" data-cv-pane="details" onsubmit="return false">
+    <form id="cfgVerForm" class="cfg-form" data-cv-pane="details" data-nosubmit>
       ${row('cvNumber', 'Number', false, inp('cvNumber', v.number, ' maxlength="20"'))}
       ${row('cvName', 'Name', true, inp('cvName', v.name, ' maxlength="200"'))}
       ${row('cvAddress', 'Address', true, `<textarea id="cvAddress" rows="3" maxlength="500">${esc(v.address || '')}</textarea>`)}
@@ -2341,7 +2344,7 @@ function openAccreditation(v, a, first, onSaved) {
   const x = a || { number: '', nab: '', accreditationDate: '', observations: '', status: null, active: true, history: [] };
   const row = (id, label, req, input) => `<div class="cfg-row"><label for="${id}">${label}${req ? ' *' : ''}</label><div>${input}</div></div>`;
   const today = todayISO();
-  const m = modal('Accreditation', `<form class="cfg-form acc-form" onsubmit="return false" autocomplete="off">
+  const m = modal('Accreditation', `<form class="cfg-form acc-form" data-nosubmit autocomplete="off">
       ${row('acNum', 'Accreditation Number', true, `<input id="acNum" maxlength="100" value="${esc(x.number)}">`)}
       ${row('acNab', 'NAB', true, `<input id="acNab" maxlength="200" value="${esc(x.nab)}">`)}
       ${row('acDate', 'Date of Accreditation', true, `<input id="acDate" type="date" max="${today}" value="${esc(x.accreditationDate || '')}">`)}
@@ -2607,7 +2610,7 @@ function renderVerifierPartnerships(body, verifierId) {
     const rows = mine.filter(r => (!f.q || (r.companyName || '').toLowerCase().includes(f.q.toLowerCase()))
       && (!f.nature || r.companyNature === f.nature) && (!f.status || r.status === f.status));
     const natures = [...new Set([...CFG_NATURES_ALL(), ...mine.map(r => r.companyNature).filter(Boolean)])];
-    body.innerHTML = `<form class="cfg-psearch" onsubmit="return false">
+    body.innerHTML = `<form class="cfg-psearch" data-nosubmit>
         <label for="vpQ">Company</label><input id="vpQ" value="${esc(f.q)}">
         <label for="vpNature">Nature</label><select id="vpNature"><option value=""></option>${natures.map(n => `<option${n === f.nature ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
         <label for="vpStatus">Partnership</label><select id="vpStatus"><option value=""></option>${Object.keys(PARTNER_STATUS).map(k => `<option value="${k}"${k === f.status ? ' selected' : ''}>${PARTNER_STATUS[k]}</option>`).join('')}</select>
@@ -2723,7 +2726,7 @@ function openCfgCompany(existing, startTab = 'details') {
       <button type="button" data-cc-tab="docs"${existing ? '' : ' disabled'}>Documents</button></div>
     <div data-cc-pane="partners" hidden></div>
     <div data-cc-pane="docs" hidden></div>
-    <form id="cfgCoForm" class="cfg-form" data-cc-pane="details" onsubmit="return false">
+    <form id="cfgCoForm" class="cfg-form" data-cc-pane="details" data-nosubmit>
       ${row('ccNature', 'Nature', true, `<select id="ccNature"><option value=""></option>${CFG_NATURES.map(n => `<option${n === c.nature ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
       <div id="ccSearchRow" hidden>${row('ccSearch', 'Search company', true, `<input id="ccSearch" list="ccDir" placeholder="Type to search…" autocomplete="off">
         <datalist id="ccDir">${CFG_DIRECTORY.map(d => `<option value="${esc(d[1])}">`).join('')}</datalist>`)}</div>
@@ -9180,7 +9183,7 @@ function openErFinding(reportId, f, onSaved, readOnly = false, feu = false) {
       ${field('Reported on', erStamp(x.reportedAt))}${field('Reported by', x.reportedBy || '')}
       ${field('Last edited on', erStamp(x.editedAt))}${field('Last edited by', x.editedBy || '')}
       ${feu ? '' : `${field('Number', x.number || '')}${field('', '')}`}</div>
-    <form class="cfg-form erf-form" onsubmit="return false">
+    <form class="cfg-form erf-form" data-nosubmit>
       <div class="cfg-row"><label for="erfType">Finding *</label><div>${sel('erfType', [['Misstatement', 'Misstatement'], ['NonConformity', 'Non-conformity']], x.finding)}</div></div>
       <div class="cfg-row"><label for="erfRef">Regulation reference</label><div><input id="erfRef" maxlength="200" value="${esc(x.regulationReference || '')}"${readOnly ? ' disabled' : ''}></div></div>
       <div class="cfg-row"><label for="erfStatus">Status *</label><div>${sel('erfStatus', [['Open', 'Open'], ['Closed', 'Closed']], x.status)}</div></div>
@@ -9269,7 +9272,7 @@ function openVrDialog(reportId, info, v, onSaved) {
       ${field('ER Status', erDetailStatus(x.erStatus || info.erStatus))}${field('Reporting Period', info.period)}
       ${field('VR Status', VR_STATUS_LABEL[status])}${field('VR Version', x.version || ((info.versions || []).reduce((n, y) => Math.max(n, y.version), 0) + 1))}</div>
     <div class="tabs cfg-mtabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button><button type="button" data-vr-tab="desc">Descriptive Elements</button></div>
-    <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
+    <form class="cfg-form vr-form" data-vr-pane="part" data-nosubmit autocomplete="off">
       ${row('MP Reference', `<select id="vrMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
       <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="vrMpOut"${x.mpNotInThetis ? ' checked' : ''}> MP not in MRV-TR</label>
         <button type="button" class="acc-tip" data-tip="Select when the monitoring plan assessed by the verifier is not recorded in MRV-TR.">?</button></div></div>
@@ -9336,7 +9339,7 @@ function openFeuVrDialog(reportId, info, v, onSaved) {
       ${field('VR Status', VR_STATUS_LABEL[status])}${field('VR Version', x.version || ((info.versions || []).reduce((n, y) => Math.max(n, y.version), 0) + 1))}</div>
     <div class="tabs cfg-mtabs vr-tabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button>
       ${FEU_VR_TABS.map(([k, l]) => `<button type="button" data-vr-tab="${k}">${l}</button>`).join('')}</div>
-    <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
+    <form class="cfg-form vr-form" data-vr-pane="part" data-nosubmit autocomplete="off">
       ${row('MP Reference', `<select id="fvMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
       <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="fvMpOut"${x.mpNotInThetis || !(info.mpReferences || []).length ? ' checked' : ''}> MP not in MRV-TR</label>
         <button type="button" class="acc-tip" data-tip="Select when the FuelEU monitoring plan assessed by the verifier is not recorded in MRV-TR.">?</button></div></div>

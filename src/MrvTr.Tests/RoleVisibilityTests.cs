@@ -24,6 +24,11 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development"); // DbSeeder (göç + tohum) yalnız Development'ta koşar
+        // Testler aynı istemciden dakikada yüzlerce kez giriş yapar; istek sınırlama kendi testinde açılır (SecurityHardeningTests)
+        builder.UseSetting("RateLimiting:Enabled", "false");
+        // Production ortamını taklit eden testler için: geliştirme parolası içermeyen bir bağlantı dizesi
+        // (DbContext aşağıda izole konteynere çevrildiği için bu dize hiç kullanılmaz; Development'ta appsettings.Development.json ezer)
+        builder.UseSetting("ConnectionStrings:Default", "Host=unused;Database=unused;Username=unused;Password=unused");
 
         // Minimal hosting'de AddInfrastructure bağlantı dizesini Program'ın üst-düzey kodunda
         // (builder.Build()'den ÖNCE) okur; ConfigureAppConfiguration override'ı geç kalır ve

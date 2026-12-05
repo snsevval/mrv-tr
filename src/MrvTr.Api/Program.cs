@@ -16,6 +16,7 @@ builder.Host.UseSerilog((context, cfg) => cfg
     .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {RequestId} {Message:lj}{NewLine}{Exception}"));
 
 builder.Services.AddErrorHandling();
+builder.Services.AddSecurity(builder.Configuration);
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
@@ -54,12 +55,30 @@ builder.Services.AddCors(options => options.AddPolicy(SpaCorsPolicy, policy => p
     .AllowCredentials()));
 
 var app = builder.Build();
-// B26: canlıda e-posta bağlantılarının adresi açıkça tanımlanmalı (tanımsızsa isteğin adresi kullanılır)
-if (!app.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(app.Configuration["App:PublicUrl"]))
-    app.Logger.LogWarning("App:PublicUrl is not configured; email links will use the request address. Set App__PublicUrl in production.");
+ProductionGuards.Check(app);
+
+// Veritabanı göçü ayrı bir kurulum adımı olarak: `dotnet MrvTr.Api.dll --migrate` göçleri uygular ve çıkar.
+// Birden fazla sunucu aynı anda açılırken göçlerin çakışmaması için canlıda önerilen yol budur.
+if (args.Contains("--migrate"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await DbSeeder.MigrateAsync(scope.ServiceProvider);
+    app.Logger.LogInformation("Database migrations applied.");
+    return;
+}
+
 var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
 var bootstrap = app.Configuration.GetSection("Bootstrap");
 var provisionFirstCompany = bootstrap.GetValue<bool>("Enabled") || !string.IsNullOrEmpty(bootstrap["Password"]);
+var seedDemoData = app.Configuration.GetValue<bool>("Database:SeedDemoData");
+if (seedDemoData && app.Environment.IsProduction())
+{
+    // Canlı (Production) ortamda demo kurum / kullanıcı / parola ASLA oluşturulmaz. Demo sunucusu Demo ortamıyla çalışır
+    // (ASPNETCORE_ENVIRONMENT=Demo). Göçlerin eskisi gibi çalışması için yalnız tohumlama atlanır.
+    app.Logger.LogError("Database:SeedDemoData is ignored in the Production environment. Use ASPNETCORE_ENVIRONMENT=Demo for a demo server.");
+    seedDemoData = false;
+    migrateOnStartup = true;
+}
 
 // Geliştirmede: göçleri uygula + örnek veriyi tohumla
 if (app.Environment.IsDevelopment())
@@ -68,20 +87,21 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     await DbSeeder.SeedAsync(scope.ServiceProvider);
 }
-else if (migrateOnStartup || provisionFirstCompany || app.Configuration.GetValue<bool>("Database:SeedDemoData"))
+else if (migrateOnStartup || provisionFirstCompany || seedDemoData)
 {
     await using var scope = app.Services.CreateAsyncScope();
     if (migrateOnStartup)
         await DbSeeder.MigrateAsync(scope.ServiceProvider);
-    // Demo kurulumu: veritabanı boşsa örnek kurum / kullanıcı / gemi verisi (Database__SeedDemoData=true)
-    if (app.Configuration.GetValue<bool>("Database:SeedDemoData"))
+    // Demo kurulumu: veritabanı boşsa örnek kurum / kullanıcı / gemi verisi (Database__SeedDemoData=true, Production dışı)
+    if (seedDemoData)
         await DbSeeder.SeedAsync(scope.ServiceProvider);
     if (provisionFirstCompany)
         await DbSeeder.BootstrapFirstCompanyAsync(scope.ServiceProvider, bootstrap);
 }
 
-// Boru hattının başı: takip numarası + beklenmeyen hata yakalama, ardından her isteğin tek satırlık özeti
-// ("HTTP POST /api/... responded 200 in 12.3 ms") — yavaş istekler loglardan görülür
+// Boru hattının başı: gerçek istemci adresi + güvenlik başlıkları, takip numarası + beklenmeyen hata yakalama,
+// ardından her isteğin tek satırlık özeti ("HTTP POST /api/... responded 200 in 12.3 ms")
+app.UseSecurity();
 app.UseErrorHandling();
 app.UseSerilogRequestLogging();
 
@@ -97,6 +117,7 @@ if (Directory.Exists(app.Environment.WebRootPath))
 app.UseCors(SpaCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.Use(async (ctx, next) =>
 {
     if (ctx.User.Identity?.IsAuthenticated == true
@@ -111,6 +132,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 app.MapControllers();
+app.MapHealth();
 
 app.Run();
 

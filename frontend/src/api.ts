@@ -566,6 +566,7 @@ const STATUS_TEXT: Record<number, string> = {
   404: 'The requested record was not found or is not available to you.',
   409: 'The action could not be completed in the current status.',
   413: 'The file is too large.',
+  429: 'Too many attempts. Please wait a minute and try again.',
   422: 'Some values are not valid. Please check the fields and try again.',
   500: 'An unexpected error occurred. Please try again later.',
   503: 'The service is temporarily unavailable. Please try again later.',

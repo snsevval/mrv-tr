@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using MrvTr.Api.Hosting;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
@@ -48,6 +50,7 @@ public class RegistrationController(
         _ => null,
     };
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost]
     public async Task<IActionResult> Register(RegisterRequest req, CancellationToken token)
     {
@@ -157,6 +160,7 @@ public class RegistrationController(
             : Ok(new { name = reg.Name });
     }
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost("activate")]
     public async Task<IActionResult> Activate(ActivateRequest req, CancellationToken ct)
     {

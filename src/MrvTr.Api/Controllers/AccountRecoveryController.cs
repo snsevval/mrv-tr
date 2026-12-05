@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using MrvTr.Api.Hosting;
 using System.Net;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +28,7 @@ public class AccountRecoveryController(
     private const string Generic = "If the information provided matches an account, an email has been sent with further instructions.";
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest req)
     {
@@ -54,6 +57,7 @@ public class AccountRecoveryController(
         return Ok(new { message = Generic, resetLink = env.IsDevelopment() ? link : null });
     }
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost("forgot-username")]
     public async Task<IActionResult> ForgotUsername(ForgotUsernameRequest req)
     {
@@ -69,6 +73,7 @@ public class AccountRecoveryController(
         return Ok(new { message = Generic, username = env.IsDevelopment() ? user?.UserName : null });
     }
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest req)
     {
