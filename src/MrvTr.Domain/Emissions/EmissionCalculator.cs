@@ -17,6 +17,16 @@ public static class EmissionCalculator
     public const decimal GwpCh4 = 28m;
     public const decimal GwpN2o = 265m;
 
+    /// <summary>
+    /// Küresel ısınma potansiyelleri — hesabın dayandığı rejim profilinden gelir (RegimeProfile.GwpCh4 / GwpN2o).
+    /// Profil sürümü değişince geçmiş hesaplar kendi profilinin değerleriyle kalır.
+    /// </summary>
+    public sealed record Gwp(decimal Ch4, decimal N2o)
+    {
+        /// <summary>IPCC AR5 (100 yıl): CH₄ 28, N₂O 265 — tohum profillerin değerleri.</summary>
+        public static readonly Gwp Ar5 = new(GwpCh4, GwpN2o);
+    }
+
     /// <summary>Tank-to-Wake emisyon faktörleri (AB 2023/2776 Ek I A.2). methane = metan kayması uygulanır.</summary>
     public static readonly IReadOnlyDictionary<string, FuelFactor> Factors = new Dictionary<string, FuelFactor>
     {
@@ -55,7 +65,9 @@ public static class EmissionCalculator
     };
 
     /// <summary>Bir yakıt satırı için MRV emisyonları (AB 2023/2776 Ek I A.1).</summary>
-    public static LineEmission Mrv(FuelLine line)
+    public static LineEmission Mrv(FuelLine line) => Mrv(line, Gwp.Ar5);
+
+    public static LineEmission Mrv(FuelLine line, Gwp gwp)
     {
         var ef = Factors[line.FuelKey];
         var cj = ef.Methane && MachineSlip.TryGetValue(line.Machine, out var slip) ? slip : 0m;
@@ -64,7 +76,7 @@ public static class EmissionCalculator
         var co2 = (m - mNC) * ef.Co2;
         var ch4 = (m - mNC) * ef.Ch4 + mNC;   // + CH₄_S (= M_i,NC)
         var n2o = (m - mNC) * ef.N2o;
-        var co2e = co2 + ch4 * GwpCh4 + n2o * GwpN2o;
+        var co2e = co2 + ch4 * gwp.Ch4 + n2o * gwp.N2o;
         return new LineEmission(co2, ch4, n2o, co2e);
     }
 
@@ -73,7 +85,9 @@ public static class EmissionCalculator
         EtsBreakdown(em, line, year, ice).Co2e;
 
     /// <summary>ETS kapsamı ve dönem çarpanları uygulandıktan sonra gaz bazında miktarlar.</summary>
-    public static LineEmission EtsBreakdown(LineEmission em, FuelLine line, int year, bool ice)
+    public static LineEmission EtsBreakdown(LineEmission em, FuelLine line, int year, bool ice) => EtsBreakdown(em, line, year, ice, Gwp.Ar5);
+
+    public static LineEmission EtsBreakdown(LineEmission em, FuelLine line, int year, bool ice, Gwp gwp)
     {
         var co2 = line.RedII ? 0m : em.Co2;
         var ch4 = year >= 2026 ? em.Ch4 : 0m;
@@ -81,12 +95,15 @@ public static class EmissionCalculator
         var phase = year < 2024 ? 0m : year == 2024 ? 0.40m : year == 2025 ? 0.70m : 1m;   // B12: denizcilik ETS 2024te başladı (öncesi 0)
         var cat = CategoryFactor.TryGetValue(line.Category, out var c) ? c : 1m;
         decimal Scale(decimal amount) => amount * cat * (ice ? 0.95m : 1m) * phase;
-        return new LineEmission(Scale(co2), Scale(ch4), Scale(n2o), Scale(co2 + (ch4 * GwpCh4 + n2o * GwpN2o)));
+        return new LineEmission(Scale(co2), Scale(ch4), Scale(n2o), Scale(co2 + (ch4 * gwp.Ch4 + n2o * gwp.N2o)));
     }
 
     // --- Toplamlar (rejim profiline göre) ---
-    public static decimal MrvTotalCo2e(IEnumerable<FuelLine> lines) => lines.Sum(l => Mrv(l).Co2e);
-    public static decimal EtsTotalCo2(IEnumerable<FuelLine> lines, int year, bool ice) => lines.Sum(l => Ets(Mrv(l), l, year, ice));
+    public static decimal MrvTotalCo2e(IEnumerable<FuelLine> lines) => MrvTotalCo2e(lines, Gwp.Ar5);
+    public static decimal MrvTotalCo2e(IEnumerable<FuelLine> lines, Gwp gwp) => lines.Sum(l => Mrv(l, gwp).Co2e);
+    public static decimal EtsTotalCo2(IEnumerable<FuelLine> lines, int year, bool ice) => EtsTotalCo2(lines, year, ice, Gwp.Ar5);
+    public static decimal EtsTotalCo2(IEnumerable<FuelLine> lines, int year, bool ice, Gwp gwp) =>
+        lines.Sum(l => EtsBreakdown(Mrv(l, gwp), l, year, ice, gwp).Co2e);
     public static decimal DcsTotalCo2(IEnumerable<FuelLine> lines) => lines.Sum(l => Mrv(l).Co2); // DCS: yalnız CO₂
 }
 

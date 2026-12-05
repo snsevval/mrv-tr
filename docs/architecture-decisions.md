@@ -116,3 +116,18 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
   Bunlardan iş açısından önemli olanlar açıkça kaydedilir (emisyon raporu silme). Yeni bir toplu işlem eklenirken bu kural
   hatırlanmalı.
 - Sorgu: `GET api/admin/audit?entityType=&entityId=&userId=&requestId=&from=&to=` — yalnız sistem yöneticisi.
+
+## KK-010 — Sürümlü mevzuat parametreleri (rejim profilleri)
+
+- Sistemde geçerlilik tarihli, iki aşamalı onaylı **rejim profilleri** vardır (`RegimeProfile`: kural sürümü, yöntem sürümü,
+  faktör kaynağı, GWP değerleri). Her hesap kaydı (`CalculationRecord`) kullandığı profile ve girdinin değişmez kopyasına
+  (`InputSnapshot`, SHA-256) bağlanır.
+- **Düzeltilen tutarsızlık:** hesap kaydı profile bağlanıyor ama GWP değerleri koddaki sabitlerden geliyordu; profil seçimi
+  de seferin değil bugünün tarihine göre yapılıyordu. Artık profil **seferin varış tarihine** göre seçilir ve hesap o profilin
+  GWP değerleriyle yapılır: kayıttaki profil ile sonuç her zaman tutarlıdır. Sefer bütün profillerden eskiyse sistemin ilk
+  profili uygulanır.
+- **Bilinçli tercih:** yakıt emisyon faktörleri, metan kayması ve ETS kademe oranları **kodda** kalır (hesap motoru testleriyle
+  korunur, kod incelemesinden geçer); hangi kod sürümüyle hesaplandığı profilin `MethodVersion` alanında kayıtlıdır. Bu değerler
+  değişirse yeni kod sürümü + yeni profil yayımlanır; geçmiş hesap kayıtları kendi sonuçlarını korur.
+- **Kalan iş:** yıllık emisyon kaydı ekranındaki hesap (FleetService.Annual) henüz profil GWP'sini değil AR5 varsayılanını
+  kullanır (bugünkü tüm profillerle aynı değer). Yeni GWP'li bir profil onaylanmadan önce bu yol da profile bağlanmalı.
