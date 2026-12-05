@@ -129,7 +129,8 @@ function doText(node) {
   } else WROTE.delete(node)
 }
 function doAttrs(el) {
-  if (skip(el)) return
+  // yazı alanının içeriği (kullanıcının metni) çevrilmez, ama ipucu / başlık öznitelikleri çevrilir
+  if (el?.tagName === 'TEXTAREA' ? el.closest('[data-no-i18n],[contenteditable="true"]') : skip(el)) return
   if (lang === 'tr' && el.getAttribute('lang') === 'en') el.setAttribute('lang', 'tr')   // büyük harf: i → İ
   for (const a of ATTRS) {
     if (!el.hasAttribute(a)) continue
