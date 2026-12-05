@@ -2002,7 +2002,7 @@ async function drawServerDocs(box, ownerType, owner, canWrite) {
     <tbody>${docs.length ? docs.map(d => `<tr><td>${canWrite ? `<button type="button" class="btn" data-sdoc-del="${esc(d.id)}">Delete</button>` : ''}</td>
       <td><a href="/api/documents/${esc(d.id)}" download="${esc(d.name)}">${esc(d.name)}</a></td><td>${esc(fmtDMY(d.at))}</td><td>${esc(d.by)}</td></tr>`).join('')
       : '<tr><td colspan="4">No records found!</td></tr>'}</tbody></table>
-    ${canWrite ? '<div class="pagebtns"><button type="button" class="btn" data-sdoc-up>Upload document</button><input type="file" data-sdoc-file hidden></div>' : ''}`;
+    ${canWrite ? '<div class="pagebtns"><button type="button" class="btn" data-sdoc-up>Upload document</button><input type="file" data-sdoc-file accept=".pdf,.png,.jpg,.jpeg,.gif,.docx,.xlsx,.odt,.ods,.doc,.xls,.csv,.txt,.xml" hidden></div>' : ''}`;
   const up = box.querySelector('[data-sdoc-up]'), fi = box.querySelector('[data-sdoc-file]');
   if (up) {
     up.onclick = () => fi.click();
@@ -4960,7 +4960,7 @@ function docsTab(c) {
       <button class="btn" id="docAdd">Add document</button>
       <button class="btn" id="docDlSel" disabled>Download selected</button>
       <button class="btn" id="docDlAll">Download All</button>
-      <input type="file" id="docFile" class="hidden" multiple>
+      <input type="file" id="docFile" class="hidden" accept=".pdf,.png,.jpg,.jpeg,.gif,.docx,.xlsx,.odt,.ods,.doc,.xls,.csv,.txt,.xml" multiple>
     </div>`;
 }
 function bindDocs(c) {

@@ -184,5 +184,9 @@
   "This accreditation record is not deactivated.": "Bu akreditasyon kaydı pasif değil.",
   "This accreditation record has been deactivated by the verifier.": "Bu akreditasyon kaydı doğrulayıcı tarafından pasifleştirilmiş.",
   "Too many attempts. Please wait a minute and try again.": "Çok fazla deneme yapıldı. Lütfen bir dakika bekleyip yeniden deneyin.",
-  "This record was changed by someone else while you were editing it. Please reload the page and try again.": "Bu kayıt siz düzenlerken başka biri tarafından değiştirildi. Lütfen sayfayı yenileyip yeniden deneyin."
+  "This record was changed by someone else while you were editing it. Please reload the page and try again.": "Bu kayıt siz düzenlerken başka biri tarafından değiştirildi. Lütfen sayfayı yenileyip yeniden deneyin.",
+  "This file type is not allowed. Allowed types: PDF, images (PNG, JPEG, GIF), Word, Excel, OpenDocument, CSV, text and XML.": "Bu dosya türüne izin verilmiyor. İzin verilen türler: PDF, resim (PNG, JPEG, GIF), Word, Excel, OpenDocument, CSV, metin ve XML.",
+  "The file content does not match its type.": "Dosyanın içeriği türüyle uyuşmuyor.",
+  "The file was rejected by the virus scanner.": "Dosya virüs taraması tarafından reddedildi.",
+  "The virus scanner is not available. Please try again later.": "Virüs tarama hizmetine şu an ulaşılamıyor. Lütfen daha sonra yeniden deneyin."
 }

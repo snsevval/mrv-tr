@@ -14,7 +14,7 @@ namespace MrvTr.Application.Configuration;
 /// Belgeler (Config › Companies › Documents, Config › Verifiers › Documents): dosya sunucuda saklanır, en fazla 10 MB.
 /// Sahip: "company" + şirket Ref'i (şirket hesabı) · "verifier" + doğrulayıcı kurum Id'si (doğrulayıcı hesabı).
 /// </summary>
-public sealed class DocumentService(UserManager<ApplicationUser> userManager, MrvTrDbContext db)
+public sealed class DocumentService(UserManager<ApplicationUser> userManager, MrvTrDbContext db, MrvTr.Infrastructure.Files.IVirusScanner scanner)
 {
     private static Result<object> Ok(object value) => Result<object>.Success(value);
     private static Result<object> Ok() => Result<object>.Success(Nothing.Value);
@@ -56,11 +56,18 @@ public sealed class DocumentService(UserManager<ApplicationUser> userManager, Mr
         using var ms = new MemoryStream();
         await using (var input = file.OpenReadStream()) await input.CopyToAsync(ms);
         var name = Path.GetFileName(file.FileName);
+        // Tür beyaz listesi + içerik doğrulama: içerik türünü sunucu belirler
+        var content = ms.ToArray();
+        var (contentType, typeError) = DocumentRules.Check(name, content);
+        if (typeError is not null) return Error.Invalid(typeError);
+        var (verdict, detail) = await scanner.ScanAsync(content, CancellationToken.None);
+        if (verdict == MrvTr.Infrastructure.Files.ScanVerdict.Infected) return Error.Invalid("The file was rejected by the virus scanner.");
+        if (verdict == MrvTr.Infrastructure.Files.ScanVerdict.Unavailable) return Error.Unavailable("The virus scanner is not available. Please try again later.");
         var d = new StoredDocument
         {
             OrgId = org!.Id, OwnerType = ownerType, OwnerKey = owner, FileName = name.Length > 250 ? name[..250] : name,
-            ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
-            Size = file.Length, Content = ms.ToArray(), UploadedBy = me!.FullName ?? me.UserName ?? "",
+            ContentType = contentType!,
+            Size = file.Length, Content = content, UploadedBy = me!.FullName ?? me.UserName ?? "",
         };
         db.StoredDocuments.Add(d);
         await db.SaveChangesAsync();

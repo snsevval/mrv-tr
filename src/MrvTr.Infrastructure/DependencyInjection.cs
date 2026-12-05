@@ -29,6 +29,9 @@ public static class DependencyInjection
             .AddEntityFrameworkStores<MrvTrDbContext>()
             .AddDefaultTokenProviders();
 
+        // Yüklenen dosyaların virüs taraması (Security:ClamAv:Host tanımlıysa)
+        services.AddSingleton<MrvTr.Infrastructure.Files.IVirusScanner, MrvTr.Infrastructure.Files.ClamAvScanner>();
+
         // E-posta: taşıyıcı (SMTP) + kuyruğu gönderen arka plan işçisi
         services.AddSingleton<MrvTr.Infrastructure.Email.IEmailTransport, MrvTr.Infrastructure.Email.SmtpEmailTransport>();
         services.AddHostedService<MrvTr.Infrastructure.Email.EmailDispatcher>();

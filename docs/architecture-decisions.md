@@ -90,3 +90,14 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
   hemen gönderilir; gönderilemezse kullanıcıya hemen söylenir (B11).
 - **"Parolamı / kullanıcı adımı unuttum" bilinçli olarak kuyruktadır:** anında gönderilseydi yanıt süresi, girilen adresin
   sistemde kayıtlı olup olmadığını sızdırırdı.
+
+## KK-008 — Belge yükleme güvenliği
+
+- Tür beyaz listesi (`Application/Configuration/DocumentRules.cs`): PDF, PNG / JPEG / GIF, Word, Excel, OpenDocument, CSV,
+  metin, XML. HTML, SVG, betik ve çalıştırılabilir dosyalar yüklenemez.
+- Tür içerikten de doğrulanır (ilk baytlar): adı `.pdf` olan bir HTML reddedilir. İçerik türünü sunucu belirler.
+- İndirme her zaman ek (attachment) olarak ve `nosniff` ile: tarayıcı belgeyi sayfa olarak çalıştırmaz.
+- Virüs taraması: `Security:ClamAv:Host` (ve `Port`, 3310) tanımlıysa her dosya ClamAV ile taranır; tarayıcıya
+  ulaşılamazsa dosya kabul edilmez (503). **Canlı kurulumda bir clamd servisi önerilir.**
+- **Açık konu:** belgeler hâlâ veritabanında (`StoredDocuments.Content`). Nesne depolamaya (ör. MinIO) geçiş, gerçek
+  sistemin barındırma kararıyla birlikte yapılacak; belge hacmi büyüdükçe veritabanı yedeklerini şişirir.
