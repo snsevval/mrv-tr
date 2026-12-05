@@ -1,3 +1,4 @@
+using MrvTr.Application.Messaging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +15,7 @@ namespace MrvTr.Api.Controllers;
 /// </summary>
 [ApiController]
 [Authorize]
-public class MessagesController(UserManager<ApplicationUser> userManager, MrvTrDbContext db, MrvTr.Api.Services.MessageBoard board) : ControllerBase
+public class MessagesController(UserManager<ApplicationUser> userManager, MrvTrDbContext db, MrvTr.Application.Messaging.MessageBoard board) : ControllerBase
 {
     public record DismissRequest(List<Guid>? Ids);
     public record AnnouncementRequest(string? Text, MessageLevel Level = MessageLevel.Info, string? Audience = "All");
@@ -75,7 +76,7 @@ public class MessagesController(UserManager<ApplicationUser> userManager, MrvTrD
         if (error is not null) return error;
         var text = (req.Text ?? "").Trim();
         if (text.Length == 0) return UnprocessableEntity(new { message = "Please enter the announcement text." });
-        if (text.Length > MrvTr.Api.Services.MessageBoard.MaxText) return UnprocessableEntity(new { message = "The announcement is too long (max 2000 characters)." });
+        if (text.Length > MrvTr.Application.Messaging.MessageBoard.MaxText) return UnprocessableEntity(new { message = "The announcement is too long (max 2000 characters)." });
         if (!Enum.IsDefined(req.Level)) return UnprocessableEntity(new { message = "Unknown message type." });
         var audience = req.Audience ?? "All";
         OrganizationType? type = audience switch

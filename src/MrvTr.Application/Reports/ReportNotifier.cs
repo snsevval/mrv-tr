@@ -1,10 +1,12 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Application.Reports;
 using MrvTr.Domain;
 using MrvTr.Domain.Reporting;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Reports;
 
 /// <summary>
 /// <see cref="IReportNotifier"/> uygulaması: rapor durum değiştirdiğinde ilgili kişilere e-posta ve mesaj panosu.

@@ -1,3 +1,5 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -16,7 +18,7 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [Route("api/admin/flag-states")]
 public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
+    MrvTr.Infrastructure.Email.EmailSender mail, MrvTr.Application.Messaging.MessageBoard board) : ControllerBase
 {
     private async Task<IActionResult?> AdminOnly()
     {
@@ -73,11 +75,11 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
                 $"{admin?.FullName ?? admin?.UserName ?? "System Administrator"}|{DateTime.UtcNow:o}"));
         foreach (var u in await db.Users.Where(x => x.OrganizationId == id && x.Email != null).ToListAsync())
             await mail.SendAsync(u.Email!, new("[MRV-TR] Flag state account confirmed", "[MRV-TR] Bayrak Devleti hesabı onaylandı"),
-                MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName)
-                + new MrvTr.Api.Services.EmailSender.L(
+                MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName)
+                + new MrvTr.Infrastructure.Email.EmailSender.L(
                     $"<p>System Administrator has confirmed your legal mandate as representative of {System.Net.WebUtility.HtmlEncode(org.Country ?? "")}'s flag(s). You can now log in in MRV-TR.</p>",
                     $"<p>Sistem Yöneticisi, {System.Net.WebUtility.HtmlEncode(org.Country ?? "")} bayrağının temsilcisi olarak yasal yetkinizi onayladı. Artık MRV-TR'ye giriş yapabilirsiniz.</p>")
-                + MrvTr.Api.Services.EmailSender.NoReply);
+                + MrvTr.Infrastructure.Email.EmailSender.NoReply);
         await board.ToOrganizationAsync(id, MessageLevel.Info, $"The System Administrator has confirmed your legal mandate as representative of {org.Country}'s flag(s).");
         return Ok(new { confirmed = true });
     }
@@ -85,10 +87,10 @@ public class FlagStatesController(UserManager<ApplicationUser> userManager, MrvT
     private async Task<Organization?> FlagOrg(Guid id) =>
         await db.Organizations.FirstOrDefaultAsync(o => o.Id == id && o.Type == OrganizationType.YetkiliIdare && o.Country != null && o.Country != "");
 
-    private async Task Notify(Guid orgId, MrvTr.Api.Services.EmailSender.L subject, MrvTr.Api.Services.EmailSender.L body)
+    private async Task Notify(Guid orgId, MrvTr.Infrastructure.Email.EmailSender.L subject, MrvTr.Infrastructure.Email.EmailSender.L body)
     {
         foreach (var u in await db.Users.Where(x => x.OrganizationId == orgId && x.Email != null).ToListAsync())
-            await mail.SendAsync(u.Email!, subject, MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName) + body + MrvTr.Api.Services.EmailSender.NoReply);
+            await mail.SendAsync(u.Email!, subject, MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName) + body + MrvTr.Infrastructure.Email.EmailSender.NoReply);
     }
 
     private async Task<bool> IsSuspended(Guid orgId)

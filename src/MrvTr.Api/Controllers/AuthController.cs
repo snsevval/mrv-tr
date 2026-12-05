@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.RateLimiting;
 using MrvTr.Api.Hosting;
 using MrvTr.Domain;
@@ -106,9 +107,9 @@ public class AuthController(
     {
         var h = Request.Headers["X-Mrv-Lang"].ToString().ToLowerInvariant();
         if (h is not ("tr" or "en")) return;
-        var cur = await db.UserClaims.FirstOrDefaultAsync(c => c.UserId == user.Id && c.ClaimType == MrvTr.Api.Services.EmailSender.LangClaim);
+        var cur = await db.UserClaims.FirstOrDefaultAsync(c => c.UserId == user.Id && c.ClaimType == MrvTr.Infrastructure.Email.EmailSender.LangClaim);
         if (cur?.ClaimValue == h) return;
-        if (cur is null) db.UserClaims.Add(new Microsoft.AspNetCore.Identity.IdentityUserClaim<string> { UserId = user.Id, ClaimType = MrvTr.Api.Services.EmailSender.LangClaim, ClaimValue = h });
+        if (cur is null) db.UserClaims.Add(new Microsoft.AspNetCore.Identity.IdentityUserClaim<string> { UserId = user.Id, ClaimType = MrvTr.Infrastructure.Email.EmailSender.LangClaim, ClaimValue = h });
         else cur.ClaimValue = h;
         await db.SaveChangesAsync();
     }

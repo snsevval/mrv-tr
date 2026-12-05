@@ -1,3 +1,5 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -25,21 +27,21 @@ public record ObservationRequest(string? Observation);
 [Authorize]
 [Route("api/partnerships")]
 public class PartnershipsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
+    MrvTr.Infrastructure.Email.EmailSender mail, MrvTr.Application.Messaging.MessageBoard board) : ControllerBase
 {
     // THETIS e-posta bildirimleri: kullanıcı Config › Edit User › Email Notifications'ta ilgili mesajı seçtiyse gönderilir.
     // Sıra numaraları arayüzdeki listelerle aynı (şirket: 1 accepts, 2 re-establishes, 3 rejects, 4 revokes · doğrulayıcı: 3 requests)
     private const int CompanyAccepts = 1, CompanyReestablishes = 2, CompanyRejects = 3, CompanyRevokes = 4, VerifierDeleted = 1, VerifierRequests = 3;
 
-    private async Task NotifyAsync(Guid orgId, int message, MrvTr.Api.Services.EmailSender.L text, MessageLevel level = MessageLevel.Info)
+    private async Task NotifyAsync(Guid orgId, int message, MrvTr.Infrastructure.Email.EmailSender.L text, MessageLevel level = MessageLevel.Info)
     {
         var users = await db.Users.Where(u => u.OrganizationId == orgId && u.Email != null).Select(u => new { u.Id, u.Email }).ToListAsync();
         var ids = users.Select(u => u.Id).ToList();
         var subscribed = (await db.UserClaims.Where(c => ids.Contains(c.UserId) && c.ClaimType == ConfigController.NotificationsClaim)
                 .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync())
             .Where(c => (c.ClaimValue ?? "").Split(',').Contains(message.ToString())).Select(c => c.UserId).ToHashSet();
-        var body = new MrvTr.Api.Services.EmailSender.L($"<p>{System.Net.WebUtility.HtmlEncode(text.En)}</p>", $"<p>{System.Net.WebUtility.HtmlEncode(text.Tr)}</p>")
-            + MrvTr.Api.Services.EmailSender.AutoFooter;
+        var body = new MrvTr.Infrastructure.Email.EmailSender.L($"<p>{System.Net.WebUtility.HtmlEncode(text.En)}</p>", $"<p>{System.Net.WebUtility.HtmlEncode(text.Tr)}</p>")
+            + MrvTr.Infrastructure.Email.EmailSender.AutoFooter;
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
             await mail.SendAsync(u.Email!, "[MRV-TR] " + text, body);
         // H19: e-posta aboneliğinden bağımsız olarak kurumun bütün kullanıcılarının panosuna düşer (pano metni arayüzde çevrilir)

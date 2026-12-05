@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.RateLimiting;
 using MrvTr.Api.Hosting;
 using System.Net;
@@ -17,7 +18,7 @@ namespace MrvTr.Api.Controllers;
 [Route("api/auth")]
 public class AccountRecoveryController(
     UserManager<ApplicationUser> userManager,
-    MrvTr.Api.Services.EmailSender mail,
+    MrvTr.Infrastructure.Email.EmailSender mail,
     IWebHostEnvironment env,
     IConfiguration config) : ControllerBase
 {
@@ -42,15 +43,15 @@ public class AccountRecoveryController(
             link = $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
             var url = WebUtility.HtmlEncode(PublicUrl + link);
             await mail.SendAsync(user.Email, new("[MRV-TR] Password reset for MRV-TR", "[MRV-TR] MRV-TR parola sıfırlama"),
-                MrvTr.Api.Services.EmailSender.Dear(user.FullName ?? user.UserName)
-                + new MrvTr.Api.Services.EmailSender.L(
+                MrvTr.Infrastructure.Email.EmailSender.Dear(user.FullName ?? user.UserName)
+                + new MrvTr.Infrastructure.Email.EmailSender.L(
                     "<p>You have requested to reset your password in MRV-TR. In case you have not done so, please ignore this message.</p>"
                     + $"<p>To define a new password, please click <a href=\"{url}\">here</a>.</p>"
                     + $"<p>If the link does not work, copy this address into your browser:<br>{url}</p>",
                     "<p>MRV-TR parolanızı sıfırlamak için talepte bulundunuz. Bu talebi siz yapmadıysanız bu e-postayı dikkate almayınız.</p>"
                     + $"<p>Yeni parola belirlemek için <a href=\"{url}\">buraya</a> tıklayın.</p>"
                     + $"<p>Bağlantı çalışmazsa bu adresi tarayıcınıza kopyalayın:<br>{url}</p>")
-                + MrvTr.Api.Services.EmailSender.AutoFooter);
+                + MrvTr.Infrastructure.Email.EmailSender.AutoFooter);
         }
         // Sıfırlama bağlantısı YALNIZ geliştirmede ekranda gösterilir; canlıda yalnız e-postayla gider
         // (canlıda SMTP eksikse ekrana basmak, kullanıcı adını bilen herkese hesabı devralma imkânı verirdi — H2)
@@ -66,10 +67,10 @@ public class AccountRecoveryController(
         var user = await userManager.FindByEmailAsync(email);
         if (user is { Email: not null })
             await mail.SendAsync(user.Email, new("[MRV-TR] Username for MRV-TR", "[MRV-TR] MRV-TR kullanıcı adınız"),
-                MrvTr.Api.Services.EmailSender.Dear(user.FullName)
-                + new MrvTr.Api.Services.EmailSender.L($"<p>Your username in MRV-TR is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>",
+                MrvTr.Infrastructure.Email.EmailSender.Dear(user.FullName)
+                + new MrvTr.Infrastructure.Email.EmailSender.L($"<p>Your username in MRV-TR is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>",
                     $"<p>MRV-TR kullanıcı adınız: <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b></p>")
-                + MrvTr.Api.Services.EmailSender.AutoFooter);
+                + MrvTr.Infrastructure.Email.EmailSender.AutoFooter);
         return Ok(new { message = Generic, username = env.IsDevelopment() ? user?.UserName : null });
     }
 

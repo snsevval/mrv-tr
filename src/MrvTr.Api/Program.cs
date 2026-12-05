@@ -1,3 +1,5 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
@@ -24,14 +26,14 @@ builder.Services.AddOpenApi();
 
 // Altyapı: EF Core (PostgreSQL) + Identity
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddScoped<MrvTr.Api.Services.EmailSender>();
-builder.Services.AddScoped<MrvTr.Api.Services.MessageBoard>();
+builder.Services.AddScoped<MrvTr.Infrastructure.Email.EmailSender>();
+builder.Services.AddScoped<MrvTr.Application.Messaging.MessageBoard>();
 
 // Servis katmanı (iş kuralları) + onun Api'deki port uygulamaları
 builder.Services.AddApplication();
 builder.Services.AddScoped<MrvTr.Api.Services.ActorResolver>();
-builder.Services.AddScoped<MrvTr.Application.Reports.IReportNotifier, MrvTr.Api.Services.ReportNotifier>();
-builder.Services.AddScoped<MrvTr.Application.Plans.IPlanNotifier, MrvTr.Api.Services.PlanNotifier>();
+builder.Services.AddScoped<MrvTr.Application.Reports.IReportNotifier, MrvTr.Application.Reports.ReportNotifier>();
+builder.Services.AddScoped<MrvTr.Application.Plans.IPlanNotifier, MrvTr.Application.Plans.PlanNotifier>();
 // Şifreleme anahtarları veritabanında: bulut sunucusu yeniden başlasa da oturumlar ve sıfırlama bağlantıları geçerli kalır
 builder.Services.AddDataProtection().SetApplicationName("mrv-tr")
     .PersistKeysToDbContext<MrvTr.Infrastructure.Persistence.MrvTrDbContext>();

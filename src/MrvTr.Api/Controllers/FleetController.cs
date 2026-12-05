@@ -1,3 +1,5 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,10 +31,10 @@ public partial class FleetController : ControllerBase
 {
     private readonly MrvTrDbContext db;
     private readonly UserManager<ApplicationUser> userManager;
-    private readonly MrvTr.Api.Services.EmailSender mail;
-    private readonly MrvTr.Api.Services.MessageBoard board;
+    private readonly MrvTr.Infrastructure.Email.EmailSender mail;
+    private readonly MrvTr.Application.Messaging.MessageBoard board;
 
-    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager, MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board)
+    public FleetController(MrvTrDbContext db, UserManager<ApplicationUser> userManager, MrvTr.Infrastructure.Email.EmailSender mail, MrvTr.Application.Messaging.MessageBoard board)
     {
         this.db = db;
         this.userManager = userManager;
@@ -43,7 +45,7 @@ public partial class FleetController : ControllerBase
     private static string ScopeText(LegalScope s) => s == LegalScope.FuelEu ? "Fuel EU" : "MRV/ETS";
     private static string ScopesText(IEnumerable<LegalScope> s) => string.Join(" and ", s.Distinct().OrderBy(x => x).Select(ScopeText));
     private static string ScopesTextTr(IEnumerable<LegalScope> s) => string.Join(" ve ", s.Distinct().OrderBy(x => x).Select(ScopeText));
-    private static MrvTr.Api.Services.EmailSender.L MailFooter => MrvTr.Api.Services.EmailSender.AutoFooter;
+    private static MrvTr.Infrastructure.Email.EmailSender.L MailFooter => MrvTr.Infrastructure.Email.EmailSender.AutoFooter;
 
     private const string InPortCategory = "Within port";
     private static DateOnly Today => TurkeyTime.Today;
@@ -84,7 +86,7 @@ public partial class FleetController : ControllerBase
         var text = $"Ships not found reported by company {org!.Name}";
         var textTr = $"{org.Name} şirketi bulunamayan gemileri bildirdi";
         var who = $"{System.Net.WebUtility.HtmlEncode(me?.FullName ?? me?.UserName ?? "")}, {System.Net.WebUtility.HtmlEncode(me?.Email ?? "")}";
-        var body = new MrvTr.Api.Services.EmailSender.L(
+        var body = new MrvTr.Infrastructure.Email.EmailSender.L(
             $"<p>{System.Net.WebUtility.HtmlEncode(text)} ({who}). Please follow up.</p><p>IMO numbers: {string.Join(", ", imos)}</p>",
             $"<p>{System.Net.WebUtility.HtmlEncode(textTr)} ({who}). Lütfen gerekeni yapınız.</p><p>IMO numaraları: {string.Join(", ", imos)}</p>") + MailFooter;
         foreach (var a in admins) await mail.SendAsync(a, new("[MRV-TR] " + text, "[MRV-TR] " + textTr), body);
@@ -351,7 +353,7 @@ public partial class FleetController : ControllerBase
         {
             var text = $"Ship {ship.Name} (IMO {ship.Imo}) has been reported in wrong company for {ScopesText(g.Select(x => x.Scope))}";
             var textTr = $"{ship.Name} (IMO {ship.Imo}) gemisi {ScopesTextTr(g.Select(x => x.Scope))} kapsamında yanlış şirkette kayıtlı olarak bildirildi";
-            var body = new MrvTr.Api.Services.EmailSender.L(
+            var body = new MrvTr.Infrastructure.Email.EmailSender.L(
                 $"<p>{System.Net.WebUtility.HtmlEncode(text)} by company {System.Net.WebUtility.HtmlEncode(org!.Name)}. "
                 + "If your company is no longer responsible for this ship, please remove it from your fleet in MRV-TR.</p>",
                 $"<p>{System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) gemisi {ScopesTextTr(g.Select(x => x.Scope))} kapsamında "
@@ -400,7 +402,7 @@ public partial class FleetController : ControllerBase
             var text = $"Ship {ship.Name} (IMO {ship.Imo}) has been released from the current company for {ScopesText(g.Select(x => x.Scope))}";
             var textTr = $"{ship.Name} (IMO {ship.Imo}) gemisi {ScopesTextTr(g.Select(x => x.Scope))} kapsamında mevcut şirketten bırakıldı";
             await mail.SendAsync(email, new("[MRV-TR] " + text, "[MRV-TR] " + textTr),
-                new MrvTr.Api.Services.EmailSender.L($"<p>{System.Net.WebUtility.HtmlEncode(text)}. You can now add the ship to your fleet.</p>",
+                new MrvTr.Infrastructure.Email.EmailSender.L($"<p>{System.Net.WebUtility.HtmlEncode(text)}. You can now add the ship to your fleet.</p>",
                     $"<p>{System.Net.WebUtility.HtmlEncode(textTr)}. Gemiyi artık filonuza ekleyebilirsiniz.</p>") + MailFooter);
         }
         // H19: talep eden kullanıcıların panosu (e-posta isteyip istemediklerinden bağımsız)

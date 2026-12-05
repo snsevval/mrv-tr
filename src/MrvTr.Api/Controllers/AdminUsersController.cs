@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -18,7 +19,7 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [Route("api/admin/users")]
 public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvTrDbContext db, IConfiguration config,
-    MrvTr.Api.Services.EmailSender mail) : ControllerBase
+    MrvTr.Infrastructure.Email.EmailSender mail) : ControllerBase
 {
     public record ReasonRequest(string? Reason);
 
@@ -97,11 +98,11 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
     private void Log(string userId, string action, ApplicationUser me, string? reason) =>
         db.AccountEvents.Add(new AccountEvent { UserId = userId, Action = action, ByUserName = me.FullName ?? me.UserName ?? "", Reason = reason });
 
-    private async Task Tell(ApplicationUser u, MrvTr.Api.Services.EmailSender.L subject, MrvTr.Api.Services.EmailSender.L body)
+    private async Task Tell(ApplicationUser u, MrvTr.Infrastructure.Email.EmailSender.L subject, MrvTr.Infrastructure.Email.EmailSender.L body)
     {
         if (string.IsNullOrEmpty(u.Email)) return;
-        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName) + body
-            + MrvTr.Api.Services.EmailSender.SupportLine + MrvTr.Api.Services.EmailSender.NoReply);
+        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName) + body
+            + MrvTr.Infrastructure.Email.EmailSender.SupportLine + MrvTr.Infrastructure.Email.EmailSender.NoReply);
     }
 
     [HttpPost("{id}/suspend")]

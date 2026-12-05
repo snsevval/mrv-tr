@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -46,10 +47,10 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
             services.AddDbContext<MrvTrDbContext>(o => o.UseNpgsql(_db.GetConnectionString()));
 
             // giden e-postalar testte kaydedilir (SMTP yok)
-            foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Api.Services.EmailSender)).ToList()) services.Remove(d);
-            services.AddSingleton<MrvTr.Api.Services.EmailSender>(sp => Mail ??= new RecordingEmailSender(
+            foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Infrastructure.Email.EmailSender)).ToList()) services.Remove(d);
+            services.AddSingleton<MrvTr.Infrastructure.Email.EmailSender>(sp => Mail ??= new RecordingEmailSender(
                 sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MrvTr.Api.Services.EmailSender>>()));
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MrvTr.Infrastructure.Email.EmailSender>>()));
         });
     }
 
@@ -124,7 +125,7 @@ public class RoleVisibilityTests(PostgresApiFactory factory) : IClassFixture<Pos
 
 /// <summary>Testte gönderilen e-postaları kaydeder.</summary>
 public class RecordingEmailSender(Microsoft.Extensions.Configuration.IConfiguration config,
-    Microsoft.Extensions.Logging.ILogger<MrvTr.Api.Services.EmailSender> log) : MrvTr.Api.Services.EmailSender(config, log)
+    Microsoft.Extensions.Logging.ILogger<MrvTr.Infrastructure.Email.EmailSender> log) : MrvTr.Infrastructure.Email.EmailSender(config, log)
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string To, string Subject)> Sent { get; } = new();
     /// <summary>Alıcının dil tercihi (gerçek gönderici kullanıcı ayarından okur); yoksa Türkçe.</summary>

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MrvTr.Domain;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Messaging;
 
 /// <summary>
 /// H19 / H67: kullanıcı mesaj panosu. Sistem olayı e-postayla bildirildiği her yerde ilgili kullanıcıların panosuna da

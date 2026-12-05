@@ -1,3 +1,5 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +17,7 @@ namespace MrvTr.Api.Controllers;
 [ApiController]
 [Authorize]
 public class AccreditationsController(UserManager<ApplicationUser> userManager, MrvTrDbContext db,
-    ILogger<AccreditationsController> log, MrvTr.Api.Services.EmailSender mail, MrvTr.Api.Services.MessageBoard board) : ControllerBase
+    ILogger<AccreditationsController> log, MrvTr.Infrastructure.Email.EmailSender mail, MrvTr.Application.Messaging.MessageBoard board) : ControllerBase
 {
     public record AccreditationRequest(string? Number, string? Nab, DateOnly? AccreditationDate, string? Observations, bool Active, bool Notify);
     public record StatusRequest(AccreditationStatus? Status);
@@ -169,7 +171,7 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
         return Ok(Dto(a));
     }
 
-    private static MrvTr.Api.Services.EmailSender.L StatusText(AccreditationStatus? s) => s switch
+    private static MrvTr.Infrastructure.Email.EmailSender.L StatusText(AccreditationStatus? s) => s switch
     {
         AccreditationStatus.Accredited => new("Accredited", "Akredite"),
         AccreditationStatus.Pending => new("Pending", "Beklemede"),
@@ -227,13 +229,13 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
         var orgIds = new[] { a.VerifierId, verifier?.ParentOrganizationId ?? a.VerifierId };
         foreach (var u in await db.Users.Where(u => orgIds.Contains(u.OrganizationId) && u.Email != null).ToListAsync())
             await mail.SendAsync(u.Email!, new("[MRV-TR] Accreditation status changed", "[MRV-TR] Akreditasyon durumu değişti"),
-                MrvTr.Api.Services.EmailSender.Dear(u.FullName ?? u.UserName)
-                + new MrvTr.Api.Services.EmailSender.L(
+                MrvTr.Infrastructure.Email.EmailSender.Dear(u.FullName ?? u.UserName)
+                + new MrvTr.Infrastructure.Email.EmailSender.L(
                     $"<p>The System Administrator has changed the accreditation status of {System.Net.WebUtility.HtmlEncode(verifier?.Name ?? "")} "
                     + $"(accreditation number {System.Net.WebUtility.HtmlEncode(a.Number)}) to <b>{StatusText(a.Status).En}</b>.</p>",
                     $"<p>Sistem Yöneticisi {System.Net.WebUtility.HtmlEncode(verifier?.Name ?? "")} kuruluşunun akreditasyon durumunu "
                     + $"(akreditasyon numarası {System.Net.WebUtility.HtmlEncode(a.Number)}) <b>{StatusText(a.Status).Tr}</b> olarak değiştirdi.</p>")
-                + MrvTr.Api.Services.EmailSender.NoReply);
+                + MrvTr.Infrastructure.Email.EmailSender.NoReply);
         // H19: mesaj panosu
         await board.ToOrganizationAsync(verifier?.ParentOrganizationId ?? a.VerifierId,
             a.Status is AccreditationStatus.Suspended or AccreditationStatus.Withdrawn ? MessageLevel.Error : MessageLevel.Info,

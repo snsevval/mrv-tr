@@ -30,7 +30,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
     ReportCommands commands, ReportTables tables) : ControllerBase
 {
     // Rapor geçişinin kuralları servis katmanında (MrvTr.Application.Reports.ReportTransitionService),
-    // bildirimler MrvTr.Api.Services.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
+    // bildirimler MrvTr.Application.Reports.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
     private static bool InfoRequestOpen(IEnumerable<EmissionReportEvent> events) => ReportTransitionService.InfoRequestOpen(events);
 
     private static DateOnly Today => TurkeyTime.Today;

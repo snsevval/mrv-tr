@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -38,7 +39,7 @@ public class ConfigController(UserManager<ApplicationUser> userManager, MrvTrDbC
     /// <summary>Bayrak devleti hesabı sistem yöneticisince askıya alındı (H46).</summary>
     public const string SuspendedClaim = ClaimPrefix + "suspended";
     /// <summary>E2: kurum yöneticisinin pasifleştirdiği kullanıcı ("zaman|yapan"); kayıt silinmez, giriş yapamaz, e-posta almaz.</summary>
-    public const string DeactivatedClaim = MrvTr.Api.Services.EmailSender.DeactivatedClaim;
+    public const string DeactivatedClaim = MrvTr.Infrastructure.Email.EmailSender.DeactivatedClaim;
 
     private async Task<Organization?> FlagOrg(ApplicationUser me)
     {

@@ -1,9 +1,12 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Mail;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Infrastructure.Email;
 
 /// <summary>
 /// THETIS-MRV e-postaları ("[THETIS-MRV] Activation link…", "Activation confirmation…", …).
@@ -22,7 +25,9 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
     public const string LangClaim = "mrv:lang";
     public const string DeactivatedClaim = "mrv:deactivated";
     /// <summary>İsteği yapanın arayüz dili (X-Mrv-Lang): kayıt, parola ve aktivasyon e-postaları için.</summary>
-    public static string RequestLang(HttpRequest r) => string.Equals(r.Headers["X-Mrv-Lang"].ToString(), "en", StringComparison.OrdinalIgnoreCase) ? "en" : "tr";
+    public const string LangHeader = "X-Mrv-Lang";
+    /// <param name="header">İsteğin X-Mrv-Lang başlığı (Api katmanı okur).</param>
+    public static string RequestLang(string? header) => string.Equals(header, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "tr";
     public static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
     public static L Dear(string? name) => new($"<p>Dear {H(name)}</p>", $"<p>Sayın {H(name)}</p>");
     public static L NoReply => new("<p>This is an automatic email and replies will not be received.</p>",

@@ -1,10 +1,12 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
 using Microsoft.EntityFrameworkCore;
 using MrvTr.Application.Plans;
 using MrvTr.Domain;
 using MrvTr.Domain.Monitoring;
 using MrvTr.Infrastructure.Persistence;
 
-namespace MrvTr.Api.Services;
+namespace MrvTr.Application.Plans;
 
 /// <summary>
 /// <see cref="IPlanNotifier"/>: H69 / H33 — plan durum değişikliği karşı tarafa bildirilir (doğrulayıcı kararı + gerekçe şirkete;
