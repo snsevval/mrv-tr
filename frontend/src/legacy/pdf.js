@@ -11,7 +11,7 @@
  * alan-değer ızgaraları (.kv / .kv3 / label + alan) ve imza blokları. Metin seçilebilir ve aranabilir kalır.
  */
 
-import { t as tr, currentLang } from './i18n.js'
+import { t as tr, tJoined, currentLang } from './i18n.js'
 
 let libPromise = null;
 const toBase64 = buf => {
@@ -37,8 +37,11 @@ function loadLib() {
 const M = 14;               // kenar boşluğu (mm)
 const FONT = 'DejaVu';
 const norm0 = s => String(s ?? '').replace(/[ \t\r\f\v ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-// Türkçe arayüzde PDF de Türkçe: her satır sözlükten geçer
-const norm = s => norm0(s).split(String.fromCharCode(10)).map(x => tr(x)).join(String.fromCharCode(10));
+// Türkçe arayüzde PDF de Türkçe: her satır sözlükten geçer; satırlara bölünmüş tek ifade (tablo başlığı) bütün olarak çevrilir
+const norm = s => {
+  const a = norm0(s), NL = String.fromCharCode(10);
+  return (a.includes(NL) && tJoined(a)) || a.split(NL).map(x => tr(x)).join(NL);
+};
 
 function newDoc(L, orientation) {
   const doc = new L.jsPDF({ orientation, unit: 'mm', format: 'a4', compress: true });

@@ -220,8 +220,11 @@ const REPORT = [
   { imo: '1013963', name: 'STENA CONQUEST', type: 'Chemical tanker', company: 'SYNERGY PACIFIC PRIVATE LIMITED', period: 2025, co2: 4988.84084, co2eq: 5067.05979 },
 ].map((r, i) => ({ ...r, key: i, coverage: 'Full Reporting Period' }));
 
-// Public FAQ (text taken from the real site). pub() = a toast-only link to an external resource.
-const pub = (text, dest) => `<a data-info="${esc(dest)}">${esc(text)}</a>`;
+// Public FAQ (text taken from the real site). H11: bağlantılar gerçek adrese gider — web adresi yeni sekmede,
+// e-posta adresi e-posta istemcisinde; XML belgeleri (şema, örnekler, açıklama) indirme paketinde.
+const pub = (text, dest) => /^https?:/.test(dest) ? `<a href="${esc(dest)}" target="_blank" rel="noopener">${esc(text)}</a>`
+  : /@/.test(dest) ? `<a href="mailto:${esc(dest)}">${esc(text)}</a>`
+  : `<a href="/downloads/Bulk_Upload_Material.zip" download="Bulk_Upload_Material.zip" title="${esc(dest)}">${esc(text)}</a>`;
 // Support › XML dosyası hazırlama malzemesi (XSD, örnekler, kod listeleri) — tools/build_bulk_upload_material.py
 const BULK_MATERIAL = '<a href="/downloads/Bulk_Upload_Material.zip" download="Bulk_Upload_Material.zip">here</a>';
 const FAQ = [
@@ -2177,7 +2180,9 @@ async function cfgAddVerifier(el, c) {
 }
 
 // Doğrulayıcı Config: kendisine gelen ortaklık istekleri → Accept / Reject
-const cfgEntity = () => state.role === 'flagstate' ? 'Flag' : CURRENT_ME?.workspace === 'Dogrulayici' ? 'Verifier' : 'Company';
+// H35: idare kullanıcısının kurumu "Company" görünmez
+const cfgEntity = () => state.role === 'flagstate' ? 'Flag' : CURRENT_ME?.workspace === 'Dogrulayici' ? 'Verifier'
+  : CURRENT_ME?.workspace === 'YetkiliIdare' ? 'Administering Authority' : CURRENT_ME?.workspace === 'SistemYonetimi' ? 'System Administrator' : 'Company';
 // Config > Verifiers (THETIS): doğrulayıcı kurum künyesi — Number, Name, Country, Companies partnerships, Ships under assessment, Accredited by EU NAB
 async function cfgVerifiersTab(body) {
   body.innerHTML = '<p role="status">Loading…</p>';
@@ -2487,7 +2492,9 @@ async function renderAdminAnnouncements() {
 }
 
 async function renderAdminFlagStates() {
-  $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Flag State accounts</h2><div id="admFs"><p role="status">Loading…</p></div></section>';
+  // H47: yöneticinin bildirimleri (ör. onay bekleyen Bayrak Devleti başvurusu) bu ekranda da görünür
+  $('#view').innerHTML = messageBoardHtml('flagstates') + '<section class="detail cfg"><h2 class="pub-title">Flag State accounts</h2><div id="admFs"><p role="status">Loading…</p></div></section>';
+  bindMessageBoard('flagstates');
   let list;
   try { list = (await api.adminFlagStates()).flagStates || []; }
   catch (e) { $('#admFs').innerHTML = `<p role="alert">${esc((e && e.message) || 'The flag state accounts could not be loaded.')}</p>`; return; }
@@ -2502,6 +2509,10 @@ async function renderAdminFlagStates() {
       : '<tr><td colspan="9">No records found!</td></tr>'}</tbody></table>`;
   box.querySelectorAll('[data-fs]').forEach(b => b.onclick = async () => {
     const f = list[Number(b.dataset.fs)];
+    // H46: yasal yetki onayı da onay penceresiyle (geri alınamaz; kullanıcıya e-posta gider)
+    if (!window.confirm(`${f.country || ''} — ${f.user || f.name}
+
+Confirm the legal mandate of this Flag State account? The user will be able to log in and see the ships flying this flag.`)) return;
     try { await api.confirmFlagState(f.id); toast(`${f.user || f.name}: legal mandate confirmed. The user has been informed by email.`); renderAdminFlagStates(); }
     catch (e) { toast((e && e.message) || 'The account could not be confirmed.'); }
   });
@@ -2523,7 +2534,9 @@ ${FS_ACT[act][0]}`)) return;
 
 // ---- Sistem yöneticisi: akreditasyon onayı (NAB'a danışarak durum belirler) ----
 async function renderAdminAccreditations() {
-  $('#view').innerHTML = '<section class="detail cfg"><h2 class="pub-title">Verifier accreditations</h2><div id="admAcc"><p role="status">Loading…</p></div></section>';
+  // H47: yöneticinin bildirimleri (ör. onay bekleyen Bayrak Devleti başvurusu) bu ekranda da görünür
+  $('#view').innerHTML = messageBoardHtml('accreditations') + '<section class="detail cfg"><h2 class="pub-title">Verifier accreditations</h2><div id="admAcc"><p role="status">Loading…</p></div></section>';
+  bindMessageBoard('accreditations');
   let list;
   try { list = (await api.adminAccreditations()).accreditations || []; }
   catch (e) { $('#admAcc').innerHTML = `<p role="alert">${esc((e && e.message) || 'The accreditations could not be loaded.')}</p>`; return; }
@@ -2763,12 +2776,13 @@ function openCfgCompany(existing, startTab = 'details') {
 function shipScopeCompany(s, scope) {
   const h = (s._scopeCompanies || []).find(x => x.scope === scope);
   if (!h) return null;
-  const c = cfgCompanies().find(x => x.name === h.company) || {};
-  const nature = h.nature || '';
-  return { holder: h, company: { nature: nature || (h.mine ? c.nature || 'ISM Company' : ''), number: h.mine ? c.number || '' : '', name: h.company,
-      ppb: h.mine ? c.ppb || '' : '', address: h.mine ? c.address || '' : '', city: h.mine ? c.city || '' : '', country: h.mine ? c.country || '' : '',
-      registration: h.mine ? c.registration || '' : '' },
-    contact: h.mine ? { name: '', title: '', jobTitle: '', address: '', email: '', phone: '', ...(c.contact || {}) } : {} };
+  // H28: kendi Config › Companies kaydı; yoksa sunucunun verdiği künye (şirket kaydı ya da kayıtlı kurum) — doğrulayıcı da görür
+  const own = h.mine ? cfgCompanies().find(x => x.name === h.company) : null, d = h.details || {};
+  let dc = {}; try { dc = d.contact ? JSON.parse(d.contact) : {}; } catch (e) { dc = {}; }
+  const c = own || { nature: d.nature, number: d.number, ppb: d.principalPlaceOfBusiness, address: d.address, city: d.city, country: d.country, registration: d.registration, contact: dc };
+  return { holder: h, company: { nature: h.nature || c.nature || (h.mine ? 'ISM Company' : ''), number: c.number || '', name: h.company,
+      ppb: c.ppb || '', address: c.address || '', city: c.city || '', country: c.country || '', registration: c.registration || '' },
+    contact: { name: '', title: '', jobTitle: '', address: '', email: '', phone: '', ...(c.contact || {}) } };
 }
 function renderShipCompany(imo, box, s) {
   const canWrite = CURRENT_ME?.workspace === 'Sirket' && CURRENT_ME.orgRole !== 'SaltOkuyucu';

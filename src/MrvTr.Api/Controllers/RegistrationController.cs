@@ -130,8 +130,8 @@ public class RegistrationController(
         return Created("", new
         {
             message = "You have successfully created an account in THETIS-MRV.",
-            // e-posta sunucusu (Email:Smtp:Host) yapılandırılana kadar bağlantı ekranda gösterilir
-            activationLink = env.IsDevelopment() || !mail.Configured ? link : null,
+            // H2: bağlantı yalnız geliştirmede ekranda; canlıda yalnız e-postayla (e-posta sunucusu yoksa yukarıda 503)
+            activationLink = env.IsDevelopment() ? link : null,
         });
     }
 

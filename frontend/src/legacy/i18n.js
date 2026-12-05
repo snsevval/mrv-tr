@@ -93,11 +93,32 @@ const ATTRS = ['placeholder', 'title', 'aria-label', 'alt']
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT'])
 const skip = el => !el || SKIP_TAGS.has(el.tagName) || el.closest?.('[data-no-i18n],[contenteditable="true"]')
 
+/** <br> ile bölünmüş tek ifade ("Fuel or<br>Energy<br>Type"): sözlükte bütünü varsa parça parça değil bütün olarak çevrilir. */
+export const tJoined = s => lang === 'tr' ? MAP.get(norm(String(s ?? ''))) : undefined
+const JOIN_TAGS = new Set(['BR', 'SUB', 'SUP', 'SMALL'])
+function doJoined(el) {
+  if (lang !== 'tr' || !el.querySelector(':scope > br')) return false
+  const kids = [...el.childNodes]
+  if (!kids.every(n => n.nodeType === 3 || JOIN_TAGS.has(n.nodeName))) return false
+  const orig = n => (WROTE.get(n) === n.nodeValue ? ORIG.get(n) : n.nodeValue) ?? ''
+  const v = tJoined(kids.map(n => n.nodeType === 3 ? orig(n) : n.nodeName === 'BR' ? ' ' : n.textContent).join(''))
+  if (v === undefined) return false
+  let first = true
+  for (const n of kids) {
+    if (n.nodeType !== 3) { n.style.display = 'none'; continue }
+    const o = orig(n), nv = first && o.trim() ? v : ''
+    if (nv) first = false
+    ORIG.set(n, o); WROTE.set(n, nv); n.nodeValue = nv
+  }
+  return true
+}
+
 function doText(node) {
   const el = node.parentElement
   if (skip(el)) return
   const cur = node.nodeValue
   if (WROTE.get(node) === cur) return
+  if (doJoined(el)) return
   ORIG.set(node, cur)
   // "CO₂eq Emissions": alt simgeden sonra gelen ad tamlamanın parçasıdır
   const v = lang === 'tr' && node.previousSibling?.nodeName === 'SUB' && MAP.has('~' + norm(cur)) ? ' ' + MAP.get('~' + norm(cur)) + ' ' : t(cur)

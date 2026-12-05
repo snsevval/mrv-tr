@@ -59,7 +59,8 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
         p.Id, p.CompanyRef, p.CompanyNumber, p.CompanyName, p.CompanyCountry, p.VerifierId,
         p.CompanyNature, p.CompanyAddress, p.CompanyPpb,
         registeredBy = withHistory ? p.Events.Where(e => e.Action == "Request").OrderBy(e => e.At).Select(e => e.UserName).FirstOrDefault() : null,
-        number = p.VerifierNumber, name = p.VerifierName, country = p.VerifierCountry,
+        // B19: kayıtlı doğrulayıcının adı ve ülkesi güncel kurum kaydından (istek anındaki kopya değil)
+        number = p.VerifierNumber, name = p.Verifier?.Name ?? p.VerifierName, country = p.Verifier?.Country ?? p.VerifierCountry,
         // B19: kayıtlı doğrulayıcıda akreditasyon güncel durumdan (istek anındaki kopya değil)
         accreditation = currentAccreditation ?? p.Accreditation, p.AccreditationNumber, p.Nab, status = p.Status.ToString(),
         p.Observation, p.RequestedAt, p.RespondedAt, p.NoticeDismissed, companyOrg = p.Company?.Name,
@@ -81,7 +82,7 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
 
     private IQueryable<VerifierPartnership> Visible(Organization org)
     {
-        var q = db.VerifierPartnerships.Include(p => p.Company).AsQueryable();
+        var q = db.VerifierPartnerships.Include(p => p.Company).Include(p => p.Verifier).AsQueryable();
         return org.Type switch
         {
             OrganizationType.Sirket => q.Where(p => p.CompanyId == org.Id),

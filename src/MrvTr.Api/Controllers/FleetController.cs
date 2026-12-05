@@ -154,6 +154,7 @@ public partial class FleetController : ControllerBase
         var holders = await db.ResponsibilityPeriods
             .Where(rp => shipIds.Contains(rp.ShipId) && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today))
             .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate, rp.Nature }).ToListAsync();
+        var details = await Services.CompanyDetails.LoadAsync(db, holders.Select(h => (h.CompanyId, h.company)));
 
         var assignments = await db.VerifierAssignments
             .Where(a => shipIds.Contains(a.ShipId) && a.StartDate <= Today && (a.EndDate == null || a.EndDate > Today))
@@ -170,6 +171,7 @@ public partial class FleetController : ControllerBase
                 scopeCompanies = holders.Where(h => h.ShipId == s.Id).Select(h => new
                 {
                     scope = h.Scope.ToString(), h.company, mine = h.CompanyId == org!.Id, effectiveDate = h.StartDate, nature = h.Nature,
+                    details = details.GetValueOrDefault((h.CompanyId, h.company)),
                 }),
                 // doğrulayıcılar yalnız şirketin üstlendiği kapsamlarda görünür
                 assignments = assignments

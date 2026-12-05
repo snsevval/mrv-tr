@@ -73,7 +73,7 @@ export const TR_PATTERNS = [
   [/^The System Administrator has confirmed your legal mandate as representative of (.+)'s flag\(s\)\.$/, a => `Sistem Yöneticisi ${a} bayrağının temsilcisi olarak yasal yetkinizi onayladı.`],
   [/^New Flag State account pending confirmation: (.+)\.$/, a => `Onay bekleyen yeni Bayrak Devleti hesabı: ${a}.`],
   [/^Ships not found reported by company (.+): (.+)\.$/, (a, b) => `${a} şirketinin bildirdiği bulunamayan gemiler: ${b}.`],
-  [/^Ship (.+) \(IMO (\d+)\) has been reported in wrong company for (.+) by company (.+)\.$/, (s, i, sc, c) => `Gemi ${s} (IMO ${i}), ${c} şirketi tarafından ${sc} kapsamında yanlış şirkette olarak bildirildi.`],
+  [/^Ship (.+) \(IMO (\d+)\) has been reported in wrong company for (.+) by company (.+)\.$/, (s, i, sc, c) => `Gemi ${s} (IMO ${i}), ${c} şirketi tarafından ${sc} kapsamında yanlış şirkette kayıtlı olarak bildirildi.`],
   [/^Ship (.+) \(IMO (\d+)\) has been released from the current company for (.+)\. You can now add the ship to your fleet\.$/, (s, i, sc) => `Gemi ${s} (IMO ${i}), ${sc} kapsamında mevcut şirketten bırakıldı. Artık gemiyi filonuza ekleyebilirsiniz.`],
   // gemi / rapor / plan bildirim bantları
   [/^Ship (.+) Emission Report (\d{4}) (.+)$/, (s, y, w, tx) => `${s} gemisinin ${y} emisyon raporu: ${tx(w)}`],
@@ -111,11 +111,11 @@ export const TR_PATTERNS = [
   [/^(Emission Report|FuelEU Report)(.*) — (?:document )?version current \(revision (\d+)\)$/, (k, s, r, tx) => `${tx(k)}${s} — güncel sürüm (revizyon ${r})`],
   [/^(Emission Report|FuelEU Report)(.*) — (?:document )?version (\d+)$/, (k, s, v, tx) => `${tx(k)}${s} — sürüm ${v}`],
   [/^(Voyage emissions|Port emissions|Annual emissions|MP revision) — IMO (\d+)$/, (k, i, tx) => `${tx(k)} — IMO ${i}`],
-  [/^This is to certify that the ship (.+) emissions report covering the reporting period (\d{4})$/, (s, y) => `${s} gemisinin ${y} raporlama dönemine ait emisyon raporunun`],
+  [/^This is to certify that the ship (.+) emissions report covering the reporting period (\d{4})$/, (s, y) => `İşbu belge, ${s} gemisinin ${y} raporlama dönemine ait emisyon raporunun`],
   [/^This document of compliance has been issued on (.+)$/, a => `Bu uygunluk belgesi ${a} tarihinde düzenlenmiştir`],
   [/^This document of compliance is linked to emissions report (.+) and is valid until (.+)$/, (a, b) => `Bu uygunluk belgesi ${a.trim()} emisyon raporuna bağlıdır ve ${b} tarihine kadar geçerlidir`],
   [/^This document shall be kept on board the vessel from 30 June (\d{4})$/, y => `Bu belge 30 Haziran ${y} tarihinden itibaren gemide bulundurulur`],
-  [/^This Verification Report states that the (\d{4}) Emission Report for (.+), IMO (\d+),$/, (y, s, i) => `Bu doğrulama raporu, ${s} (IMO ${i}) gemisinin ${y} emisyon raporunun`],
+  [/^This Verification Report states that the (\d{4}) Emission Report for (.+), IMO (\d+),$/, (y, s, i) => `Bu doğrulama raporuna göre ${s} (IMO ${i}) gemisinin ${y} emisyon raporu`],
   [/^(.+) Verification Report, version (\d+), (.+)$/, (s, v, d) => `${s} Doğrulama Raporu, sürüm ${v}, ${d}`],
   [/^Version ([\d.]+), generated on (.+)$/, (v, d) => `Sürüm ${v}, oluşturulma ${d}`],
   [/^Version ([\d.]+), (.+)$/, (v, d) => `Sürüm ${v}, ${d}`],
@@ -125,7 +125,7 @@ export const TR_PATTERNS = [
   // kalıp parçaları
   [/^(.+) \(EEA State\)$/, (a, tx) => `${tx(a)} (AEA ülkesi)`],
   [/^((?:From voyages|Occurred within).+?) (CH₄|CO₂|N₂O|CO₂eq)( stored| utilised)?$/, (a, g, k, tx) => `${tx(a)} ${g}${k === ' stored' ? ' (depolanan)' : k === ' utilised' ? ' (kullanılan)' : ''}`],
-  [/^(Company|Verifier|Flag|Administering Authority), (.+)$/, (a, b, tx) => `${tx(a)}, ${tx(b)}`],
+  [/^(Company|Verifier|Flag|Administering Authority), (.+)$/, (a, b, tx) => `${tx(a)}, ${b === 'Created' ? 'Oluşturulan kullanıcı' : tx(b)}`],
   [/^(Fossil fuel|Non-fossil fuel) · (.+?) · Default: (.+)$/, (a, b, c, tx) => `${tx(a)} · ${tx(b)} · Varsayılan: ${c}`],
   // genel hata mesajları: "The X could not be loaded." / "Could not load the X."
   [/^The (.+) could not be (loaded|saved|deleted|updated|sent|found|changed|created|generated|recorded|reset|assigned|confirmed|activated|uploaded|downloaded|published|dismissed|recalculated|validated|submitted|reported|completed|read)\.$/,

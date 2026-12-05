@@ -89,7 +89,9 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                 .Select(a => new { a.ShipId, a.Regime, verifierName = a.Verifier.Name }).ToListAsync();
             var holders = await db.ResponsibilityPeriods
                 .Where(rp => ids.Contains(rp.ShipId) && rp.StartDate <= today && (rp.EndDate == null || rp.EndDate > today))
-                .Select(rp => new { rp.ShipId, rp.Scope, company = rp.CompanyName ?? rp.Company.Name, rp.Nature }).ToListAsync();
+                .Select(rp => new { rp.ShipId, rp.Scope, rp.CompanyId, company = rp.CompanyName ?? rp.Company.Name, rp.StartDate, rp.Nature }).ToListAsync();
+            // H28: doğrulayıcı geminin Company sekmesinde şirketin künyesini görür
+            var details = await Services.CompanyDetails.LoadAsync(db, holders.Select(h => (h.CompanyId, h.company)));
             var rows = ships.Select(s =>
             {
                 var scopes = asg.Where(a => a.ShipId == s.Id).Select(a => LegalScopes.Of(a.Regime)).Distinct().OrderBy(x => x).ToList();
@@ -100,7 +102,8 @@ public class ShipsController(MrvTrDbContext db, UserManager<ApplicationUser> use
                     // hesabın hangi doğrulayıcı kurumu atanmış (Verifier sütunu)
                     assignments = asg.Where(a => a.ShipId == s.Id).Select(a => new { regime = a.Regime.ToString(), a.verifierName }),
                     scopeCompanies = holders.Where(h => h.ShipId == s.Id && scopes.Contains(h.Scope))
-                        .Select(h => new { scope = h.Scope.ToString(), h.company, mine = false, nature = h.Nature }),
+                        .Select(h => new { scope = h.Scope.ToString(), h.company, mine = false, nature = h.Nature, effectiveDate = h.StartDate,
+                            details = details.GetValueOrDefault((h.CompanyId, h.company)) }),
                 };
             }).ToList();
             return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });
