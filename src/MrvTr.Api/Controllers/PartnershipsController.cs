@@ -39,9 +39,9 @@ public class PartnershipsController(UserManager<ApplicationUser> userManager, Mr
                 .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync())
             .Where(c => (c.ClaimValue ?? "").Split(',').Contains(message.ToString())).Select(c => c.UserId).ToHashSet();
         var body = $"<p>{System.Net.WebUtility.HtmlEncode(text)}</p><p>This is an automatically generated email, please do not reply. "
-            + "For additional support please contact THETIS-MRV support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
+            + "For additional support please contact MRV-TR support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
         foreach (var u in users.Where(u => subscribed.Contains(u.Id)))
-            await mail.SendAsync(u.Email!, "[THETIS-MRV] " + text, body);
+            await mail.SendAsync(u.Email!, "[MRV-TR] " + text, body);
         // H19: e-posta aboneliğinden bağımsız olarak kurumun bütün kullanıcılarının panosuna düşer
         await board.ToOrganizationAsync(orgId, level, text.EndsWith('.') ? text : text + ".", "#private/config");
     }

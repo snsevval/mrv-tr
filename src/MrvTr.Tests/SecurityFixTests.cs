@@ -285,7 +285,7 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
         try
         {
             (await admin.PutAsJsonAsync($"/api/admin/accreditations/{accId}/status", new { status = "Pending" })).EnsureSuccessStatusCode();
-            Assert.Contains(factory.Mail!.Sent, m => m.Subject == "[THETIS-MRV] Accreditation status changed");
+            Assert.Contains(factory.Mail!.Sent, m => m.Subject == "[MRV-TR] Accreditation status changed");
         }
         finally
         {

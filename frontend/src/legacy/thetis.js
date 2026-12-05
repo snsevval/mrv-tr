@@ -227,22 +227,31 @@ const pub = (text, dest) => /^https?:/.test(dest) ? `<a href="${esc(dest)}" targ
   : `<a href="/downloads/Bulk_Upload_Material.zip" download="Bulk_Upload_Material.zip" title="${esc(dest)}">${esc(text)}</a>`;
 // Support › XML dosyası hazırlama malzemesi (XSD, örnekler, kod listeleri) — tools/build_bulk_upload_material.py
 const BULK_MATERIAL = '<a href="/downloads/Bulk_Upload_Material.zip" download="Bulk_Upload_Material.zip">here</a>';
-const FAQ = [
+// MRV-TR destek adresi: sunucudaki App:SupportEmail (GET /api/public/info); gelene kadar yer tutucu
+const SITE = { support: 'destek@mrv-tr.local' };
+const supportMail = () => `<a class="support-mail" href="mailto:${esc(SITE.support)}">${esc(SITE.support)}</a>`;
+fetch('/api/public/info').then(r => r.ok ? r.json() : null).then(j => {
+  if (!j?.supportEmail) return;
+  SITE.support = j.supportEmail;
+  document.querySelectorAll('a.support-mail').forEach(a => { a.href = 'mailto:' + j.supportEmail; a.textContent = j.supportEmail; });
+}).catch(() => {});
+const FAQ_ITEMS = () => [
   { q: 'What to do in case I need support?',
-    a: `<p>The first step is to understand what type of support you need. Legal/interpretative related issues shall be addressed to the European Commission (DG-CLIMA or DG-MOVE), while those related to THETIS-MRV system will be addressed by EMSA.</p>` },
+    a: `<p>The first step is to understand what type of support you need. Legal/interpretative questions shall be addressed to the national Administering Authority, while those related to the MRV-TR system will be addressed by the MRV-TR support team.</p>` },
   { q: 'Where can I get information on the Legal Regulations?',
-    a: `<p>A complete repository of information related to the EU MRV regulatory framework can be found in DG-CLIMA's official webpage by using the following link:<br>${pub('Reducing emissions from the shipping sector - European Commission', 'https://climate.ec.europa.eu/eu-action/transport/reducing-emissions-shipping-sector_en')}</p>
-       <p>A complete repository of information related to the FuelEU regulatory framework can be found in DG-MOVE's official webpage by using the following link:<br>${pub('Decarbonising maritime transport – FuelEU Maritime - European Commission', 'https://transport.ec.europa.eu/transport-modes/maritime/decarbonising-maritime-transport-fueleu-maritime_en')}</p>` },
-  { q: 'Where can I get information on THETIS-MRV system?',
-    a: `<p>Training material, including videos demonstrating the use of the system, are available on the following link:<br>${pub('http://emsa.europa.eu/thetis-mrv/thetis-mrv-videos/', 'http://emsa.europa.eu/thetis-mrv/thetis-mrv-videos/')}</p>
-       <p>Webinar recordings on ETS and Fuel EU topics are available on the following link:<br>${pub('https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials.html', 'https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials.html')}</p>
-       <p><span class="badge-new">NEW</span>FAQ for using THETIS-MRV is available on the following link:<br>${pub('https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html', 'https://emsa.europa.eu/reducing-emissions/webinars_and_tutorials/faq-for-users-thetis-mrv.html')}</p>
+    a: `<p>The national legislation can be consulted in the official Legislation Information System of the Republic of Türkiye:<br>${pub('Mevzuat Bilgi Sistemi', 'https://www.mevzuat.gov.tr')}</p>
+       <p>Climate policy of Türkiye:<br>${pub('İklim Değişikliği Başkanlığı', 'https://iklim.gov.tr')}</p>
+       <p>Maritime administration of Türkiye:<br>${pub('Denizcilik Genel Müdürlüğü', 'https://denizcilik.uab.gov.tr')}</p>
+       <p>Information related to the EU MRV regulatory framework can be found in the European Commission's official webpage:<br>${pub('Reducing emissions from the shipping sector - European Commission', 'https://climate.ec.europa.eu/eu-action/transport/reducing-emissions-shipping-sector_en')}</p>
+       <p>Information related to the FuelEU regulatory framework can be found in the European Commission's official webpage:<br>${pub('Decarbonising maritime transport – FuelEU Maritime - European Commission', 'https://transport.ec.europa.eu/transport-modes/maritime/decarbonising-maritime-transport-fueleu-maritime_en')}</p>` },
+  { q: 'Where can I get information on MRV-TR system?',
+    a: `<p>A step-by-step user guide is available inside the system: after logging in, use the Guide button at the bottom left of the screen.</p>
        <p>Supporting material for building XML files to be uploaded in the system can be found ${BULK_MATERIAL}.<br>
        Please note that the system is not supporting web services. The XML files should be generated outside the system and uploaded through the system interface.</p>` },
   { q: 'To whom can I address questions on the EU MRV Regulation, EU ETS Directive, or Fuel EU Regulation?',
-    a: `<p>Questions related to the EU MRV, EU ETS, or Fuel EU Maritime regulatory framework shall be addressed to:<br>${pub('fitfor55@emsa.europa.eu', 'fitfor55@emsa.europa.eu')}</p>` },
-  { q: 'To whom can I address questions on THETIS-MRV system?',
-    a: `<p>Questions related to THETIS-MRV shall be sent to EMSA by using the following email address:<br>${pub('maritimesupportservices@emsa.europa.eu', 'maritimesupportservices@emsa.europa.eu')}</p>` },
+    a: `<p>Questions related to the EU MRV, EU ETS, or Fuel EU Maritime regulatory framework shall be addressed to the national Administering Authority through the MRV-TR support team:<br>${supportMail()}</p>` },
+  { q: 'To whom can I address questions on MRV-TR system?',
+    a: `<p>Questions related to MRV-TR shall be sent to the MRV-TR support team by using the following email address:<br>${supportMail()}</p>` },
   { q: 'Where can I get information about the XML interface?',
     a: `<p>The files below were updated on <b>29/11/2026</b> and contain the updated schemas for the bulk download and uploads.</p>
        <p>The content of the XML files and the controls processed during the upload are described ${pub('here', 'XML interface documentation')}.</p>
@@ -1236,7 +1245,7 @@ function openShipActions(btn, s) {
       const ver = (s._assignments || []).filter(a => feuScope ? a.regime === 'FuelEu' : a.regime !== 'FuelEu').map(a => a.verifierName).filter(Boolean)[0];
       const info = modal('Remove ship', `<div class="rm-ship-text">
         <p>Please note that, since 5 June 2023, where a change of company occurs during a reporting period, the previous company shall submit a verified
-          partial emissions report through THETIS MRV to the new company, the flag State, the Commission, and - as of January 2024 only - the administering
+          partial emissions report through MRV-TR to the new company, the flag State, the Commission, and - as of January 2024 only - the administering
           authority responsible. Changes from the ISM Company to the shipowner (and conversely) are considered changes of company.</p>
         <p>When removing a ship from the fleet the following should be noted:</p>
         <ul>
@@ -2117,7 +2126,7 @@ function cfgVerifierDetails(d, c, onDone) {
     const cm = modal('Confirmation message', `<div class="annual-fill-message"><span class="annual-fill-icon" aria-hidden="true">i</span>
       <div><p>An email will be sent to Verifier ${esc(d.name)} requesting to establish a partnership to become verifier of ships of the ${esc(c.name)}</p>
       <p>Selecting ships for which the company will be responsible can only be done once the partnership has been accepted by the verifier.</p>
-      <p>In case support is needed, please contact the THETIS MRV Help Desk through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></p></div></div>`,
+      <p>In case support is needed, please contact the MRV-TR support team through the email ${supportMail()}</p></div></div>`,
       '<button type="button" class="btn" id="pcConfirm">Confirm</button><button type="button" class="btn" id="pcClose">Close</button>',
       { stacked: true, className: 'annual-fill-dialog' });
     $('#pcClose', cm.el).onclick = cm.close;
@@ -6626,7 +6635,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
 }
 
 /* ===================== Public (pre-login) pages ===================== */
-const PUBLIC_TABS = [['eumrv', 'EU MRV'], ['emission-report', 'GHG Emission Report'], ['register', 'Register'], ['faq', 'FAQ']];
+const PUBLIC_TABS = [['eumrv', 'MRV-TR'], ['emission-report', 'GHG Emission Report'], ['register', 'Register'], ['faq', 'FAQ']];
 // The real Login button hands off to EU Login (the European Commission's sign-in);
 // here it just enters the demo, so no credentials are asked for or collected.
 const enterApp = () => { location.hash = '#private/mycompanies'; };
@@ -6637,18 +6646,19 @@ function publicLanding() {
   const mail = addr => `<a href="mailto:${esc(addr)}">${esc(addr)}</a>`;
   return `
   <section class="public-page landing">
-    <p>Welcome to the EU-MRV system to report GHG emissions from ships according to the
+    <p>Welcome to MRV-TR, the national system to report GHG emissions from ships according to the
       ${ext('EU MRV Regulation', 'https://eur-lex.europa.eu/eli/reg/2015/757/oj')}, the
-      ${ext('EU ETS Directive for the Maritime sector', 'https://eur-lex.europa.eu/eli/dir/2003/87/oj')}, and the
-      ${ext('FuelEU Maritime Regulation', 'https://eur-lex.europa.eu/eli/reg/2023/1805/oj')}.</p>
+      ${ext('EU ETS Directive for the Maritime sector', 'https://eur-lex.europa.eu/eli/dir/2003/87/oj')}, the
+      ${ext('FuelEU Maritime Regulation', 'https://eur-lex.europa.eu/eli/reg/2023/1805/oj')}, and the
+      ${ext('national legislation', 'https://www.mevzuat.gov.tr')}.</p>
     <p>To access the system, you should be either:</p>
     <ul>
       <li><b>Company</b> - a shipowner or any other organisation or persons which has assumed the responsibility for the operation of ships calling or departure from ports in the European Economic Area (EEA).</li>
       <li><b>Verifier</b> - a legal entity accredited by a national accreditation body under Regulation 765/2008, carrying out verification activities to assess the conformity of the documents transmitted by the Company.</li>
-      <li><b>State</b> - state under whose laws the vessel is registered of licensed (Flag) or a MS Member State authority competent for EU MRV, ETS and Fuel EU legal frameworks.</li>
+      <li><b>State</b> - state under whose laws the vessel is registered or licensed (Flag) or the national Administering Authority competent for EU MRV, ETS and Fuel EU legal frameworks.</li>
     </ul>
-    <p>If you need support please check the <a href="#public/faq">FAQs</a> or contact the System Support team at
-      ${mail('maritimesupportservices@emsa.europa.eu')}</p>
+    <p>If you need support please check the <a href="#public/faq">FAQs</a> or contact the MRV-TR support team at
+      ${supportMail()}</p>
     <div class="login-boxes">
       <div class="login-box">
         <h3>I am a registered user</h3>
@@ -6669,24 +6679,25 @@ const bindPublicLinks = () => document.querySelectorAll('.public-page [data-info
 
 function registerPage() {
   const S = [
-    ['1. ACCESS TO THETIS-MRV SYSTEM',
-     ['THETIS-MRV System is free for all eligible users. Access to the system may be suspended, or terminated at any time for any reason including, but not limited to actions that may lead to liability for EMSA. The Agency may revise the TOS at any time. The eligible users must accept these TOS each time they use the Service and it is their responsibility to review it for any changes.']],
+    // MRV-TR için uyarlanmış geçici metin — kurumun hukuk birimi kesin metni verdiğinde değiştirilecek
+    ['1. ACCESS TO MRV-TR SYSTEM',
+     ['MRV-TR System is free for all eligible users. Access to the system may be suspended, or terminated at any time for any reason including, but not limited to actions that may lead to liability for the MRV-TR Administration. The Administration may revise the TOS at any time. The eligible users must accept these TOS each time they use the Service and it is their responsibility to review it for any changes.']],
     ['2. ACCEPTABLE USE OF THE SYSTEM',
-     ['Any use of the THETIS-MRV System and any activities conducted online through the THETIS-MRV System shall not violate any applicable law or regulation. EMSA cannot accept any responsibility for any injury or loss that results from inaccurate, unsuitable, offensive, or illegal use of the THETIS-MRV System.']],
+     ['Any use of the MRV-TR System and any activities conducted online through the MRV-TR System shall not violate any applicable law or regulation. The MRV-TR Administration cannot accept any responsibility for any injury or loss that results from inaccurate, unsuitable, offensive, or illegal use of the MRV-TR System.']],
     ['3. DISCLAIMER',
-     ["All legitimate users of the THETIS-MRV System shall acknowledge that the service may not be uninterrupted or error-free. However any 'downtime' of the THETIS-MRV System shall not exempt users from reporting the required ship emissions. Furthermore, if the THETIS-MRV System is used to aggregate automatically annual emissions, the users shall be responsible to check and amend if necessary any possible erroneous calculations."]],
+     ["All legitimate users of the MRV-TR System shall acknowledge that the service may not be uninterrupted or error-free. However any 'downtime' of the MRV-TR System shall not exempt users from reporting the required ship emissions. Furthermore, if the MRV-TR System is used to aggregate automatically annual emissions, the users shall be responsible to check and amend if necessary any possible erroneous calculations."]],
     ['4. PERSONAL DATA PROTECTION',
-     ['Any processing of personal data by EMSA for the purposes of THETIS-MRV System shall be regulated pursuant to the provisions of Regulation (EU) 2018/1725 of the European Parliament and of the Council of 23 October 2018 on the protection of natural persons with regard to the processing of personal data by the Union institutions, bodies, offices and agencies and on the free movement of such data, and repealing Regulation (EC) No 45/2001 and Decision No 1247/2002/EC.',
-      'The data processed will not be re-used for an incompatible purpose. EMSA will only disclose information if that is necessary for the fulfilment of the purpose(s) identified and to explicitly mentioned (categories of) recipients.',
+     ['Any processing of personal data for the purposes of the MRV-TR System shall be carried out pursuant to the Law No. 6698 on the Protection of Personal Data (KVKK) and its secondary legislation.',
+      'The data processed will not be re-used for an incompatible purpose. The MRV-TR Administration will only disclose information if that is necessary for the fulfilment of the purpose(s) identified and to explicitly mentioned (categories of) recipients.',
       'In any case, the data subjects have the right to object to the processing of their personal data on legitimate compelling grounds except when it is processed in order to comply with a legal obligation, or is to be used for a purpose for which they have given their unambiguous consent.',
-      'EMSA shall only keep the data for the time necessary to fulfil the purpose of processing.',
-      'The Data Subjects have the right of access to their personal data and the right to rectify any such data that is inaccurate or incomplete. Should the Data Subjects have any queries concerning the processing of their personal data, they shall address them to the data controller (Head of Unit 1.3). Any data subject may also consult EMSA Data Protection Officer at: DPO@emsa.europa.eu.',
-      'The Data Subjects shall have right of recourse at any time to the European Data Protection Supervisor.']],
+      'The MRV-TR Administration shall only keep the data for the time necessary to fulfil the purpose of processing.',
+      'The Data Subjects have the right of access to their personal data and the right to rectify any such data that is inaccurate or incomplete. Should the Data Subjects have any queries concerning the processing of their personal data, they shall address them to the data controller through the MRV-TR support team.',
+      'The Data Subjects shall have right of recourse at any time to the Personal Data Protection Authority (KVKK).']],
   ];
   return `
     <section class="public-page">
       <h2 class="pub-title">Registration Disclaimer</h2>
-      <p>Before you register as a THETIS-MRV user, please read the summary of its general terms and conditions of use set forth below. If you agree to these terms and conditions, please click "I Agree" to begin the registration process.</p>
+      <p>Before you register as an MRV-TR user, please read the summary of its general terms and conditions of use set forth below. If you agree to these terms and conditions, please click "I Agree" to begin the registration process.</p>
       <div class="disclaimer">${S.map(([h, ps]) => `<h4>${esc(h)}</h4>${ps.map(p => `<p>${esc(p)}</p>`).join('')}`).join('')}</div>
       <div class="pub-center"><button class="btn" id="agreeBtn">I Agree</button></div>
     </section>`;
@@ -6699,7 +6710,7 @@ function renderRegistrationForm() {
   const row = (label, field) => `<label class="k">${label} *</label>${field}`;
   $('#view').innerHTML = `<section class="public-page reg-page">
       <h2 class="pub-title">User registration form</h2>
-      <p>In this form you can create a user account in THETIS MRV. Once the account is created, you will be informed by email on further actions to activate your account.</p>
+      <p>In this form you can create a user account in MRV-TR. Once the account is created, you will be informed by email on further actions to activate your account.</p>
       <form class="reg-form" id="regForm" novalidate>
         <div class="reg-grid">
           ${row('Name', inp('rgName', 'Your name here'))}
@@ -6729,10 +6740,10 @@ function renderRegistrationForm() {
         address: v('#rgAddress'), city: v('#rgCity'), country: v('#rgCountry'), notRobot: $('#rgRobot').checked, website: $('#rgWebsite').value });
       // THETIS başarı sayfası metni (V01 / Flag State kayıt videoları)
       $('#view').innerHTML = `<section class="public-page reg-page">
-          <div class="reg-done">You have successfully created an account in THETIS-MRV.<br>
+          <div class="reg-done">You have successfully created an account in MRV-TR.<br>
             Please check your email for more instruction on how to Activate your account.<br>
             In case the account is not activated within 24 hours, the registration will be automatically discarded.<br>
-            If you do not get any email, please contact EMSA through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact the MRV-TR support team through the email ${supportMail()}</div>
           ${r.activationLink ? `<p class="reg-dev">No mail server is configured yet — <a href="${esc(r.activationLink)}">open the activation link</a>.</p>` : ''}
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
@@ -6767,7 +6778,7 @@ async function renderActivateAccount(token) {
       await api.activateRegistration(token, $('#acUser').value.trim(), $('#acPw').value, $('#acPw2').value);
       $('#view').innerHTML = `<section class="public-page reg-page">
           <div class="reg-done">Your password has been recorded and your account is now activated.<br>Please check your email for further instructions.<br>
-            If you do not get any email, please contact EMSA through the email <a href="mailto:thetis@emsa.europa.eu">thetis@emsa.europa.eu</a></div>
+            If you do not get any email, please contact the MRV-TR support team through the email ${supportMail()}</div>
           <a href="#public/eumrv" class="reg-home">Continue to homepage</a></section>`;
       bindPublicLinks();
     } catch (ex) { err.textContent = (ex && ex.message) || 'The account could not be activated.'; err.hidden = false; b.disabled = false; }
@@ -6778,7 +6789,7 @@ function faqPage() {
   return `
     <section class="public-page">
       <h2 class="pub-title">FAQ</h2>
-      <div class="faq">${FAQ.map((f, i) => `
+      <div class="faq">${FAQ_ITEMS().map((f, i) => `
         <div class="faq-item${i === state.faqOpen ? ' open' : ''}">
           <div class="faq-q" data-i="${i}"><span>${esc(f.q)}</span><span class="faq-sign"></span></div>
           <div class="faq-a">${f.a}</div>
@@ -9239,8 +9250,8 @@ function openVrDialog(reportId, info, v, onSaved) {
     <div class="tabs cfg-mtabs"><button type="button" class="active" data-vr-tab="part">Verification Report Particulars</button><button type="button" data-vr-tab="desc">Descriptive Elements</button></div>
     <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
       ${row('MP Reference', `<select id="vrMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
-      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="vrMpOut"${x.mpNotInThetis ? ' checked' : ''}> MP not in THETIS MRV</label>
-        <button type="button" class="acc-tip" data-tip="Select when the monitoring plan assessed by the verifier is not recorded in THETIS MRV.">?</button></div></div>
+      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="vrMpOut"${x.mpNotInThetis ? ' checked' : ''}> MP not in MRV-TR</label>
+        <button type="button" class="acc-tip" data-tip="Select when the monitoring plan assessed by the verifier is not recorded in MRV-TR.">?</button></div></div>
       ${row('Emission Report', esc(x.erReference || info.erReference || ''))}${row('Reporting Period', esc(info.period))}
       ${row('ER Status', esc(erDetailStatus(x.erStatus || info.erStatus)))}
       ${row('VR Date', `<input type="date" id="vrDate" value="${esc(x.vrDate || '')}">`, true)}
@@ -9306,8 +9317,8 @@ function openFeuVrDialog(reportId, info, v, onSaved) {
       ${FEU_VR_TABS.map(([k, l]) => `<button type="button" data-vr-tab="${k}">${l}</button>`).join('')}</div>
     <form class="cfg-form vr-form" data-vr-pane="part" onsubmit="return false" autocomplete="off">
       ${row('MP Reference', `<select id="fvMp"${x.mpNotInThetis ? ' disabled' : ''}>${opt(info.mpReferences || [], x.mpReference)}</select>`, true)}
-      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="fvMpOut"${x.mpNotInThetis || !(info.mpReferences || []).length ? ' checked' : ''}> MP not in THETIS MRV</label>
-        <button type="button" class="acc-tip" data-tip="Select when the FuelEU monitoring plan assessed by the verifier is not recorded in THETIS MRV.">?</button></div></div>
+      <div class="cfg-row"><span></span><div><label class="vr-chk"><input type="checkbox" id="fvMpOut"${x.mpNotInThetis || !(info.mpReferences || []).length ? ' checked' : ''}> MP not in MRV-TR</label>
+        <button type="button" class="acc-tip" data-tip="Select when the FuelEU monitoring plan assessed by the verifier is not recorded in MRV-TR.">?</button></div></div>
       ${row('FuelEU Report', esc(x.erReference || info.erReference || ''))}${row('Reporting Period', esc(info.period))}
       ${row('FuelEU Report Status', esc(erDetailStatus(x.erStatus || info.erStatus)))}
       ${row('VR Date', `<input type="date" id="fvDate" value="${esc(x.vrDate || '')}">`, true)}
@@ -9452,7 +9463,7 @@ function vrPrint(info, v, kind) {
       <p class="c">This Verification Report states that the ${esc(info.period)} Emission Report for ${esc(s.name)}, IMO ${esc(s.imo)},<br>has been found <b>${esc(VR_STATUS_LABEL[v.status])}</b>.</p>
       ${shipBlock}${coBlock}${vfBlock}
       ${block('REFERENCES', pair('Emission Report', v.erReference) + pair('Reporting Period', info.period) + pair('Standards used', v.standardsUsed),
-        pair('Monitoring Plan', v.mpNotInThetis ? 'Not in THETIS MRV' : v.mpReference))}
+        pair('Monitoring Plan', v.mpNotInThetis ? 'Not in MRV-TR' : v.mpReference))}
       <h3>DESCRIPTIVE ELEMENTS</h3>${VR_DESC.slice(1).map(([k, l]) => `<h4>${l}</h4><p class="t">${esc(v[k] || '')}</p>`).join('')}
       ${signed(v.vrSignatory, v.vrDate)}<div class="foot">${esc(s.name)} Verification Report, version ${v.version}, ${esc(vrD(localDay(v.createdAt)))}</div>`;
   } else {
@@ -9726,7 +9737,7 @@ function renderQuality() {
 /* ===================== Router ===================== */
 // Verification = doğrulayıcının GERÇEK rapor iş listesi (prototip sahte listesi yerine)
 function renderSupport() {
-  $('#view').innerHTML = `<section class="support-page"><div class="faq">${FAQ.map((f, i) => `
+  $('#view').innerHTML = `<section class="support-page"><div class="faq">${FAQ_ITEMS().map((f, i) => `
       <div class="faq-item${i === state.faqOpen ? ' open' : ''}">
         <div class="faq-q" data-i="${i}"><span>${esc(f.q)}</span><span class="faq-sign"></span></div>
         <div class="faq-a">${f.a}</div>
@@ -10147,7 +10158,7 @@ function openAddShipPreview(results) {
         <td class="ell" title="${esc(r.shipType || '')}">${esc(r.shipType || '')}</td>
         <td class="ell" title="${esc(r.ism)}">${esc(r.ism)}</td><td class="ell" title="${esc(r.owner)}">${esc(r.owner)}</td>
         <td>${r.addable ? `<input type="date" data-as-date="${i}" value="${esc(r.date)}" max="${today}"${r.lastEndDate ? ` min="${esc(r.lastEndDate)}" title="On or after ${esc(fmtDMY(r.lastEndDate))} (end of the previous company's responsibility)"` : ''}>` : ''}</td>
-        <td>${r.found ? 'THETIS-MRV' : '-'}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
+        <td>${r.found ? 'MRV-TR' : '-'}</td><td class="ell" title="${esc(r.comment)}">${esc(r.comment)}</td>
         <td>${r.claimed.length ? `<button type="button" class="btn split" data-as-act="${i}">Actions<i></i></button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="10" class="none">No records found!</td></tr>';
     $('#asCount', el).textContent = rows.length ? `Displaying 1 - ${rows.length} of ${rows.length}` : 'No data to display';

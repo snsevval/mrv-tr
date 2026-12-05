@@ -43,7 +43,7 @@ public class PartnershipTests(PostgresApiFactory factory) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.Conflict, (await verifier.PostAsync($"/api/partnerships/{id}/revoke", null)).StatusCode);
         (await verifier.PostAsJsonAsync($"/api/partnerships/{id}/accept", new { observation = "Contract 2017/12" })).EnsureSuccessStatusCode();
         Assert.Contains(factory.Mail!.Sent, m => m.To == "sirket@mrv.local"
-            && m.Subject == "[THETIS-MRV] Verifier Örnek Doğrulama Kuruluşu has accepted your partnership request");
+            && m.Subject == "[MRV-TR] Verifier Örnek Doğrulama Kuruluşu has accepted your partnership request");
         // revoke (4) seçilmedi → e-posta gitmez
         (await verifier.PostAsync($"/api/partnerships/{id}/revoke", null)).EnsureSuccessStatusCode();
         Assert.DoesNotContain(factory.Mail!.Sent, m => m.Subject.Contains("has revoked"));

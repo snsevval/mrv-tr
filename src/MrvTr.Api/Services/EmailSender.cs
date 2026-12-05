@@ -21,7 +21,7 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
     public const string Support = "{{support-email}}";
     public const string SupportLink = "<a href=\"mailto:" + Support + "\">" + Support + "</a>";
     private string SupportAddress => WebUtility.HtmlEncode(
-        new[] { config["App:SupportEmail"], config["Email:Smtp:From"] }.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "support@mrv-tr.local");
+        new[] { config["App:SupportEmail"], config["Email:Smtp:From"] }.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "destek@mrv-tr.local");
 
     public virtual async Task SendAsync(string to, string subject, string htmlBody, CancellationToken token = default)
     {
@@ -32,9 +32,9 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
             LastSendFailed = env?.IsDevelopment() != true;
             // İçerik (aktivasyon / sıfırlama belirteçleri) yalnız geliştirmede loglanır; canlıda yalnız alıcı ve konu (B21, H2)
             if (env?.IsDevelopment() == true)
-                log.LogInformation("[THETIS-MRV] email (SMTP not configured, not sent) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
+                log.LogInformation("[MRV-TR] email (SMTP not configured, not sent) → {To} · {Subject}\n{Body}", to, subject, htmlBody);
             else
-                log.LogWarning("[THETIS-MRV] email not sent (SMTP not configured) → {To} · {Subject}", to, subject);
+                log.LogWarning("[MRV-TR] email not sent (SMTP not configured) → {To} · {Subject}", to, subject);
             return;
         }
         try
@@ -55,7 +55,7 @@ public class EmailSender(IConfiguration config, ILogger<EmailSender> log, IHostE
         {
             // e-posta hatası kaydı engellemez; loglanır ve çağırana bildirilir (B11)
             LastSendFailed = true;
-            log.LogError(ex, "[THETIS-MRV] email could not be sent → {To} · {Subject}", to, subject);
+            log.LogError(ex, "[MRV-TR] email could not be sent → {To} · {Subject}", to, subject);
         }
     }
 }

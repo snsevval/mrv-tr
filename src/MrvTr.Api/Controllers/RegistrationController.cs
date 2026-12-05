@@ -26,7 +26,7 @@ public class RegistrationController(
     MrvTr.Api.Services.MessageBoard board,
     ILogger<RegistrationController> log) : ControllerBase
 {
-    private const string HelpDesk = "If you need any further support please contact THETIS MRV Help Desk through the email "
+    private const string HelpDesk = "If you need any further support please contact MRV-TR support team through the email "
         + MrvTr.Api.Services.EmailSender.SupportLink;
     private const string NoReply = "This is an automatic email and replies will not be received.";
 
@@ -109,12 +109,12 @@ public class RegistrationController(
         var link = $"/#public/activate/{raw}";
         // Gizli belirteç içeren bağlantı yalnız geliştirmede loglanır (B21)
         if (env.IsDevelopment())
-            log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email}: {Link} (valid 24 hours)", email, link);
+            log.LogInformation("[MRV-TR] Activation link for MRV-TR registration → {Email}: {Link} (valid 24 hours)", email, link);
         else
-            log.LogInformation("[THETIS-MRV] Activation link for THETIS MRV registration → {Email} (valid 24 hours)", email);
+            log.LogInformation("[MRV-TR] Activation link for MRV-TR registration → {Email} (valid 24 hours)", email);
         // THETIS "[THETIS-MRV] Activation link for THETIS MRV registration" (Flag State için onay uyarısı kalın)
-        await mail.SendAsync(email, "[THETIS-MRV] Activation link for THETIS MRV registration",
-            "<p>You have received this email because you have registered in the THETIS MRV. In case you have not done so, please ignore this message.</p>"
+        await mail.SendAsync(email, "[MRV-TR] Activation link for MRV-TR registration",
+            "<p>You have received this email because you have registered in the MRV-TR. In case you have not done so, please ignore this message.</p>"
             + $"<p>To activate your account, please click <a href=\"{H(PublicUrl + link)}\">here</a> and define your password.</p>"
             // e-posta servisi bağlantıyı takip adresine çevirip bozarsa: adres düz metin olarak da (tıklanabilirliği posta istemcisi verir)
             + $"<p>If the link does not work, copy this address into your browser:<br>{H(PublicUrl + link)}</p>"
@@ -129,7 +129,7 @@ public class RegistrationController(
             });
         return Created("", new
         {
-            message = "You have successfully created an account in THETIS-MRV.",
+            message = "You have successfully created an account in MRV-TR.",
             // H2: bağlantı yalnız geliştirmede ekranda; canlıda yalnız e-postayla (e-posta sunucusu yoksa yukarıda 503)
             activationLink = env.IsDevelopment() ? link : null,
         });
@@ -189,12 +189,12 @@ public class RegistrationController(
         reg.ActivatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        log.LogInformation("[THETIS-MRV] Welcome email → {Email}: account activated, user {User}", reg.Email, username);
+        log.LogInformation("[MRV-TR] Welcome email → {Email}: account activated, user {User}", reg.Email, username);
         // H47: yeni bayrak devleti başvurusu sistem yöneticisine bildirilir (yasal yetki onayı bekliyor)
         if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
             foreach (var adminEmail in await db.Users.Where(u => u.Email != null
                     && db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi)).Select(u => u.Email!).ToListAsync(ct))
-                await mail.SendAsync(adminEmail, "[THETIS-MRV] New Flag State account pending confirmation",
+                await mail.SendAsync(adminEmail, "[MRV-TR] New Flag State account pending confirmation",
                     $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
                     + "<p>Please confirm or reject the legal mandate in Flag States.</p>", ct);
         if (reg.RegisteringAs == OrganizationType.YetkiliIdare)
@@ -202,12 +202,12 @@ public class RegistrationController(
                 .Select(u => u.Id).ToListAsync(ct), MessageLevel.Warning,
                 $"New Flag State account pending confirmation: {reg.Name} ({reg.Country}).", "#private/flagstates");
         // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
-        await mail.SendAsync(reg.Email, "[THETIS-MRV] Activation confirmation for THETIS MRV",
+        await mail.SendAsync(reg.Email, "[MRV-TR] Activation confirmation for MRV-TR",
             reg.RegisteringAs == OrganizationType.YetkiliIdare
-                ? $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in THETIS MRV as representative of a Flag state.</p>"
+                ? $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR as representative of a Flag state.</p>"
                   + $"<p>System Administrator has been notified to confirm your legal mandate as representative of {H(reg.Country)}'s flag(s) and you will be informed to this email address during the next days. "
                   + $"Only after confirmation, you will be granted access to the system. {HelpDesk}</p><p>{NoReply}</p>"
-                : $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in THETIS MRV. You can now log in to the system.</p><p>{HelpDesk}</p><p>{NoReply}</p>", ct);
+                : $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR. You can now log in to the system.</p><p>{HelpDesk}</p><p>{NoReply}</p>", ct);
         return Ok(new { message = "Your password has been recorded and your account is now activated." });
     }
 

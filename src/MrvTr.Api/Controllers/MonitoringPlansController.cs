@@ -623,7 +623,7 @@ public partial class MonitoringPlansController(MrvTrDbContext db, UserManager<Ap
                     && (u.OrganizationId == a.VerifierId || u.OrganizationId == a.Verifier.ParentOrganizationId)))
                 .Select(u => u.Email!).ToListAsync()
             : await db.Users.Where(u => u.OrganizationId == plan.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
-        var subject = $"[THETIS-MRV] Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}";
+        var subject = $"[MRV-TR] Monitoring plan {ship.Name} (IMO {ship.Imo}): {title}";
         foreach (var email in to.Distinct())
             await mail.SendAsync(email, subject, $"<p>The monitoring plan of {System.Net.WebUtility.HtmlEncode(ship.Name)} (IMO {ship.Imo}) has been {title}.</p>"
                 + (string.IsNullOrWhiteSpace(note) ? "" : $"<p><b>Comments:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>")

@@ -100,7 +100,7 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
     private async Task Tell(ApplicationUser u, string subject, string body)
     {
         if (string.IsNullOrEmpty(u.Email)) return;
-        await mail.SendAsync(u.Email, "[THETIS-MRV] " + subject, $"<p>Dear {WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>{body}"
+        await mail.SendAsync(u.Email, "[MRV-TR] " + subject, $"<p>Dear {WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>{body}"
             + "<p>For additional support please contact the support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>"
             + "<p>This is an automatic email and replies will not be received.</p>");
     }
@@ -122,7 +122,7 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         Log(user.Id, "Suspended", me, reason);
         await db.SaveChangesAsync();
         await Tell(user, "Your account has been suspended",
-            $"<p>The System Administrator has suspended your THETIS MRV account.</p><p><b>Reason:</b> {WebUtility.HtmlEncode(reason)}</p>");
+            $"<p>The System Administrator has suspended your MRV-TR account.</p><p><b>Reason:</b> {WebUtility.HtmlEncode(reason)}</p>");
         return Ok(new { status = "Suspended" });
     }
 
@@ -141,7 +141,7 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         await userManager.ResetAccessFailedCountAsync(user);
         Log(user.Id, "Reactivated", me!, (req.Reason ?? "").Trim() is { Length: > 0 } r ? r : null);
         await db.SaveChangesAsync();
-        await Tell(user, "Your account has been reactivated", "<p>The System Administrator has reactivated your THETIS MRV account. You can log in again.</p>");
+        await Tell(user, "Your account has been reactivated", "<p>The System Administrator has reactivated your MRV-TR account. You can log in again.</p>");
         return Ok(new { status = "Active" });
     }
 
@@ -166,8 +166,8 @@ public class AdminUsersController(UserManager<ApplicationUser> userManager, MrvT
         if (string.IsNullOrEmpty(user!.Email)) return UnprocessableEntity(new { message = "The user has no email address." });
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var link = MrvTr.Api.Services.PublicUrl.Resolve(Request, config) + $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
-        await Tell(user, "Password reset for THETIS MRV",
-            "<p>The System Administrator has started a password reset for your THETIS MRV account.</p>"
+        await Tell(user, "Password reset for MRV-TR",
+            "<p>The System Administrator has started a password reset for your MRV-TR account.</p>"
             + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(link)}\">here</a>.</p>"
             + $"<p>If the link does not work, copy this address into your browser:<br>{WebUtility.HtmlEncode(link)}</p>");
         if (mail.LastSendFailed) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "The password reset email could not be sent." });

@@ -75,7 +75,7 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
     {
         if (!notify) return;
         a.NotifiedAt = DateTime.UtcNow;
-        log.LogInformation("[THETIS-MRV] System Administrator notification: confirm accreditation {Number} ({Nab}) of verifier {Verifier}",
+        log.LogInformation("[MRV-TR] System Administrator notification: confirm accreditation {Number} ({Nab}) of verifier {Verifier}",
             a.Number, a.Nab, v.Name);
     }
 
@@ -172,7 +172,7 @@ public class AccreditationsController(UserManager<ApplicationUser> userManager, 
         var verifier = await db.Organizations.FindAsync(a.VerifierId);
         var orgIds = new[] { a.VerifierId, verifier?.ParentOrganizationId ?? a.VerifierId };
         foreach (var u in await db.Users.Where(u => orgIds.Contains(u.OrganizationId) && u.Email != null).ToListAsync())
-            await mail.SendAsync(u.Email!, "[THETIS-MRV] Accreditation status changed",
+            await mail.SendAsync(u.Email!, "[MRV-TR] Accreditation status changed",
                 $"<p>Dear {System.Net.WebUtility.HtmlEncode(u.FullName ?? u.UserName ?? "")}</p>"
                 + $"<p>The System Administrator has changed the accreditation status of {System.Net.WebUtility.HtmlEncode(verifier?.Name ?? "")} "
                 + $"(accreditation number {System.Net.WebUtility.HtmlEncode(a.Number)}) to <b>{a.Status}</b>.</p>"

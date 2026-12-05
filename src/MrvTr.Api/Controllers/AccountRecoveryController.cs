@@ -24,7 +24,7 @@ public class AccountRecoveryController(
     public record ResetPasswordRequest(string? UserId, string? Token, string? Password, string? RetypePassword);
 
     private const string Generic = "If the information provided matches an account, an email has been sent with further instructions.";
-    private const string Footer = "<p>This is an automatically generated email, please do not reply. For additional support please contact THETIS-MRV support team "
+    private const string Footer = "<p>This is an automatically generated email, please do not reply. For additional support please contact MRV-TR support team "
         + "through the email " + MrvTr.Api.Services.EmailSender.SupportLink + "</p>";
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
 
@@ -39,9 +39,9 @@ public class AccountRecoveryController(
         {
             var token = await userManager.GeneratePasswordResetTokenAsync(user);
             link = $"/#public/reset-password/{Uri.EscapeDataString(user.Id)}/{Uri.EscapeDataString(token)}";
-            await mail.SendAsync(user.Email, "[THETIS-MRV] Password reset for THETIS MRV",
+            await mail.SendAsync(user.Email, "[MRV-TR] Password reset for MRV-TR",
                 $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? user.UserName ?? "")}</p>"
-                + "<p>You have requested to reset your password in THETIS MRV. In case you have not done so, please ignore this message.</p>"
+                + "<p>You have requested to reset your password in MRV-TR. In case you have not done so, please ignore this message.</p>"
                 + $"<p>To define a new password, please click <a href=\"{WebUtility.HtmlEncode(PublicUrl + link)}\">here</a>.</p>"
                 + $"<p>If the link does not work, copy this address into your browser:<br>{WebUtility.HtmlEncode(PublicUrl + link)}</p>" + Footer);
         }
@@ -57,8 +57,8 @@ public class AccountRecoveryController(
         if (email == "") return BadRequest(new { message = "Please enter your email." });
         var user = await userManager.FindByEmailAsync(email);
         if (user is { Email: not null })
-            await mail.SendAsync(user.Email, "[THETIS-MRV] Username for THETIS MRV",
-                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? "")}</p><p>Your username in THETIS MRV is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>" + Footer);
+            await mail.SendAsync(user.Email, "[MRV-TR] Username for MRV-TR",
+                $"<p>Dear {WebUtility.HtmlEncode(user.FullName ?? "")}</p><p>Your username in MRV-TR is <b>{WebUtility.HtmlEncode(user.UserName ?? "")}</b>.</p>" + Footer);
         return Ok(new { message = Generic, username = env.IsDevelopment() ? user?.UserName : null });
     }
 

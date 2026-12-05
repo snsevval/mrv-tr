@@ -75,7 +75,7 @@ public partial class EmissionReportsController(MrvTrDbContext db, UserManager<Ap
             ? await db.Users.Where(u => u.Email != null && db.Organizations.Any(o => o.Id == u.OrganizationId
                 && o.Type == OrganizationType.YetkiliIdare && (o.Country == null || o.Country == ""))).Select(u => u.Email!).ToListAsync()
             : await db.Users.Where(u => u.OrganizationId == report.CompanyId && u.Email != null).Select(u => u.Email!).ToListAsync();
-        var subject = $"[THETIS-MRV] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}";
+        var subject = $"[MRV-TR] Emission report {ship.Name} (IMO {ship.Imo}) {report.Period}: {title}";
         // belge sürümü işaretli notta gerekçe üçüncü alandır ("ER document version generated|kullanıcı|gerekçe")
         if (note is not null && note.StartsWith("ER document version generated")) note = note.Split('|').ElementAtOrDefault(2);
         foreach (var email in to.Distinct())
