@@ -16,7 +16,7 @@ public sealed record CreateReportCommand(string Imo, Regime Regime, int Period, 
 public sealed record CreatedReport(EmissionReport Report, AnnualReportFigures? AnnualFigures);
 
 /// <summary>Emisyon raporunu değiştiren işlemler (durum geçişi hariç: ReportTransitionService).</summary>
-public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, ReportContent content)
+public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, ReportContent content, AuditContext audit)
 {
     private static DateOnly Today => TurkeyTime.Today;
 
@@ -141,7 +141,19 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
         // The conditional delete also protects a draft which is submitted concurrently.
         var deleted = await reports.Where(r => r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi)
             .ExecuteDeleteAsync(token);
-        return deleted != 0 ? true : Error.Conflict("Only an emission report in Draft or Under Revision status can be deleted.");
+        if (deleted == 0) return Error.Conflict("Only an emission report in Draft or Under Revision status can be deleted.");
+        // Toplu silme değişiklik izleyicisinden geçmez: denetim izine açıkça yazılır
+        db.AuditEntries.Add(new AuditEntry
+        {
+            UserId = audit.UserId ?? actor.UserId, RequestId = audit.RequestId, EntityType = nameof(EmissionReport), EntityId = target.Id.ToString(),
+            Action = "Deleted", Changes = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["ShipId"] = new { old = target.ShipId }, ["Regime"] = new { old = target.Regime.ToString() }, ["Period"] = new { old = target.Period },
+                ["Status"] = new { old = target.Status.ToString() }, ["Revision"] = new { old = target.Revision }, ["Total"] = new { old = target.Total },
+            }),
+        });
+        await db.SaveChangesAsync(token);
+        return true;
     }
 
     /// <summary>B25: şirket, Taslak / Düzeltme istendi durumundaki raporun toplamını güncel veriden yeniden hesaplatır.</summary>

@@ -101,3 +101,18 @@ sorgulanan alanlar JSON'dan tablo sütunlarına taşınacak.)
   ulaşılamazsa dosya kabul edilmez (503). **Canlı kurulumda bir clamd servisi önerilir.**
 - **Açık konu:** belgeler hâlâ veritabanında (`StoredDocuments.Content`). Nesne depolamaya (ör. MinIO) geçiş, gerçek
   sistemin barındırma kararıyla birlikte yapılacak; belge hacmi büyüdükçe veritabanı yedeklerini şişirir.
+
+## KK-009 — Genel denetim izi
+
+- Veritabanına yazılan her değişiklik, aynı kayıt işleminde `AuditEntries` tablosuna yazılır (`MrvTrDbContext.SaveChanges`
+  → `Infrastructure/Persistence/Audit.cs`): kim (kullanıcı), ne zaman, hangi istek (takip numarası), hangi kayıt, hangi alan,
+  eski ve yeni değer. Tek yerde olduğu için hiçbir serviste unutulamaz.
+- Parola özeti, güvenlik damgası, belirteçler **asla yazılmaz** ("***"; yalnız değiştiği bilinir). Büyük içerik (belge
+  baytları, 2000 karakterden uzun metin / JSON) boyut + SHA-256 olarak tutulur: değiştiği ve neye değiştiği kanıtlanır,
+  içerik iz tablosunu şişirmez.
+- Denetlenmeyen tablolar: denetim izinin kendisi, şifreleme anahtarları, e-posta kuyruğu, zamanlanmış bildirim kayıtları,
+  mesaj panosu.
+- **Sınır:** toplu güncelleme / silme (`ExecuteUpdate`, `ExecuteDelete`) ve ham SQL değişiklik izleyicisinden geçmez.
+  Bunlardan iş açısından önemli olanlar açıkça kaydedilir (emisyon raporu silme). Yeni bir toplu işlem eklenirken bu kural
+  hatırlanmalı.
+- Sorgu: `GET api/admin/audit?entityType=&entityId=&userId=&requestId=&from=&to=` — yalnız sistem yöneticisi.

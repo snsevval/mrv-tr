@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<FlagStateService>();
         services.AddScoped<MessageService>();
         services.AddScoped<EmissionService>();
+        services.AddScoped<AuditQueryService>();
 
         // Takvime bağlı işler (plan eskitme, kayıt temizliği, son tarih hatırlatmaları)
         services.AddScoped<MrvTr.Application.Scheduling.ScheduledJobs>();

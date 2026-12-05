@@ -17,8 +17,11 @@ namespace MrvTr.Infrastructure.Persistence;
 /// </summary>
 public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
-    public MrvTrDbContext(DbContextOptions<MrvTrDbContext> options) : base(options)
+    private readonly AuditContext? audit;
+
+    public MrvTrDbContext(DbContextOptions<MrvTrDbContext> options, AuditContext? audit = null) : base(options)
     {
+        this.audit = audit;
     }
 
     public DbSet<Organization> Organizations => Set<Organization>();
@@ -64,6 +67,18 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
         builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
         base.OnModelCreating(builder);
+
+        // Denetim izi: kayda ve zamana göre sorgulanır
+        builder.Entity<AuditEntry>(e =>
+        {
+            e.Property(x => x.Changes).HasColumnType("jsonb");
+            e.Property(x => x.EntityType).HasMaxLength(200);
+            e.Property(x => x.EntityId).HasMaxLength(200);
+            e.Property(x => x.Action).HasMaxLength(20);
+            e.Property(x => x.RequestId).HasMaxLength(64);
+            e.HasIndex(x => new { x.EntityType, x.EntityId });
+            e.HasIndex(x => x.At);
+        });
 
         // Zamanlanmış bildirimler: anahtar tekil (aynı hatırlatma ikinci kez gitmez)
         builder.Entity<ScheduledNotice>(e => { e.HasKey(x => x.Key); e.Property(x => x.Key).HasMaxLength(200); });
@@ -383,5 +398,21 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.FullName).HasMaxLength(200);
         });
+    }
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    // Genel denetim izi: her kayıtta değişiklikler aynı işlemle AuditEntries'e yazılır (Audit.cs). Toplu güncelleme / silme
+    // (ExecuteUpdate / ExecuteDelete) ve ham SQL değişiklik izleyicisinden geçmez; bunlar gerekiyorsa açıkça kaydedilir.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AuditEntries.AddRange(AuditTrail.Collect(ChangeTracker, audit));
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        AuditEntries.AddRange(AuditTrail.Collect(ChangeTracker, audit));
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

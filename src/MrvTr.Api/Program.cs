@@ -126,6 +126,14 @@ if (Directory.Exists(app.Environment.WebRootPath))
 app.UseCors(SpaCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
+// Denetim izi: bu istekte yapılan her veritabanı değişikliği kullanıcı ve takip numarasıyla kaydedilir
+app.Use(async (ctx, next) =>
+{
+    var audit = ctx.RequestServices.GetRequiredService<MrvTr.Infrastructure.Persistence.AuditContext>();
+    audit.UserId = ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    audit.RequestId = ctx.TraceIdentifier;
+    await next();
+});
 app.UseRateLimiter();
 app.UseOptimisticConcurrency();
 app.Use(async (ctx, next) =>

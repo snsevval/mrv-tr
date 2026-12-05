@@ -29,6 +29,9 @@ public static class DependencyInjection
             .AddEntityFrameworkStores<MrvTrDbContext>()
             .AddDefaultTokenProviders();
 
+        // Denetim izi: isteği yapan (Api her istekte doldurur)
+        services.AddScoped<AuditContext>();
+
         // Yüklenen dosyaların virüs taraması (Security:ClamAv:Host tanımlıysa)
         services.AddSingleton<MrvTr.Infrastructure.Files.IVirusScanner, MrvTr.Infrastructure.Files.ClamAvScanner>();
 
