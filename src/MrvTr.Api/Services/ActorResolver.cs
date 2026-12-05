@@ -15,6 +15,15 @@ namespace MrvTr.Api.Services;
 /// </summary>
 public sealed class ActorResolver(MrvTrDbContext db, UserManager<ApplicationUser> userManager)
 {
+    /// <summary>Oturumdaki kullanıcının Actor'ü; oturum ya da kurum yoksa null.</summary>
+    public async Task<Actor?> FindAsync(ClaimsPrincipal principal)
+    {
+        var user = await userManager.GetUserAsync(principal);
+        if (user is null) return null;
+        var org = await db.Organizations.FindAsync(user.OrganizationId);
+        return org is null ? null : new Actor(user, org, await FlagScopeAsync(user, org));
+    }
+
     /// <summary>Oturum yoksa 401, kullanıcının kurumu yoksa 403.</summary>
     public async Task<(Actor? actor, IActionResult? error)> ResolveAsync(ClaimsPrincipal principal, ControllerBase controller)
     {

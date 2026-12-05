@@ -183,5 +183,6 @@
   "This accreditation record is already deactivated.": "Bu akreditasyon kaydı zaten pasif.",
   "This accreditation record is not deactivated.": "Bu akreditasyon kaydı pasif değil.",
   "This accreditation record has been deactivated by the verifier.": "Bu akreditasyon kaydı doğrulayıcı tarafından pasifleştirilmiş.",
-  "Too many attempts. Please wait a minute and try again.": "Çok fazla deneme yapıldı. Lütfen bir dakika bekleyip yeniden deneyin."
+  "Too many attempts. Please wait a minute and try again.": "Çok fazla deneme yapıldı. Lütfen bir dakika bekleyip yeniden deneyin.",
+  "This record was changed by someone else while you were editing it. Please reload the page and try again.": "Bu kayıt siz düzenlerken başka biri tarafından değiştirildi. Lütfen sayfayı yenileyip yeniden deneyin."
 }
