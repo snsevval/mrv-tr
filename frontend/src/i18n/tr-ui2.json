@@ -62,5 +62,6 @@
   "Deactivated by the verifier": "Doğrulayıcı tarafından pasifleştirildi",
   "The action could not be completed.": "İşlem tamamlanamadı.",
   "Show password": "Parolayı göster",
-  "Hide password": "Parolayı gizle"
+  "Hide password": "Parolayı gizle",
+  "Demo users (password: Deneme!123)": "Demo kullanıcıları (parola: Deneme!123)"
 }

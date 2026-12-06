@@ -10023,8 +10023,9 @@ function openLogin() {
 // THETIS "Login form": Username, Password, I'm not a robot, unutulan parola/kullanıcı adı bağlantıları, Enter
 function renderLoginForm() {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.remove('active'));
-  const demos = import.meta.env.DEV ? [['sirket', 'Şirket — Örnek Denizcilik A.Ş.'], ['digersirket', 'Şirket — Diğer Denizcilik A.Ş.'],
-    ['dogrulayici', 'Doğrulayıcı'], ['idare', 'Yetkili İdare'], ['sistem', 'Sistem Yönetimi']] : [];
+  // demo kullanıcıları (yalnız geliştirmede): rol adı ayrı yazılır ki dil seçimine göre çevrilsin
+  const demos = import.meta.env.DEV ? [['sirket', 'Company', 'Örnek Denizcilik A.Ş.'], ['digersirket', 'Company', 'Diğer Denizcilik A.Ş.'],
+    ['dogrulayici', 'Verifier'], ['idare', 'Administering Authority'], ['sistem', 'System Administration']] : [];
   $('#view').innerHTML = `<section class="public-page login-page">
       <h2 class="pub-title">Login form</h2>
       <form class="login-form" id="lgForm" novalidate><div class="login-grid">
@@ -10037,8 +10038,8 @@ function renderLoginForm() {
         <span></span><div><button type="submit" class="btn" id="lgEnter" disabled>Enter</button>
           <p class="er-create-error" id="lgErr" role="alert" hidden></p></div>
       </div></form>
-      ${demos.length ? `<div class="login-demo"><span>Demo kullanıcıları (parola: Deneme!123)</span>${demos.map(([u, l]) =>
-        `<button type="button" class="btn" data-u="${u}">${l}</button>`).join('')}</div>` : ''}
+      ${demos.length ? `<div class="login-demo"><span>Demo users (password: Deneme!123)</span>${demos.map(([u, role, org]) =>
+        `<button type="button" class="btn" data-u="${u}"><span>${role}</span>${org ? ` — ${org}` : ''}</button>`).join('')}</div>` : ''}
     </section>`;
   document.querySelectorAll('.login-page [data-info]').forEach(a => a.onclick = e => { e.preventDefault(); toast(a.dataset.info); });
   const enter = $('#lgEnter'), err = $('#lgErr');
