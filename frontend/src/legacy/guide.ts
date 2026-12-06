@@ -1,4 +1,9 @@
-import { originalText } from './i18n.js'
+import { originalText, currentLang } from './i18n.js'
+import { GUIDE_EN } from './guide-en'
+
+// Rehber metinleri Türkçe yazılır (içindeki <b>düğme adları</b> İngilizce kalır, Türkçe ekranda sözlükle çevrilir).
+// Dil İngilizceyken metnin İngilizcesi gösterilir (guide-en.ts); karşılığı yoksa Türkçesi kalır.
+const L = (s: string) => (currentLang() === 'en' ? GUIDE_EN[s] ?? s : s)
 // Rehber: sistemin içinde adım adım kullanım turu.
 // Ekran karartılır, tıklanacak yer aydınlık kalır; yanında cam görünümlü bir kart ne yapılacağını
 // numaralı adımlarla yazar. Kullanıcı kendisi tıklar, ekran değişince rehber kendiliğinden ilerler.
@@ -511,19 +516,19 @@ function placeCard(r: DOMRect | null, el: Element | null) {
 function renderCard(step: Step, target: Target, ready: boolean) {
   const n = task!.steps.length
   const at = target?.at
-  const path = step.path ? `<ol class="gd-path">${step.path.map((p, i) => `<li class="${at === undefined ? '' : i < at ? 'done' : i === at ? 'now' : ''}"><span class="gd-num"></span><span>${p}</span></li>`).join('')}</ol>` : ''
+  const path = step.path ? `<ol class="gd-path">${step.path.map((p, i) => `<li class="${at === undefined ? '' : i < at ? 'done' : i === at ? 'now' : ''}"><span class="gd-num"></span><span>${L(p)}</span></li>`).join('')}</ol>` : ''
   const lost = step.find && !target && !step.next
-    ? '<p class="gd-note">Bu adımın ekranı şu an açık değil. <b>Geri</b> ile önceki adıma dönebilirsin.</p>' : ''
+    ? `<p class="gd-note">${L('Bu adımın ekranı şu an açık değil. <b>Geri</b> ile önceki adıma dönebilirsin.')}</p>` : ''
   card.innerHTML = `
-    <div class="gd-top"><span>${task!.title}</span><span class="gd-count">${idx + 1} / ${n}</span><button class="gd-x" data-g="close" aria-label="Kapat"></button></div>
+    <div class="gd-top"><span>${L(task!.title)}</span><span class="gd-count">${idx + 1} / ${n}</span><button class="gd-x" data-g="close" aria-label="${L('Kapat')}"></button></div>
     <div class="gd-bar"><i style="width:${((idx + 1) / n) * 100}%"></i></div>
-    <h4>${step.title}</h4>
-    <p class="gd-text">${step.text}</p>
-    ${path}${target?.note ? `<p class="gd-note">${target.note}</p>` : ''}${lost}
-    ${step.example ? `<button class="gd-link" data-g="ex">${showExample ? 'Örneği gizle' : 'Örnek göster'}</button>${showExample ? `<div class="gd-ex">${step.example}<small>Yalnız örnektir, kendi değerlerini gir.</small></div>` : ''}` : ''}
+    <h4>${L(step.title)}</h4>
+    <p class="gd-text">${L(step.text)}</p>
+    ${path}${target?.note ? `<p class="gd-note">${L(target.note)}</p>` : ''}${lost}
+    ${step.example ? `<button class="gd-link" data-g="ex">${L(showExample ? 'Örneği gizle' : 'Örnek göster')}</button>${showExample ? `<div class="gd-ex">${L(step.example)}<small>${L('Yalnız örnektir, kendi değerlerini gir.')}</small></div>` : ''}` : ''}
     <div class="gd-foot">
-      <button class="gd-btn" data-g="back"${idx ? '' : ' disabled'}>Geri</button>
-      ${step.next || !step.find ? `<button class="gd-btn primary" data-g="next"${ready ? '' : ' disabled title="Önce bu adımı tamamla"'}>${idx === n - 1 ? 'Bitir' : 'İleri'}</button>` : ''}
+      <button class="gd-btn" data-g="back"${idx ? '' : ' disabled'}>${L('Geri')}</button>
+      ${step.next || !step.find ? `<button class="gd-btn primary" data-g="next"${ready ? '' : ` disabled title="${L('Önce bu adımı tamamla')}"`}>${L(idx === n - 1 ? 'Bitir' : 'İleri')}</button>` : ''}
     </div>`
 }
 
@@ -557,11 +562,11 @@ function tick() {
 function openList() {
   const tasks = TASKS.filter(x => x.roles.includes(role()))
   list.innerHTML = `
-    <div class="gd-top"><span>Rehber</span><button class="gd-x" data-g="lclose" aria-label="Kapat"></button></div>
-    <h4>Ne yapmak istiyorsun?</h4>
-    <p class="gd-text">Bir görev seç, adım adım göstereyim.${role() === 'company' ? ' Sıra önemli: izleme planı, sefer, liman, yıllık, rapor.' : ''}</p>
-    <button class="gd-more" data-g="more" aria-label="Görevleri göster"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg></button>
-    <ul class="gd-tasks" hidden>${tasks.map((x, i) => `<li class="${x.id === 'intro' || tasks.length < 3 ? 'wide' : ''}" style="--i:${i}"><button data-task="${x.id}"><span class="gd-tt"><b>${x.title}</b><small>${x.desc}</small></span></button></li>`).join('')}</ul>`
+    <div class="gd-top"><span>${L('Rehber')}</span><button class="gd-x" data-g="lclose" aria-label="${L('Kapat')}"></button></div>
+    <h4>${L('Ne yapmak istiyorsun?')}</h4>
+    <p class="gd-text">${L('Bir görev seç, adım adım göstereyim.')}${role() === 'company' ? L(' Sıra önemli: izleme planı, sefer, liman, yıllık, rapor.') : ''}</p>
+    <button class="gd-more" data-g="more" aria-label="${L('Görevleri göster')}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg></button>
+    <ul class="gd-tasks" hidden>${tasks.map((x, i) => `<li class="${x.id === 'intro' || tasks.length < 3 ? 'wide' : ''}" style="--i:${i}"><button data-task="${x.id}"><span class="gd-tt"><b>${L(x.title)}</b><small>${L(x.desc)}</small></span></button></li>`).join('')}</ul>`
   list.hidden = false
   tick()
 }
@@ -575,7 +580,13 @@ export function startGuide() {
   card = Object.assign(document.createElement('div'), { id: 'gdCard', className: 'gd-glass', hidden: true })
   list = Object.assign(document.createElement('div'), { id: 'gdList', className: 'gd-glass', hidden: true })
   btn = Object.assign(document.createElement('button'), { id: 'gdBtn', hidden: true, type: 'button' })
-  btn.innerHTML = '<span aria-hidden="true">?</span>Rehber'
+  btn.innerHTML = `<span aria-hidden="true">?</span>${L('Rehber')}`
+  // geliştirmede: İngilizcesi eksik rehber metni varsa konsola yaz (yeni metin eklenip çevirisi unutulmasın)
+  if (import.meta.env.DEV) {
+    const texts = TASKS.flatMap(t => [t.title, t.desc, ...t.steps.flatMap(st => [st.title, st.text, st.example ?? '', ...(st.path ?? [])])])
+    const missing = [...new Set(texts.filter(x => x && !GUIDE_EN[x]))]
+    if (missing.length) console.warn('Guide: missing English translations', missing)
+  }
   document.body.append(spot, card, list, btn)
 
   // Rehberin kendi tıklamaları uygulamaya ulaşmasın (açık menüleri kapatmasın)
