@@ -35,8 +35,14 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SameSite = SameSiteMode.Lax;
     if (!builder.Environment.IsDevelopment())
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    // Oturum süresi (dakika; varsayılan 8 saat): son işlemden bu kadar süre sonra oturum biter (kayan süre)
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(Math.Clamp(builder.Configuration.GetValue("Auth:SessionMinutes", 480), 1, 24 * 60));
     options.SlidingExpiration = true;
+    // "Oturum ne zaman bitiyor?" sorgusu (/api/auth/session) oturumu uzatmaz; yoksa açık duran sekme oturumu hiç bitirmezdi
+    static bool IsSessionQuery(HttpContext c) => c.Request.Path.StartsWithSegments("/api/auth/session");
+    options.Events.OnCheckSlidingExpiration = ctx => { if (IsSessionQuery(ctx.HttpContext)) ctx.ShouldRenew = false; return Task.CompletedTask; };
+    var validate = options.Events.OnValidatePrincipal;   // Identity'nin güvenlik damgası denetimi korunur
+    options.Events.OnValidatePrincipal = async ctx => { await validate(ctx); if (IsSessionQuery(ctx.HttpContext)) ctx.ShouldRenew = false; };
     options.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
     options.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
 });

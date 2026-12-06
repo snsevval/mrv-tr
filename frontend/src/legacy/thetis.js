@@ -9960,6 +9960,8 @@ async function enterPrivate(me) {
   // Add User ile oluşturulan kullanıcı ilk girişte parolasını değiştirmek zorunda (THETIS)
   if (me.mustChangePassword) return renderChangePassword(me);
   CURRENT_ME = me;
+  SESSION_EXPIRED_NOTICE = false;
+  startSessionWatch();
   PARTNERSHIPS = null;   // önceki oturumun ortaklık önbelleği taşınmasın
   applyUser(me);
   await loadCfgCompanies();
@@ -10007,15 +10009,69 @@ async function doLogout() {
   location.replace(location.pathname + location.search + '#public/eumrv');
   location.reload();
 }
-// Oturum düştüyse (sunucu 401) kullanıcı giriş ekranına yönlendirilir (H77)
-window.addEventListener('mrv:unauthorized', () => {
+// Oturum düştüyse (sunucu 401) kullanıcı giriş ekranına yönlendirilir (H77); giriş ekranı nedenini söyler
+function sessionExpired() {
   if (!CURRENT_ME) return;
   CURRENT_ME = null;
   delete document.body.dataset.role;
-  toast('Your session has expired. Please log in again.');
+  try { sessionStorage.setItem('mrvSessionExpired', '1'); } catch (e) { /* depolama yok */ }
   location.replace(location.pathname + location.search + '#public/login');
   location.reload();
-});
+}
+window.addEventListener('mrv:unauthorized', sessionExpired);
+
+// ---- Oturum süresi: bitmeden önce uyarı ("Devam et" süreyi yeniler, açık form korunur), bitince giriş ekranı ----
+// Sunucu bitiş zamanını söyler (sorgu oturumu uzatmaz). Bilgisayar saati farklı olabileceği için kalan süre sunucu saatine göre.
+const SESSION = { end: 0, warnMs: 300000, checking: false, dialog: null, timer: 0 };
+// süre dolduğu için giriş ekranına gelindiyse açıklama: sayfa yüklenirken bir kez okunur, girişe kadar gösterilir
+let SESSION_EXPIRED_NOTICE = false;
+try { SESSION_EXPIRED_NOTICE = sessionStorage.getItem('mrvSessionExpired') === '1'; sessionStorage.removeItem('mrvSessionExpired'); } catch (e) { /* depolama yok */ }
+async function sessionQuery(method = 'GET', path = '/api/auth/session') {
+  try {
+    const r = await window.fetch(path, { method, credentials: 'include' });
+    if (r.status === 401) return null;
+    if (!r.ok) return undefined;
+    const j = await r.json();
+    SESSION.end = Date.now() + (Date.parse(j.expiresAt) - Date.parse(j.now));
+    SESSION.warnMs = j.warnSeconds * 1000;
+    return j;
+  } catch (e) { return undefined; }   // ağ hatası: bir sonraki turda yeniden denenir
+}
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+async function sessionTick() {
+  if (!CURRENT_ME || !SESSION.end) return;
+  const left = SESSION.end - Date.now();
+  if (SESSION.dialog) {
+    const el = document.getElementById('sesLeft'); if (el) el.textContent = mmss(left);
+    if (left <= 0) sessionExpired();
+    return;
+  }
+  if (left > SESSION.warnMs || SESSION.checking) return;
+  // bu sırada başka sekmede ya da işlem yapılarak oturum uzamış olabilir: gerçek bitiş zamanı sorulur
+  SESSION.checking = true;
+  const info = await sessionQuery();
+  SESSION.checking = false;
+  if (info === null) return sessionExpired();
+  if (info === undefined || SESSION.end - Date.now() > SESSION.warnMs || !CURRENT_ME) return;
+  const w = modal('Session expiring', `<div class="ses-warn"><p>Your session will expire in:</p><p class="ses-left" id="sesLeft" aria-live="polite">${mmss(SESSION.end - Date.now())}</p>
+      <p>Do you want to continue working?</p><p>If you continue, the information on this page is kept.</p></div>`,
+    '<button type="button" class="btn" id="sesGo">Continue</button><button type="button" class="btn" id="sesOut">Logout</button>',
+    { stacked: true, className: 'annual-fill-dialog ses-dialog' });
+  SESSION.dialog = w;
+  const done = () => { SESSION.dialog = null; w.close(); };
+  $('#sesGo', w.el).onclick = async () => {
+    const r = await sessionQuery('POST', '/api/auth/session/refresh');
+    if (r === null) return sessionExpired();
+    done(); toast('Your session has been extended.');
+  };
+  $('#sesOut', w.el).onclick = () => { done(); doLogout(); };
+  $('#sesGo', w.el).focus();
+  w.el.querySelectorAll('.modal-x').forEach(x => x.addEventListener('click', () => { SESSION.dialog = null; }));
+}
+function startSessionWatch() {
+  sessionQuery();
+  if (!SESSION.timer) SESSION.timer = window.setInterval(sessionTick, 1000);
+}
 function openLogin() {
   if (location.hash === '#public/login') renderLoginForm();
   else location.hash = '#public/login';
@@ -10028,6 +10084,7 @@ function renderLoginForm() {
     ['dogrulayici', 'Verifier'], ['idare', 'Administering Authority'], ['sistem', 'System Administration']] : [];
   $('#view').innerHTML = `<section class="public-page login-page">
       <h2 class="pub-title">Login form</h2>
+      ${SESSION_EXPIRED_NOTICE ? '<p class="lg-expired" role="status">Your session has expired. Please log in again.</p>' : ''}
       <form class="login-form" id="lgForm" novalidate><div class="login-grid">
         <label for="lgUser">Username</label><input id="lgUser" autocomplete="username" maxlength="256">
         <label for="lgPass">Password</label><input id="lgPass" type="password" autocomplete="current-password">

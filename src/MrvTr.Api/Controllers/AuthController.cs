@@ -1,5 +1,6 @@
 using MrvTr.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using MrvTr.Infrastructure.Identity;
@@ -108,6 +109,37 @@ public class AuthController(
         else cur.ClaimValue = h;
         await db.SaveChangesAsync();
     }
+
+    /// <summary>Oturumun bitiş zamanı (oturumu uzatmaz): arayüz bitmeden önce uyarır.</summary>
+    [HttpGet("session")]
+    public async Task<IActionResult> Session()
+    {
+        var auth = await HttpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        if (!auth.Succeeded || auth.Properties?.ExpiresUtc is not { } expires) return Unauthorized();
+        return Ok(SessionInfo(expires));
+    }
+
+    /// <summary>"Devam et": oturum yeniden başlatılır (bitiş zamanı şimdi + oturum süresi).</summary>
+    [HttpPost("session/refresh")]
+    public async Task<IActionResult> RefreshSession()
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null) return Unauthorized();
+        if (await db.UserClaims.AnyAsync(c => c.UserId == user.Id && (c.ClaimType == ConfigController.SuspendedClaim || c.ClaimType == ConfigController.DeactivatedClaim)))
+            return Unauthorized();
+        await signInManager.SignInAsync(user, isPersistent: true);
+        return Ok(SessionInfo(DateTimeOffset.UtcNow.Add(SessionLength)));
+    }
+
+    private TimeSpan SessionLength => HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>()
+        .Get(IdentityConstants.ApplicationScheme).ExpireTimeSpan;
+
+    // uyarı son 5 dakikada (kısa oturumda sürenin yarısında)
+    private object SessionInfo(DateTimeOffset expires) => new
+    {
+        expiresAt = expires, now = DateTimeOffset.UtcNow,
+        warnSeconds = (int)Math.Min(300, SessionLength.TotalSeconds / 2),
+    };
 
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()

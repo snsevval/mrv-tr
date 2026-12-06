@@ -2385,3 +2385,7 @@ body:has(#gdBtn:not([hidden])) #view { padding-bottom: 72px; }
 .pw-eye:focus-visible { outline: 2px solid #1a73b8; outline-offset: 1px; }
 input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz simgesi ikinci kez çıkmasın */
 @media (max-width: 560px) { .login-grid > .pw-wrap { justify-self: stretch; width: auto; } }
+/* Oturum süresi: giriş ekranındaki açıklama ve bitmeden önceki uyarı */
+.lg-expired { margin: 0 0 10px; padding: 8px 12px; border-left: 4px solid #e0a800; background: #fff8e1; color: #5a4300; font-size: 13px; }
+.ses-warn p { margin: 6px 0; }
+.ses-left { font-size: 26px; font-weight: 700; color: #013f5e; letter-spacing: 1px; }

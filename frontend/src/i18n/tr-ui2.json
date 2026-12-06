@@ -63,5 +63,12 @@
   "The action could not be completed.": "İşlem tamamlanamadı.",
   "Show password": "Parolayı göster",
   "Hide password": "Parolayı gizle",
-  "Demo users (password: Deneme!123)": "Demo kullanıcıları (parola: Deneme!123)"
+  "Demo users (password: Deneme!123)": "Demo kullanıcıları (parola: Deneme!123)",
+  "Session expiring": "Oturum sona eriyor",
+  "Your session will expire in:": "Oturumunuzun bitmesine kalan süre:",
+  "Do you want to continue working?": "Çalışmaya devam etmek istiyor musunuz?",
+  "If you continue, the information on this page is kept.": "Devam ederseniz bu sayfadaki bilgiler korunur.",
+  "Continue": "Devam et",
+  "Your session has been extended.": "Oturumunuz uzatıldı.",
+  "Your session has expired. Please log in again.": "Oturumunuz sona erdi. Lütfen yeniden giriş yapın."
 }
