@@ -60,5 +60,7 @@
   "Accreditation reactivated": "Akreditasyon yeniden etkinleştirildi",
   "Accreditation deactivated": "Akreditasyon pasifleştirildi",
   "Deactivated by the verifier": "Doğrulayıcı tarafından pasifleştirildi",
-  "The action could not be completed.": "İşlem tamamlanamadı."
+  "The action could not be completed.": "İşlem tamamlanamadı.",
+  "Show password": "Parolayı göster",
+  "Hide password": "Parolayı gizle"
 }

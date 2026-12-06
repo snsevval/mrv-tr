@@ -2374,3 +2374,14 @@ body:has(#gdBtn:not([hidden])) #view { padding-bottom: 72px; }
 .summary .k, .fields .k { padding-right: 8px; }
 /* E2: pasifleştirilmiş akreditasyon kaydı */
 .acc-off { color: #8a5a00; font-size: 12px; }
+
+/* Parola alanında göz düğmesi (password-eye.ts): yazılanı göster / gizle */
+.pw-wrap { position: relative; display: block; min-width: 0; }
+.pw-wrap > input { width: 100%; padding-right: 30px !important; }
+.login-grid > .pw-wrap { justify-self: start; width: 146px; }
+.pw-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 26px; height: 22px;
+  padding: 0; border: 0; background: transparent; color: #55707f; cursor: pointer; border-radius: 3px; }
+.pw-eye:hover { color: #013f5e; background: rgba(1,63,94,.08); }
+.pw-eye:focus-visible { outline: 2px solid #1a73b8; outline-offset: 1px; }
+input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz simgesi ikinci kez çıkmasın */
+@media (max-width: 560px) { .login-grid > .pw-wrap { justify-self: stretch; width: auto; } }
