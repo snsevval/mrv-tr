@@ -1,0 +1,59 @@
+# MRV-TR — sunucu kurulumu: uygulama + PostgreSQL veritabanı.
+# Adım adım anlatım: deploy/KURULUM.md. Ayarlar aynı klasördeki .env dosyasından okunur (kur.sh oluşturur).
+#
+# Uygulama yalnız bu makinenin içinden (127.0.0.1) erişilebilir; dışarıya Tailscale (tailscale serve) ile
+# https adresinden açılır. Veritabanı makinenin dışına hiç açılmaz.
+name: mrvtr
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mrvtr
+      POSTGRES_USER: mrvtr
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env dosyasinda tanimli olmali (kur.sh uretir)}
+      TZ: Europe/Istanbul
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mrvtr -d mrvtr"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: mrvtr-app:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    environment:
+      # Bu sürüm (v0) Production ortamında da DEMO_DATA ayarına uyar.
+      ASPNETCORE_ENVIRONMENT: Production
+      TZ: Europe/Istanbul
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=mrvtr;Username=mrvtr;Password=${DB_PASSWORD}"
+      Database__MigrateOnStartup: "true"
+      Database__SeedDemoData: ${DEMO_DATA:-true}
+      # https'i Tailscale sağlar; uygulama kendi içinde http konuşur
+      Hosting__ExternalHttps: "true"
+      App__PublicUrl: ${PUBLIC_URL:?PUBLIC_URL .env dosyasinda tanimli olmali (kur.sh sorar)}
+      App__SupportEmail: ${SUPPORT_EMAIL:-}
+      Email__Smtp__Host: ${SMTP_HOST:-}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__User: ${SMTP_USER:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
+      Email__Smtp__From: ${SMTP_FROM:-no-reply@mrv-tr.local}
+      Email__Smtp__EnableSsl: ${SMTP_SSL:-true}
+    logging: *logs
+
+volumes:
+  db_data:

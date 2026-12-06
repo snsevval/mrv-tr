@@ -32,3 +32,6 @@ node_modules/
 # ---- OS ----
 Thumbs.db
 .DS_Store
+
+# Sunucu kurulumu: yerel ayar ve yedekler
+deploy/yedekler/

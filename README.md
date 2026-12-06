@@ -26,5 +26,6 @@ dotnet test
 - `src/` — .NET çözümü (`MrvTr.sln`)
 - `index.html` — eski tek dosyalık prototip (UI/stil referansı; Vercel demosu: https://mrv-tr.vercel.app)
 - `docker-compose.yml` — yerel PostgreSQL
+- `deploy/` — sunucu kurulumu (Linux + Docker + Tailscale): adım adım anlatım `deploy/KURULUM.md`
 
 > Kapsam: önce çekirdek (ilk sürüm) · Rejimler: MRV + ETS + DCS · Rol adları: işlevsel (AK-02 açık karar).
