@@ -70,5 +70,6 @@
   "If you continue, the information on this page is kept.": "Devam ederseniz bu sayfadaki bilgiler korunur.",
   "Continue": "Devam et",
   "Your session has been extended.": "Oturumunuz uzatıldı.",
-  "Your session has expired. Please log in again.": "Oturumunuz sona erdi. Lütfen yeniden giriş yapın."
+  "Your session has expired. Please log in again.": "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
+  "Company Administrator": "Şirket Yöneticisi", "Other Company Administrator": "Diğer Şirket Yöneticisi", "Verifier Administrator": "Doğrulayıcı Yöneticisi", "Authority Officer": "İdare Yetkilisi", "System Operator": "Sistem İşletmecisi"
 }

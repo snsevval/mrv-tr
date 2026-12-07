@@ -9837,7 +9837,9 @@ function applyUser(me) {
   const role = me.workspace === 'YetkiliIdare' && me.flagState ? 'flagstate' : WS_ROLE[me.workspace] || 'company';
   state.role = role;
   document.body.dataset.role = role;   // rehber (guide.ts) role göre görev listeler
-  ROLES[role].who = me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
+  // örnek verideki demo hesaplarının adı bir rol adıdır ("Şirket Yöneticisi"): İngilizce arayüzde "Welcome Şirket Yöneticisi" yerine
+  // İngilizcesi yazılır, Türkçe arayüzde sözlük Türkçesine çevirir. Gerçek kullanıcıların adı olduğu gibi kalır
+  ROLES[role].who = DEMO_NAMES[me.fullName] || me.fullName || me.userName;   // THETIS: "Welcome <kullanıcı adı soyadı>"
   // THETIS: "Verifier, Self register" / "Verifier, Created" (kayıt olan / Add User ile oluşturulan kullanıcı)
   const entity = role === 'flagstate' ? 'Flag' : { Sirket: 'Company', Dogrulayici: 'Verifier', YetkiliIdare: 'Administering Authority', SistemYonetimi: 'System admin' }[me.workspace];
   // THETIS güncel (7.0.1 / 10.2.2): "Company, Config Administrator" · "Verifier, Config Administrator"; bayrak devleti "Flag, Self register"
@@ -10076,6 +10078,12 @@ function openLogin() {
   if (location.hash === '#public/login') renderLoginForm();
   else location.hash = '#public/login';
 }
+// demo hesaplarının (örnek veri) ekran adı İngilizce; Türkçesi sözlükte (tr-ui2.json)
+const DEMO_NAMES = {
+  'Şirket Yöneticisi': 'Company Administrator', 'Diğer Şirket Yöneticisi': 'Other Company Administrator',
+  'Doğrulayıcı Yöneticisi': 'Verifier Administrator', 'İdare Yetkilisi': 'Authority Officer', 'Sistem İşletmecisi': 'System Operator',
+};
+
 // THETIS "Login form": Username, Password, I'm not a robot, unutulan parola/kullanıcı adı bağlantıları, Enter
 function renderLoginForm() {
   document.querySelectorAll('#pubHeader nav.main a').forEach(a => a.classList.remove('active'));

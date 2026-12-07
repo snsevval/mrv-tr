@@ -20,7 +20,7 @@ const VERB2 = { load: 'yüklenemedi', save: 'kaydedilemedi', delete: 'silinemedi
 // Dinamik metinler: [düzenli ifade, (yakalananlar..., tx) => çeviri]; tx bir parçayı (alan adı, durum, liste) sözlükten çevirir.
 // Sıra önemlidir: ilk eşleşen kullanılır.
 export const TR_PATTERNS = [
-  [/^Welcome (.+)$/, a => `Hoş geldiniz, ${a}`],
+  [/^Welcome (.+)$/, a => `Hoş geldiniz, ${TR[a] ?? a}`],   // demo hesabının İngilizce adı ("Company Administrator") Türkçesine döner
   // listeler ve sayaçlar
   [/^Displaying (\d+) - (\d+) of (\d+)$/, (a, b, c) => `${c} kayıttan ${a} - ${b} arası gösteriliyor`],
   [/^Page (\d+) of (\d+)$/, (a, b) => `Sayfa ${a} / ${b}`],
