@@ -979,6 +979,7 @@ function renderListPage(pid) {
     </div>
   </section>
 
+  ${fleetMapSlotHtml(pid)}
   <div class="tablewrap">
     <table class="grid rtable g-${pid}">
       <colgroup><col class="c-act">${P.cols.map(c => `<col class="c-${c.key}">`).join('')}</colgroup>
@@ -998,6 +999,7 @@ function renderListPage(pid) {
     </div>
   </div>
   ${P.footer ? P.footer() : ''}`;
+  mountFleetMap();   // şirketin FİLOM'unda tablonun üstündeki sefer haritası (yuva yoksa bir şey yapmaz)
 
   if (!P.public && (pid !== 'flagfleet' || CURRENT_ME)) bindMessageBoard(pid);
   if (pid === 'myfleet') fillPartnerBand();
@@ -7375,7 +7377,7 @@ const NAV_LABEL = {
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
-               nav: ['myfleet', 'mycompanies', 'maps', 'config', 'support'], home: '#private/mycompanies' },
+               nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag, Self register',
@@ -9899,61 +9901,60 @@ const mapStyle = () => ({
 let MAP_QUERY = new URLSearchParams();
 let MAPS_MAP = null;
 let MAPLIBRE = null;   // yüklenen harita kütüphanesi (işaretler için)
-function closeMaps() { if (MAPS_MAP) { MAPS_MAP.remove(); MAPS_MAP = null; } }
-async function renderMaps() {
-  if (CURRENT_ME?.workspace !== 'Sirket') {
-    $('#view').innerHTML = '<section class="detail maps-page"><p class="maps-note">Maps are available to companies only.</p></section>';
-    return;
-  }
-  $('#view').innerHTML = `<section class="detail maps-page">
-      <div class="tabs maps-tabs"><button type="button" class="active">Voyage map</button></div>
+function closeMaps() { if (MAPS_MAP) MAPS_MAP.remove(); MAPS_MAP = null; MAPS_EL = null; MAPS_MARKERS = []; }
+// FİLOM sayfasında tablonun üstünde: harita bir kez kurulur, tablo yeniden çizilince aynı harita yeniden yerine takılır
+let MAPS_EL = null, MAPS_DATA = null, MAPS_MARKERS = [];
+const MAPS_STATE = { period: '', imo: '' };
+const fleetMapSlotHtml = pid => pid === 'myfleet' && CURRENT_ME?.workspace === 'Sirket' ? '<div id="fleetMapSlot"></div>' : '';
+async function mountFleetMap() {
+  const slot = document.getElementById('fleetMapSlot');
+  if (!slot) return;
+  if (MAPS_EL) { slot.replaceWith(MAPS_EL); MAPS_MAP?.resize(); return; }
+  MAPS_EL = document.createElement('section');
+  MAPS_EL.className = 'maps-page';
+  MAPS_EL.innerHTML = `
       <form class="maps-filters" id="mapsFilters">
+        <b class="maps-title">Voyage map</b>
         <label for="mapsPeriod">Reporting period</label><select id="mapsPeriod"></select>
         <label for="mapsShip">Ship Name</label><select id="mapsShip"><option value="">All</option></select>
         <span class="maps-summary" id="mapsSummary"></span>
       </form>
       <div class="maps-canvas" id="mapsCanvas" role="region" aria-label="Voyage map"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
       <div class="maps-legend"><span><i class="red"></i>Missing data or returned by the verifier</span>
-        <span><i class="amber"></i>Waiting for the verifier</span><span><i class="green"></i>Complete</span></div>
-      <p class="maps-note" id="mapsMissing" hidden></p>
-    </section>`;
-  const box = $('#mapsCanvas');
+        <span><i class="amber"></i>Waiting for the verifier</span><span><i class="green"></i>Complete</span>
+        <span class="maps-missing" id="mapsMissing" hidden></span></div>`;
+  slot.replaceWith(MAPS_EL);
+  const el = MAPS_EL, box = $('#mapsCanvas', el);
   // WebGL yoksa harita çizilemez: açıkça söylenir
   const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
-  if (!gl) { $('#mapsStatus').textContent = 'The map cannot be shown in this browser (WebGL is not available).'; return; }
+  if (!gl) { $('#mapsStatus', el).textContent = 'The map cannot be shown in this browser (WebGL is not available).'; return; }
   let maplibregl;
   try {
     let workerUrl;
     [maplibregl, workerUrl] = await Promise.all([import('maplibre-gl').then(m => m.default || m),
       import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url').then(m => m.default), import('maplibre-gl/dist/maplibre-gl.css')]);
-    maplibregl.setWorkerUrl(workerUrl);
-    MAPLIBRE = maplibregl;   // paketlenmiş worker (yoksa kütüphane olmayan bir dosyayı arar)
-  } catch (e) { $('#mapsStatus').textContent = 'The map could not be loaded. Check your connection and try again.'; return; }
-  if (!box.isConnected) return;   // bu arada başka sayfaya geçildi
+    maplibregl.setWorkerUrl(workerUrl);   // paketlenmiş worker (yoksa kütüphane olmayan bir dosyayı arar)
+    MAPLIBRE = maplibregl;
+  } catch (e) { $('#mapsStatus', el).textContent = 'The map could not be loaded. Check your connection and try again.'; return; }
+  if (MAPS_EL !== el) return;   // bu arada sayfadan çıkıldı
   box.innerHTML = '';
-  MAPS_MAP = new maplibregl.Map({ container: box, style: mapStyle(), center: [15, 45], zoom: 3, attributionControl: { compact: false } });
-  MAPS_MAP.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
-  MAPS_MAP.on('error', () => {
-    if (!$('#mapsTileError')) box.insertAdjacentHTML('beforeend', '<p class="maps-note maps-error" id="mapsTileError">The map background could not be loaded.</p>');
+  const map = MAPS_MAP = new maplibregl.Map({ container: box, style: mapStyle(), center: [15, 45], zoom: 3, attributionControl: { compact: false } });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+  map.on('error', () => {
+    if (!$('#mapsTileError', el)) box.insertAdjacentHTML('beforeend', '<p class="maps-note maps-error" id="mapsTileError">The map background could not be loaded.</p>');
   });
-  const map = MAPS_MAP;
-  let data;
-  try { data = await mapsVoyageData(); }
-  catch (e) { $('#mapsStatus')?.remove(); box.insertAdjacentHTML('beforeend', `<p class="maps-note maps-error">${esc((e && e.message) || 'The voyages could not be loaded.')}</p>`); return; }
+  try { MAPS_DATA = await mapsVoyageData(); }
+  catch (e) { box.insertAdjacentHTML('beforeend', `<p class="maps-note maps-error">${esc((e && e.message) || 'The voyages could not be loaded.')}</p>`); return; }
   if (MAPS_MAP !== map) return;
-  const loaded = new Promise(resolve => map.loaded() ? resolve() : map.once('load', resolve));
-  // süzgeçler adreste (?period=2026&imo=...): geri tuşu ve yenileme aynı görünümü açar
-  const years = [...new Set(data.voyages.map(x => x.year))].sort((a, b) => b - a);
-  const period = MAP_QUERY.get('period') || String(years[0] || new Date().getFullYear());
-  const imo = MAP_QUERY.get('imo') || '';
-  $('#mapsPeriod').innerHTML = (years.length ? years : [period]).map(y => `<option${String(y) === period ? ' selected' : ''}>${y}</option>`).join('');
-  $('#mapsShip').innerHTML = '<option value="">All</option>' + SHIPS.filter(s => s._imo)
-    .map(s => `<option value="${esc(s._imo)}"${s._imo === imo ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
-  const go = () => { const q = new URLSearchParams(); q.set('period', $('#mapsPeriod').value); if ($('#mapsShip').value) q.set('imo', $('#mapsShip').value); location.hash = `#private/maps?${q}`; };
-  $('#mapsPeriod').onchange = go; $('#mapsShip').onchange = go;
-  await loaded;
-  if (MAPS_MAP !== map) return;
-  drawMapsVoyages(map, data, period, imo);
+  const years = [...new Set(MAPS_DATA.voyages.map(x => x.year))].sort((x, y) => y - x);
+  MAPS_STATE.period ||= String(years[0] || new Date().getFullYear());
+  $('#mapsPeriod', el).innerHTML = (years.length ? years : [MAPS_STATE.period]).map(y => `<option${String(y) === MAPS_STATE.period ? ' selected' : ''}>${y}</option>`).join('');
+  $('#mapsShip', el).innerHTML = '<option value="">All</option>' + SHIPS.filter(s => s._imo)
+    .map(s => `<option value="${esc(s._imo)}"${s._imo === MAPS_STATE.imo ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+  const redraw = () => { MAPS_STATE.period = $('#mapsPeriod', el).value; MAPS_STATE.imo = $('#mapsShip', el).value; drawMapsVoyages(map, MAPS_DATA, MAPS_STATE.period, MAPS_STATE.imo); };
+  $('#mapsPeriod', el).onchange = redraw; $('#mapsShip', el).onchange = redraw;
+  if (!map.loaded()) await new Promise(resolve => map.once('load', resolve));
+  if (MAPS_MAP === map) redraw();
 }
 
 // Seferin rengi (yalnız sistemin bugün bildiğiyle): kırmızı = yakıt miktarı henüz bilinmiyor ya da geminin o dönem raporu
@@ -9992,6 +9993,9 @@ function drawMapsVoyages(map, data, period, imo) {
     if (a && b && v.departurePort !== v.arrivalPort)
       lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [a, b] }, properties: { color: MAPS_COLOR[st.color] } });
   }
+  MAPS_MARKERS.forEach(m => m.remove()); MAPS_MARKERS = [];
+  if (map.getLayer('voyages')) map.removeLayer('voyages');
+  if (map.getSource('voyages')) map.removeSource('voyages');
   map.addSource('voyages', { type: 'geojson', data: { type: 'FeatureCollection', features: lines } });
   map.addLayer({ id: 'voyages', type: 'line', source: 'voyages', paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.85 } });
   // limanlar: ad ve ziyaret sayısı (HTML işaret; yazı tipi gerekmez); halka limandaki en kötü durumun rengi
@@ -10003,7 +10007,7 @@ function drawMapsVoyages(map, data, period, imo) {
     el.className = 'maps-port';
     el.innerHTML = c.n ? `<b style="border-color:${MAPS_COLOR[c.worst]}">${c.n}</b><span>${esc(p.name)}</span>` : `<i></i><span>${esc(p.name)}</span>`;
     el.title = `${p.name} (${code}): ${c.n} port call(s)`;
-    new MAPLIBRE.Marker({ element: el, anchor: 'left', offset: [-11, 0] }).setLngLat(pos).addTo(map);
+    MAPS_MARKERS.push(new MAPLIBRE.Marker({ element: el, anchor: 'left', offset: [-11, 0] }).setLngLat(pos).addTo(map));
     bounds.push(pos);
   }
   for (const f of lines) bounds.push(...f.geometry.coordinates);
@@ -10018,16 +10022,17 @@ function drawMapsVoyages(map, data, period, imo) {
   if (note) { note.hidden = !miss.length; note.textContent = miss.length ? `Not on the map (no coordinates): ${miss.join(', ')}` : ''; }
 }
 
-const ROLE_RENDER = { maps: renderMaps, ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
   document.querySelectorAll('header.top').forEach(h => h.classList.remove('navopen'));
-  closeMaps();   // harita nesnesi React bileşeni değil: sayfa değişince elle kaldırılır
   // adresin "?" sonrası (harita süzgeçleri) bölüm adına karışmaz; sorgu MAP_QUERY'den okunur
   const [hashPath, hashQuery = ''] = location.hash.replace(/^#/, '').split('?');
   MAP_QUERY = new URLSearchParams(hashQuery);
   const parts = (hashPath || ROLES[state.role].home.replace(/^#/, '')).split('/');
+  // harita nesnesi React bileşeni değil: FİLOM listesinden çıkınca elle kaldırılır
+  if (parts[1] !== 'myfleet' || parts[2]) closeMaps();
   // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir
   if (parts[0] !== 'public' && !CURRENT_ME) { location.replace('#public/login'); return; }
   // H77: sunucuya istek atmayan ekranlarda da oturum düşmüşse giriş ekranına dönülür

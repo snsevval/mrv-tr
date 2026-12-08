@@ -2441,3 +2441,7 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .maps-filters { background: #e6ecef; border: 1px solid #d3dde2; border-bottom: 0; }
 .maps-filters select { width: auto; min-width: 160px; }
 .maps-port i { display: inline-block; width: 8px; height: 8px; margin: 0 5px 0 7px; border-radius: 50%; background: #0b5a7a; border: 2px solid #fff; }
+.maps-page { margin: 8px 0 10px; }
+.maps-title { color: #0b3d58; margin-right: 6px; }
+.maps-canvas { height: 420px; }
+.maps-missing { color: #777; margin-left: auto; }
