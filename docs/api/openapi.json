@@ -15784,6 +15784,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgRole"
+              }
+            ]
           }
         }
       },
@@ -19577,6 +19587,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrgRole"
+              }
+            ]
           }
         }
       },

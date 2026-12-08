@@ -11,13 +11,17 @@ using MrvTr.Infrastructure.Persistence;
 
 namespace MrvTr.Application.Configuration;
 
+/// <param name="Role">Kurum içi rol: hazırlayıcı (varsayılan), onaylayıcı ya da salt okuyucu. Kurum yöneticisi verilemez (kurumu kaydeden kişi).</param>
 public record AddUserRequest(
     string UserName, string FullName, string Password, string Email, string Telephone,
-    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications = null, string[]? Flags = null);
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications = null, string[]? Flags = null,
+    OrgRole? Role = null);
 
+/// <param name="Role">Yalnız kurum yöneticisi, başka bir kullanıcı için değiştirir; verilmezse değişmez.</param>
 public record UpdateUserRequest(
     string FullName, string? Password, string Email, string Telephone,
-    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications, string[]? Flags = null);
+    string Address, string City, string Country, string? Website, DateOnly? ExpiryDate, int[]? Notifications, string[]? Flags = null,
+    OrgRole? Role = null);
 
 /// <summary>
 /// Config > Users (THETIS): kendi kaydolmuş (kurum yöneticisi) kullanıcı, kurumu adına çalışacak
@@ -189,7 +193,7 @@ public sealed class ConfigService(UserManager<ApplicationUser> userManager, MrvT
                 var expiry = Claim(u.Id, ExpiryClaim);
                 return new
                 {
-                    u.Id, userName = u.UserName, name = u.FullName, email = u.Email,
+                    u.Id, userName = u.UserName, name = u.FullName, email = u.Email, role = u.Role.ToString(),
                     lastLogin = Claim(u.Id, LastLoginClaim), expiryDate = expiry,
                     status = Claim(u.Id, DeactivatedClaim) is not null || (expiry is not null && string.CompareOrdinal(expiry, today) < 0) ? "Inactive" : "Active",
                     deactivated = Claim(u.Id, DeactivatedClaim)?.Split('|') is [var dAt, var dBy] ? new { at = dAt, by = dBy } : null,
@@ -228,11 +232,12 @@ public sealed class ConfigService(UserManager<ApplicationUser> userManager, MrvT
             (flags, var flagError) = CheckFlags(flagOrg, req.Flags);
             if (flagError is not null) return Error.BadRequest(flagError);
         }
+        if (AssignableRoleError(req.Role) is { } roleError) return Error.BadRequest(roleError);
 
         var user = new ApplicationUser
         {
             UserName = req.UserName.Trim(), FullName = req.FullName.Trim(), Email = req.Email.Trim(), EmailConfirmed = true,
-            PhoneNumber = req.Telephone.Trim(), OrganizationId = me.OrganizationId, Role = OrgRole.Hazirlayici,
+            PhoneNumber = req.Telephone.Trim(), OrganizationId = me.OrganizationId, Role = req.Role ?? OrgRole.Hazirlayici,
         };
         var result = await userManager.CreateAsync(user, req.Password);
         if (!result.Succeeded)
@@ -252,6 +257,11 @@ public sealed class ConfigService(UserManager<ApplicationUser> userManager, MrvT
         await userManager.AddClaimsAsync(user, claims);
         return CreatedAt($"/api/config/users/{user.Id}", new { user.Id, userName = user.UserName });
     }
+
+    /// <summary>Kurum yöneticisinin verebileceği roller (rapor Tablo 40): hazırlayıcı, onaylayıcı, salt okuyucu.</summary>
+    private static string? AssignableRoleError(OrgRole? role) =>
+        role is null or OrgRole.Hazirlayici or OrgRole.Onaylayici or OrgRole.SaltOkuyucu ? null
+            : "Choose the role Preparer, Approver or Read only.";
 
     // Edit User (THETIS): kurum yöneticisi kurumundaki herkesi, "created user" yalnız kendini düzenler
     /// <summary>E2: kurum yöneticisi kendi kurumundaki kullanıcıyı pasifleştirir (kendini değil); açık oturumu düşer.</summary>
@@ -298,6 +308,14 @@ public sealed class ConfigService(UserManager<ApplicationUser> userManager, MrvT
             .Where(x => string.IsNullOrWhiteSpace(x.Item1)).Select(x => x.Item2).ToList();
         if (missing.Count > 0) return Error.BadRequest("Please fill in the mandatory fields: " + string.Join(", ", missing));
 
+        // rol: yalnız kurum yöneticisi, başka bir kullanıcının (kurum yöneticisi olmayan) rolünü değiştirir
+        if (req.Role is { } role && role != user.Role)
+        {
+            if (!admin || user.Id == me.Id || user.Role == OrgRole.KurumYoneticisi)
+                return Error.Forbidden("Only the administrator of your organisation can change the role of another user.");
+            if (AssignableRoleError(role) is { } roleError) return Error.BadRequest(roleError);
+            user.Role = role;
+        }
         user.FullName = req.FullName.Trim(); user.Email = req.Email.Trim(); user.PhoneNumber = req.Telephone.Trim();
         var update = await userManager.UpdateAsync(user);
         if (!update.Succeeded) return Error.BadRequest(string.Join(" ", update.Errors.Select(e => e.Description)));

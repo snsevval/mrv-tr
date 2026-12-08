@@ -137,5 +137,14 @@
   "Not known yet": "Henüz bilinmiyor",
   "Not calculated: the amount is not known yet. Enter it later with Actions › Edit; until then the report of this period cannot be submitted.": "Hesaplanmadı: miktar henüz bilinmiyor. Sonra İşlemler › Düzenle ile girin; o zamana kadar bu dönemin raporu gönderilemez.",
   "Fuel amount cannot be negative. Enter 0 if nothing was consumed, or leave it empty if it is not known yet.": "Yakıt miktarı eksi olamaz. Hiç tüketilmediyse 0 girin; henüz bilinmiyorsa boş bırakın.",
-  "Fuel amount is too large.": "Yakıt miktarı çok büyük."
+  "Fuel amount is too large.": "Yakıt miktarı çok büyük.",
+  "Role": "Rol",
+  "Organisation administrator": "Kurum yöneticisi",
+  "Preparer": "Hazırlayıcı",
+  "Approver": "Onaylayıcı",
+  "Read only": "Salt okuyucu",
+  "You are a preparer: you can prepare the data and the drafts. Submitting and the other binding steps are taken by an approver or the administrator of your organisation.": "Hazırlayıcısınız: verileri ve taslakları hazırlayabilirsiniz. Gönderme ve diğer bağlayıcı adımları onaylayıcı ya da kurumunuzun yöneticisi atar.",
+  "Only an approver or the administrator of your organisation can take this step. Preparers can prepare the data and the drafts.": "Bu adımı yalnız onaylayıcı ya da kurumunuzun yöneticisi atabilir. Hazırlayıcılar verileri ve taslakları hazırlar.",
+  "Only the administrator of your organisation can change the role of another user.": "Başka bir kullanıcının rolünü yalnız kurumunuzun yöneticisi değiştirebilir.",
+  "Choose the role Preparer, Approver or Read only.": "Rol olarak Hazırlayıcı, Onaylayıcı ya da Salt okuyucu seçin."
 }

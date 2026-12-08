@@ -1726,6 +1726,12 @@ const CFG_NOTIFICATIONS = [
   'One year after a MP has been set as verified and company does not acknowledge no changes or does not submit a new version',
   'System Admin changes the active accreditation status from Accredited',
 ];
+// Kurum içi roller (rapor Tablo 40): rolü kurum yöneticisi verir; hazırlayıcı hazırlar, bağlayıcı adımları onaylayıcı atar
+const ORG_ROLE_LABEL = { KurumYoneticisi: 'Organisation administrator', Hazirlayici: 'Preparer', Onaylayici: 'Approver', SaltOkuyucu: 'Read only' };
+const ASSIGNABLE_ROLES = ['Hazirlayici', 'Onaylayici', 'SaltOkuyucu'];
+// hazırlayıcıya rapor / plan ekranında: gönderme ve diğer bağlayıcı adımlar onaylayıcının
+const preparerBand = () => CURRENT_ME?.orgRole === 'Hazirlayici'
+  ? '<div class="cfg-band info role-band"><b>ℹ Info!</b> You are a preparer: you can prepare the data and the drafts. Submitting and the other binding steps are taken by an approver or the administrator of your organisation.</div>' : '';
 function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
   const edit = Boolean(user);
   const u = user || {};
@@ -1755,6 +1761,9 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
         ${ro('Entity', cfgEntity())}${ro('Last login', fmtTs(u.lastLogin))}${ro('Creation date', fmtTs(u.createdAt))}
         ${row('cuExpiry', 'Expiry date', false, `<input id="cuExpiry" type="date" value="${val(u.expiryDate)}"${self ? ' disabled' : ''}>`)}
         ${ro('Status', edit ? u.status : '')}
+        ${canManage && !(edit && (u.role === 'KurumYoneticisi' || u.id === CURRENT_ME?.userId))
+          ? row('cuRole', 'Role', true, `<select id="cuRole">${ASSIGNABLE_ROLES.map(r => `<option value="${r}"${r === (u.role || 'Hazirlayici') ? ' selected' : ''}>${ORG_ROLE_LABEL[r]}</option>`).join('')}</select>`)
+          : ro('Role', ORG_ROLE_LABEL[u.role] || u.role || '')}
         ${row('cuEmail', 'Email', true, `<input id="cuEmail" type="email" value="${val(u.email)}">`)}
         ${row('cuPhone', 'Telephone', true, `<input id="cuPhone" value="${val(u.telephone)}">`)}
         ${row('cuWeb', 'Website', false, `<input id="cuWeb" value="${val(u.website)}">`)}
@@ -1821,7 +1830,8 @@ function openCfgUser(onSaved, user, availableFlags = [], canManage = false) {
   const fail = msg => { $('[data-cu-tab="details"]', el).click(); err.textContent = msg; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); };
   const payload = () => ({ fullName: v('cuName'), password: $('#cuPass', el).value || undefined, email: v('cuEmail'),
     telephone: v('cuPhone'), address: v('cuAddr'), city: v('cuCity'), country: isFlag ? CURRENT_ME?.country || '' : v('cuCountry'), website: v('cuWeb') || undefined,
-    expiryDate: v('cuExpiry') || undefined, notifications: [...selected].sort((a, b) => a - b), ...(isFlag && !flagsLocked ? { flags: [...flagSel] } : {}) });
+    expiryDate: v('cuExpiry') || undefined, notifications: [...selected].sort((a, b) => a - b), ...(isFlag && !flagsLocked ? { flags: [...flagSel] } : {}),
+    ...($('#cuRole', el) ? { role: v('cuRole') } : {}) });
   const save = async () => {
     try {
       if (edit) await api.updateConfigUser(u.id, payload());
@@ -6616,7 +6626,7 @@ async function renderRealMonitoringPlan(imo, planId, tab) {
     `<div class="cfg-band ${lvl} mp-msg-band${lvl === 'warn' ? ' cfg-band-x' : ''}"><b>${lvl === 'err' ? '⊘ Error!' : '⚠ Warning!'}</b> ${esc(text)}${
       lvl === 'warn' ? `<button type="button" class="cfg-band-close" data-msg-x="${esc(text)}" aria-label="Close">×</button>` : ''}</div>`).join('');
   view.innerHTML = `
-  ${infoBand}${contentBands}
+  ${infoBand}${contentBands}${preparerBand()}
   <section class="detail">
     <div class="bar">
       <button class="btn" id="toFleet">MyFleet</button>
@@ -8864,7 +8874,7 @@ async function renderEmissionReportDetail(id, tab) {
     // B25: rapor oluşturulduktan sonra veri değişti — gönderim sunucuda engellenir; şirket yeniden hesaplatır
     const staleBand = report.stale ? `<div class="cfg-band warn er-stale-band"><b>⚠ Warning!</b> ${esc(report.stale)}${
       role === 'company' && report.editable ? ' <button type="button" class="btn" data-er-recalc>Recalculate report</button>' : ''}</div>` : '';
-    detail.innerHTML = `${infoBand}${staleBand}<div class="bar">
+    detail.innerHTML = `${infoBand}${staleBand}${preparerBand()}<div class="bar">
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${!ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>

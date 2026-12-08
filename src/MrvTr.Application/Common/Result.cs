@@ -65,6 +65,8 @@ public static class ErrorCodes
     public const string DuplicateReport = "duplicate_report";
     /// <summary>Faaliyetin tarihinde yürürlükte onaylı kural sürümü (rejim profili) yok; hesap yapılmadı.</summary>
     public const string RuleVersionMissing = "rule_version_missing";
+    /// <summary>İşlem onaylayıcı ya da kurum yöneticisi ister; kullanıcı hazırlayıcı.</summary>
+    public const string ApproverRequired = "approver_required";
 
     public static string For(ErrorKind kind) => kind switch
     {

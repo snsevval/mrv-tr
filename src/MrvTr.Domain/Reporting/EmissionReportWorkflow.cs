@@ -91,6 +91,12 @@ public static class EmissionReportWorkflow
     public static bool TryNext(EmissionReportStatus from, ErTrigger trigger, out EmissionReportStatus to)
         => Map.TryGetValue((from, trigger), out to);
 
+    /// <summary>
+    /// Onaylayıcı (ya da kurum yöneticisi) ister mi: raporu bir sonraki aşamaya taşıyan bağlayıcı her işlem — gönderme, revizyon açma,
+    /// doğrulama sonucu, idareye sunma, ek bilgi talebi / yanıtı, idari karar. Doğrulamaya başlamak hazırlayıcıya (incelemeci) açık.
+    /// </summary>
+    public static bool RequiresApprover(ErTrigger t) => t != ErTrigger.DogrulamayaBasla;
+
     public static IEnumerable<ErTrigger> TriggersFrom(EmissionReportStatus from)
         => Map.Keys.Where(k => k.From == from).Select(k => k.Trigger);
 

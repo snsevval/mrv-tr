@@ -71,12 +71,12 @@ public sealed class ReportTransitionService(MrvTrDbContext db, ReportAccess acce
 
         var step = EmissionReportWorkflow.StepCode(report.Status, trigger);
 
-        async Task<Result<EmissionReport>> Reject(ErrorKind kind, string message, string recordedNote)
+        async Task<Result<EmissionReport>> Reject(ErrorKind kind, string message, string recordedNote, string? code = null)
         {
             db.EmissionReportEvents.Add(Event(report, report.Status, report.Status, trigger, step, org, actor.User, true, recordedNote));
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
-            return new Error(kind, message, Recorded: true);
+            return new Error(kind, message, Recorded: true, Code: code);
         }
 
         // 1) Aktör yetkisi: doğru kurum türü + geçerli ilişki
@@ -91,6 +91,9 @@ public sealed class ReportTransitionService(MrvTrDbContext db, ReportAccess acce
         };
         if (!authorized)
             return await Reject(ErrorKind.Forbidden, "You are not authorised to perform this action.", note ?? "Unauthorised actor.");
+        // kurum içi rol: bağlayıcı adımı hazırlayıcı atamaz (onaylayıcı / kurum yöneticisi)
+        if (EmissionReportWorkflow.RequiresApprover(trigger) && !actor.CanApprove)
+            return await Reject(ErrorKind.Forbidden, Actor.ApproverRequiredMessage, note ?? "Preparer: approver required.", ErrorCodes.ApproverRequired);
 
         if (trigger is ErTrigger.Dogrula or ErTrigger.OlumsuzSonucla && !await access.ReportVerifierAccredited(report, org.Id))
             return await Reject(ErrorKind.Forbidden,

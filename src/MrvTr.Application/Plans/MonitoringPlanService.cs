@@ -527,6 +527,10 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         if (!authorized)
             return await Reject(plan, trigger, org, user, ErrorKind.Forbidden,
                 "You are not authorised to perform this action.", note ?? "Unauthorised actor.");
+        // kurum içi rol: bağlayıcı adımı hazırlayıcı atamaz (onaylayıcı / kurum yöneticisi)
+        if (MonitoringPlanWorkflow.RequiresApprover(trigger) && !actor.CanApprove)
+            return await Reject(plan, trigger, org, user, ErrorKind.Forbidden, Actor.ApproverRequiredMessage,
+                note ?? "Preparer: approver required.", ErrorCodes.ApproverRequired);
 
         // H32: boş plan doğrulayıcıya gönderilmez — en az bir emisyon kaynağı (MRV) gerekir
         if (trigger == MpTrigger.DogrulayiciyaGonder && plan.Regime == Regime.Mrv
@@ -560,11 +564,11 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
 
     /// <summary>İzinsiz/geçersiz geçiş: durum DEĞİŞMEZ; yalnız Rejected=true olayı eklenir (denetim izi).</summary>
     private async Task<Result<object>> Reject(MonitoringPlan plan, MpTrigger trigger, Organization org,
-        ApplicationUser user, ErrorKind kind, string message, string note)
+        ApplicationUser user, ErrorKind kind, string message, string note, string? code = null)
     {
         db.MonitoringPlanEvents.Add(Event(plan, plan.Status, plan.Status, trigger.ToString(), org, user, true, note));
         await db.SaveChangesAsync();
-        return new Error(kind, message, Recorded: true);
+        return new Error(kind, message, Recorded: true, Code: code);
     }
 
     // ===================== Görüntüleme (rol-süzülü) =====================
@@ -647,7 +651,10 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
             plan.CreationDate ?? TurkeyTime.DateOf(plan.CreatedAt),
             string.IsNullOrEmpty(plan.SectionsJson) ? null : System.Text.Json.JsonDocument.Parse(plan.SectionsJson).RootElement,
             documentVersions, equipment, [.. sources], canEditEquipment, companyName, verifierName,
-            [.. MonitoringPlanWorkflow.TriggersFrom(plan.Status).Select(t => t.ToString())],
+            // hazırlayıcıya bağlayıcı adımlar sunulmaz (sunucu ayrıca reddeder)
+            [.. MonitoringPlanWorkflow.TriggersFrom(plan.Status)
+                .Where(t => !MonitoringPlanWorkflow.RequiresApprover(t) || user.Role is OrgRole.KurumYoneticisi or OrgRole.Onaylayici)
+                .Select(t => t.ToString())],
             MonitoringPlanWorkflow.IsTerminal(plan.Status),
             [.. plan.Events.OrderBy(e => e.At).Select(e => new PlanEventView(e.FromStatus, e.ToStatus, e.Trigger, e.ActorOrgType,
                 e.ActorOrgName, e.Rejected, e.Note, e.At,

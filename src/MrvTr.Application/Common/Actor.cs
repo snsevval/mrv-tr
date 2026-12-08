@@ -16,4 +16,14 @@ public sealed record Actor(ApplicationUser User, Organization Organization, stri
     public OrganizationType OrganizationType => Organization.Type;
     /// <summary>Salt okuyucu rolü hiçbir kaydı değiştiremez.</summary>
     public bool IsReadOnly => User.Role == OrgRole.SaltOkuyucu;
+    /// <summary>
+    /// Onaylayabilir mi (rapor Tablo 40–41: kurum içi roller): belgeyi bir sonraki aşamaya taşıyan bağlayıcı işlemleri (gönderme, idareye
+    /// sunma, revizyon açma, doğrulama sonucu, idari karar, ICB) yalnız onaylayıcı ya da kurum yöneticisi yapar; hazırlayıcı veriyi ve
+    /// taslakları hazırlar.
+    /// </summary>
+    public bool CanApprove => User.Role is OrgRole.KurumYoneticisi or OrgRole.Onaylayici;
+
+    /// <summary>Hazırlayıcı onaylayıcı işlemi denediğinde dönen açıklama.</summary>
+    public const string ApproverRequiredMessage =
+        "Only an approver or the administrator of your organisation can take this step. Preparers can prepare the data and the drafts.";
 }

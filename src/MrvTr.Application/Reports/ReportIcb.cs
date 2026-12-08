@@ -86,6 +86,8 @@ public sealed class ReportIcb(MrvTrDbContext db, ReportAccess access)
     {
         var (report, who, entity, error) = await EditorAsync(actor, id);
         if (error is not null) return error;
+        // ICB belgesi bağlayıcıdır: girdileri hazırlayıcı hazırlar, belgeyi onaylayıcı üretir
+        if (!actor.CanApprove) return Error.Forbidden(Actor.ApproverRequiredMessage, ErrorCodes.ApproverRequired);
         if (report!.Status != EmissionReportStatus.Dogrulandi
             || !await db.VerificationReports.AnyAsync(v => v.ReportId == id && v.Status == VerificationReportStatus.Satisfactory))
             return Error.Conflict("The Initial Compliance Balance can only be generated when the FuelEU Report and its Verification Report are Satisfactory.");

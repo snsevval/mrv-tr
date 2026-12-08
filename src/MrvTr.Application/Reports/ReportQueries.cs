@@ -139,6 +139,8 @@ public sealed class ReportQueries(MrvTrDbContext db, ReportAccess access, Report
                 .Where(t => EmissionReportWorkflow.ActorFor(t) == org.Type)
                 .Where(t => org.Type != OrganizationType.YetkiliIdare || string.IsNullOrWhiteSpace(org.Country))
                 .Where(t => t != ErTrigger.EkBilgiYanitla || infoRequestOpen)
+                // hazırlayıcıya bağlayıcı adımlar sunulmaz (sunucu ayrıca reddeder)
+                .Where(t => !EmissionReportWorkflow.RequiresApprover(t) || user.Role is OrgRole.KurumYoneticisi or OrgRole.Onaylayici)
                 .Select(t => t.ToString()).ToList(),
             infoRequestOpen,
             Events: r.Events.OrderBy(e => e.At).Select(e => new ReportEventItem(
