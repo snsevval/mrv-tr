@@ -67,7 +67,7 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
             .OrderByDescending(r => r.CompanyId == org.Id).ThenBy(r => r.CreatedAt)
             .Select(r => new { r.Id, r.CompanyId }).FirstOrDefaultAsync(token);
         if (duplicate is not null)
-            return new Error(ErrorKind.Conflict, "A report already exists for this ship, regime and period.",
+            return new Error(ErrorKind.Conflict, "A report already exists for this ship, regime and period.", Code: ErrorCodes.DuplicateReport,
                 Extra: new Dictionary<string, object?> { ["reportId"] = duplicate.CompanyId == org.Id ? duplicate.Id : null });
 
         decimal total;
@@ -141,7 +141,7 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
         // The conditional delete also protects a draft which is submitted concurrently.
         var deleted = await reports.Where(r => r.Status == EmissionReportStatus.Taslak || r.Status == EmissionReportStatus.DuzeltmeIstendi)
             .ExecuteDeleteAsync(token);
-        if (deleted == 0) return Error.Conflict("Only an emission report in Draft or Under Revision status can be deleted.");
+        if (deleted == 0) return Error.Conflict("Only an emission report in Draft or Under Revision status can be deleted.", ErrorCodes.RecordLocked);
         // Toplu silme değişiklik izleyicisinden geçmez: denetim izine açıkça yazılır
         db.AuditEntries.Add(new AuditEntry
         {
@@ -162,7 +162,7 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
         if (!IsCompanyWriter(actor)) return Error.Forbidden();
         var report = await db.EmissionReports.FirstOrDefaultAsync(r => r.Id == id && r.CompanyId == actor.Organization.Id, token);
         if (report is null) return Error.NotFound();
-        if (!report.IsEditable) return Error.Conflict("Only a report in Draft or Under Revision status can be recalculated.");
+        if (!report.IsEditable) return Error.Conflict("Only a report in Draft or Under Revision status can be recalculated.", ErrorCodes.RecordLocked);
         var (reason, current) = await content.StaleAsync(report, token);
         if (current is null) return Error.Conflict(reason ?? "The report total could not be recalculated.");
         report.Total = current.Value;
@@ -177,7 +177,7 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
         if (!IsCompanyWriter(actor)) return Error.Forbidden();
         var report = await db.EmissionReports.FirstOrDefaultAsync(r => r.Id == id && r.CompanyId == actor.Organization.Id, token);
         if (report is null) return Error.NotFound();
-        if (!report.IsEditable) return Error.Conflict("Only a report in Draft or Under Revision status can be edited.");
+        if (!report.IsEditable) return Error.Conflict("Only a report in Draft or Under Revision status can be edited.", ErrorCodes.RecordLocked);
         if (value.ValueKind != JsonValueKind.Object) return Error.Invalid("Content must be a JSON object.");
         var raw = value.GetRawText();
         if (raw.Length > 4_194_304) return Error.Invalid("Content is too large.");

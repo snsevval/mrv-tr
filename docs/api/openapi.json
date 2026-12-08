@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "MRV-TR API",
-    "description": "MRV-TR sunucu API'si.\r\n\r\n**Oturum:** `POST /api/auth/login` başarılı olunca `mrvtr.auth` çerezi verilir; sonraki istekler bu çerezle yapılır.\r\nOturum yoksa 401, yetki yoksa 403 döner (yönlendirme yapılmaz).\r\n\r\n**Hata biçimi:** hata yanıtlarının gövdesi `{ \"message\": \"…\" }` biçimindedir; `message` kullanıcıya gösterilebilir\r\n(İngilizce; arayüz Türkçeye çevirir). Reddedilen bir işlem denetim kaydına yazıldıysa `\"recorded\": true` eklenir.\r\nBeklenmeyen hatalarda (500) iç ayrıntı verilmez; `requestId` destek ekibinin loglarda arayacağı numaradır.\r\n\r\n**İstek numarası:** her yanıtta `X-Request-Id` başlığı vardır.\r\n\r\n**Eşzamanlı düzenleme:** emisyon raporu ve izleme planı yanıtları `ETag` başlığı taşır. Değiştiren isteklerde bu değer\r\n`If-Match` başlığıyla geri gönderilirse ve kayıt bu arada başkası tarafından değiştirildiyse istek 412 ile reddedilir.\r\n\r\n**İstek sınırı:** giriş ve kayıt / kurtarma uç noktalarında istemci adresi başına dakikalık sınır vardır (429, `Retry-After`).",
+    "description": "MRV-TR sunucu API'si.\r\n\r\n**Oturum:** `POST /api/auth/login` başarılı olunca `mrvtr.auth` çerezi verilir; sonraki istekler bu çerezle yapılır.\r\nOturum yoksa 401, yetki yoksa 403 döner (yönlendirme yapılmaz).\r\n\r\n**Hata biçimi:** hata yanıtlarının gövdesi `{ \"message\": \"…\", \"code\": \"…\" }` biçimindedir; `message` kullanıcıya\r\ngösterilebilir (İngilizce; arayüz Türkçeye çevirir), `code` sabittir ve istemci kararını ona göre verir. Genel kodlar:\r\n`bad_request` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `invalid` (422),\r\n`rate_limited` (429), `server_error` (500), `unavailable` (503). Özel kodlar: `stale_version` (kayıt bu arada değişti),\r\n`record_locked` (sunulmuş / kilitli kayıt değiştirilemez), `duplicate_report` (rapor zaten var; `reportId`). Gövdesiz\r\nhatalarda (ör. oturumsuz 401) yalnız `code` döner. Reddedilen bir işlem denetim kaydına yazıldıysa `\"recorded\": true` eklenir.\r\nBeklenmeyen hatalarda (500) iç ayrıntı verilmez; `requestId` destek ekibinin loglarda arayacağı numaradır.\r\n\r\n**İstek numarası:** her yanıtta `X-Request-Id` başlığı vardır.\r\n\r\n**Eşzamanlı düzenleme:** emisyon raporu ve izleme planı yanıtları `ETag` başlığı taşır. Değiştiren isteklerde bu değer\r\n`If-Match` başlığıyla geri gönderilirse ve kayıt bu arada başkası tarafından değiştirildiyse istek 412 ile reddedilir.\r\n\r\n**İstek sınırı:** giriş ve kayıt / kurtarma uç noktalarında istemci adresi başına dakikalık sınır vardır (429, `Retry-After`).",
     "version": "v1"
   },
   "paths": {
@@ -15421,13 +15421,17 @@
       },
       "ErrorResponse": {
         "required": [
-          "message"
+          "code"
         ],
         "type": "object",
         "properties": {
           "message": {
             "type": "string",
             "description": "Kullanıcıya gösterilebilecek açıklama."
+          },
+          "code": {
+            "type": "string",
+            "description": "Sabit hata kodu (ör. not_found, invalid, stale_version, record_locked)."
           },
           "recorded": {
             "type": "boolean",

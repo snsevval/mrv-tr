@@ -110,14 +110,14 @@ public sealed partial class FleetService
         var sourceIds = req.SourceIds?.Distinct().ToArray() ?? [];
         var sources = await GetAnnualSourcesAsync(shipId, companyId, req.FromDate, req.ToDate, sourceIds, token);
         if (sources.Count != sourceIds.Length)
-            return Error.Conflict("The selected activity records have changed. Run the automatic fill again.");
+            return Error.Conflict("The selected activity records have changed. Run the automatic fill again.", ErrorCodes.StaleVersion);
 
         var details = await BuildAnnualDetailsAsync(
             req.Period, req.FromDate, req.ToDate, req.Partial, req.DiscriminateIce, sources, manualRows, token);
         var excluded = (req.ExcludedSourceKeys ?? []).ToHashSet(StringComparer.Ordinal);
         var availableSourceKeys = details.Rows.Where(row => !row.Manual).Select(row => row.SourceKey!).ToHashSet(StringComparer.Ordinal);
         if (!excluded.IsSubsetOf(availableSourceKeys))
-            return Error.Conflict("The selected emission lines have changed. Run the automatic fill again.");
+            return Error.Conflict("The selected emission lines have changed. Run the automatic fill again.", ErrorCodes.StaleVersion);
 
         details = details with
         {
@@ -163,7 +163,7 @@ public sealed partial class FleetService
 
         if (await db.EmissionReports.AnyAsync(report => report.ShipId == shipId && report.CompanyId == companyId &&
                 report.Regime == Regime.Mrv && report.Period == period.Value, token))
-            return Error.Conflict("An MRV emission report is linked to this annual record.");
+            return Error.Conflict("An MRV emission report is linked to this annual record.", ErrorCodes.RecordLocked);
 
         await records.ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);

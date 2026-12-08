@@ -5,25 +5,21 @@ namespace MrvTr.Api.Hosting;
 
 /// <summary>
 /// Servis katmanının sonucunu HTTP yanıtına çevirir — "garson" ile "mutfak" arasındaki tek köprü.
-/// Yanıt biçimi arayüzün beklediğiyle aynıdır: { message } ya da reddedilen deneme kaydedildiyse { message, recorded: true }.
+/// Yanıt biçimi: { message, code } (mesajı olmayan hatada yalnız code); reddedilen deneme kaydedildiyse recorded: true.
 /// </summary>
 public static class ResultHttp
 {
     public static IActionResult ToHttp(this Error error, ControllerBase c)
     {
-        object? body = null;
-        if (error.Message is not null)
-        {
-            var fields = new Dictionary<string, object?> { ["message"] = error.Message };
-            if (error.Recorded) fields["recorded"] = true;
-            foreach (var (key, value) in error.Extra ?? new Dictionary<string, object?>()) fields[key] = value;
-            body = fields;
-        }
+        // { message, code } — mesajı olmayan hatada yalnız kod; reddedilen deneme kaydedildiyse recorded, ek alanlar (ör. reportId)
+        var body = new Dictionary<string, object?>();
+        if (error.Message is not null) body["message"] = error.Message;
+        body["code"] = error.ResolvedCode;
+        if (error.Recorded) body["recorded"] = true;
+        foreach (var (key, value) in error.Extra ?? new Dictionary<string, object?>()) body[key] = value;
         return (error.Kind, body) switch
         {
-            (ErrorKind.NotFound, null) => c.NotFound(),
             (ErrorKind.NotFound, _) => c.NotFound(body),
-            (ErrorKind.Forbidden, null) => c.Forbid(),
             (ErrorKind.Forbidden, _) => c.StatusCode(StatusCodes.Status403Forbidden, body),
             (ErrorKind.Conflict, _) => c.StatusCode(StatusCodes.Status409Conflict, body),
             (ErrorKind.Invalid, _) => c.StatusCode(StatusCodes.Status422UnprocessableEntity, body),

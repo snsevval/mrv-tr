@@ -49,7 +49,9 @@ public class ConcurrencyTests(PostgresApiFactory factory) : IClassFixture<Postgr
         // Mehmet eski sürüm üzerinden kaydetmeye çalışır → 412, Ayşe'nin değişikliği yerinde
         var stale = await mehmet.SendAsync(Put(url, new { note = "Mehmet" }, opened));
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
-        Assert.Contains(Concurrency.ChangedMessage, await stale.Content.ReadAsStringAsync());
+        var staleBody = JsonDocument.Parse(await stale.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(Concurrency.ChangedMessage, staleBody.GetProperty("message").GetString());
+        Assert.Equal("stale_version", staleBody.GetProperty("code").GetString());
         var content = JsonDocument.Parse(await ayse.GetStringAsync($"/api/emission-reports/{id}")).RootElement.GetProperty("content");
         Assert.Equal("Ayşe", content.GetProperty("note").GetString());
 

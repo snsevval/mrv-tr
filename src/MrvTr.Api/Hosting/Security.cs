@@ -40,7 +40,7 @@ public static class Security
             {
                 if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
                     ctx.HttpContext.Response.Headers.RetryAfter = ((int)retry.TotalSeconds).ToString();
-                await ctx.HttpContext.Response.WriteAsJsonAsync(new { message = TooManyRequestsMessage }, token);
+                await ctx.HttpContext.Response.WriteAsJsonAsync(new { message = TooManyRequestsMessage, code = MrvTr.Application.Common.ErrorCodes.RateLimited }, token);
             };
             o.AddPolicy(LoginPolicy, ctx => PerClientPerMinute(ctx, LoginPolicy, defaultLimit: 20));
             o.AddPolicy(SensitivePolicy, ctx => PerClientPerMinute(ctx, SensitivePolicy, defaultLimit: 5));

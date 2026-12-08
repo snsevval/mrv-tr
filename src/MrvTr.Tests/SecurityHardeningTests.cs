@@ -81,6 +81,7 @@ public class SecurityHardeningTests(PostgresApiFactory factory) : IClassFixture<
         Assert.True(last.Headers.Contains("Retry-After"));
         using var body = JsonDocument.Parse(await last.Content.ReadAsStringAsync());
         Assert.Equal(Security.TooManyRequestsMessage, body.RootElement.GetProperty("message").GetString());
+        Assert.Equal("rate_limited", body.RootElement.GetProperty("code").GetString());
     }
 
     [Fact]

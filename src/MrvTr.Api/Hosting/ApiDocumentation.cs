@@ -22,8 +22,12 @@ public static partial class ApiDocumentation
         **Oturum:** `POST /api/auth/login` başarılı olunca `mrvtr.auth` çerezi verilir; sonraki istekler bu çerezle yapılır.
         Oturum yoksa 401, yetki yoksa 403 döner (yönlendirme yapılmaz).
 
-        **Hata biçimi:** hata yanıtlarının gövdesi `{ "message": "…" }` biçimindedir; `message` kullanıcıya gösterilebilir
-        (İngilizce; arayüz Türkçeye çevirir). Reddedilen bir işlem denetim kaydına yazıldıysa `"recorded": true` eklenir.
+        **Hata biçimi:** hata yanıtlarının gövdesi `{ "message": "…", "code": "…" }` biçimindedir; `message` kullanıcıya
+        gösterilebilir (İngilizce; arayüz Türkçeye çevirir), `code` sabittir ve istemci kararını ona göre verir. Genel kodlar:
+        `bad_request` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `invalid` (422),
+        `rate_limited` (429), `server_error` (500), `unavailable` (503). Özel kodlar: `stale_version` (kayıt bu arada değişti),
+        `record_locked` (sunulmuş / kilitli kayıt değiştirilemez), `duplicate_report` (rapor zaten var; `reportId`). Gövdesiz
+        hatalarda (ör. oturumsuz 401) yalnız `code` döner. Reddedilen bir işlem denetim kaydına yazıldıysa `"recorded": true` eklenir.
         Beklenmeyen hatalarda (500) iç ayrıntı verilmez; `requestId` destek ekibinin loglarda arayacağı numaradır.
 
         **İstek numarası:** her yanıtta `X-Request-Id` başlığı vardır.
@@ -55,10 +59,11 @@ public static partial class ApiDocumentation
                 document.Components.Schemas[ErrorSchema] = new OpenApiSchema
                 {
                     Type = JsonSchemaType.Object,
-                    Required = new HashSet<string> { "message" },
+                    Required = new HashSet<string> { "code" },
                     Properties = new Dictionary<string, IOpenApiSchema>
                     {
                         ["message"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "Kullanıcıya gösterilebilecek açıklama." },
+                        ["code"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "Sabit hata kodu (ör. not_found, invalid, stale_version, record_locked)." },
                         ["recorded"] = new OpenApiSchema { Type = JsonSchemaType.Boolean, Description = "Reddedilen deneme denetim kaydına yazıldı." },
                         ["requestId"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "Yalnız 500'de: loglarda aranacak istek numarası." },
                     },

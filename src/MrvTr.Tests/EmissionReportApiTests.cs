@@ -228,5 +228,10 @@ public class EmissionReportApiTests(PostgresApiFactory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.Created, a.StatusCode);
         var b = await sirket.PostAsJsonAsync("/api/emission-reports", new { imo = "9127459", regime = "Mrv", period = 2026 });
         Assert.Equal(HttpStatusCode.Conflict, b.StatusCode);
+        // sabit hata kodu ve mevcut raporun kimliği
+        var body = System.Text.Json.JsonDocument.Parse(await b.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("duplicate_report", body.GetProperty("code").GetString());
+        Assert.Equal(System.Text.Json.JsonDocument.Parse(await a.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString(),
+            body.GetProperty("reportId").GetString());
     }
 }

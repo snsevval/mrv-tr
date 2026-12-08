@@ -197,7 +197,7 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         if (plan is null) return Error.NotFound();
         if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Error.Forbidden();
         if (!EquipmentIsEditable(plan.Status))
-            return Error.Conflict("This monitoring plan no longer allows equipment or emission source changes.");
+            return Error.Conflict("This monitoring plan no longer allows equipment or emission source changes.", ErrorCodes.RecordLocked);
 
         var result = await edit(plan);
         if (db.ChangeTracker.HasChanges())
@@ -448,7 +448,7 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
         if (plan is null) return Error.NotFound();
         if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Error.Forbidden();
-        if (!EquipmentIsEditable(plan.Status)) return Error.Conflict("Only a plan in Draft or Under Revision status can be edited.");
+        if (!EquipmentIsEditable(plan.Status)) return Error.Conflict("Only a plan in Draft or Under Revision status can be edited.", ErrorCodes.RecordLocked);
         if (!SectionKey.IsMatch(key)) return Error.BadRequest("Invalid section.");
         if (value.ValueKind is not (System.Text.Json.JsonValueKind.Object or System.Text.Json.JsonValueKind.Array))
             return Error.BadRequest("Invalid section content.");
@@ -472,7 +472,7 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
         var plan = await db.MonitoringPlans.FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == org.Id);
         if (plan is null) return Error.NotFound();
         if (!await HasActiveResponsibility(plan.ShipId, org.Id, plan.Regime)) return Error.Forbidden();
-        if (!EquipmentIsEditable(plan.Status)) return Error.Conflict("Only a plan in Draft or Under Revision status can be edited.");
+        if (!EquipmentIsEditable(plan.Status)) return Error.Conflict("Only a plan in Draft or Under Revision status can be edited.", ErrorCodes.RecordLocked);
         if (body.CreationDate > TurkeyTime.Today) return Error.Invalid("Creation date cannot be in the future.");
         plan.CreationDate = body.CreationDate;
         plan.UpdatedAt = DateTime.UtcNow;

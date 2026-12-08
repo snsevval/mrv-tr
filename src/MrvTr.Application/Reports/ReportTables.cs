@@ -102,7 +102,7 @@ public sealed class ReportTables(MrvTrDbContext db, ReportAccess access)
                 SELECT * FROM "MonitoringPlans" WHERE "Id" = {planId.Value} FOR SHARE
                 """).AsNoTracking().FirstOrDefaultAsync(token);
             if (plan is null || plan.Status == MonitoringPlanStatus.GuncelligiYitirdi)
-                return Error.Conflict("The monitoring plan changed. Please try loading its tables again.");
+                return Error.Conflict("The monitoring plan changed. Please try loading its tables again.", ErrorCodes.StaleVersion);
 
             var planEquipment = await db.MeasurementEquipment.AsNoTracking()
                 .Where(item => item.MonitoringPlanId == planId).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
@@ -161,7 +161,7 @@ public sealed class ReportTables(MrvTrDbContext db, ReportAccess access)
             """).FirstOrDefaultAsync(token);
         if (report is null) return Error.NotFound();
         if (!await access.HasReportResponsibility(report, org.Id)) return Error.Forbidden();
-        if (!report.IsEditable) return Error.Conflict("This emission report no longer allows equipment or emission source changes.");
+        if (!report.IsEditable) return Error.Conflict("This emission report no longer allows equipment or emission source changes.", ErrorCodes.RecordLocked);
 
         var result = await edit(report);
         if (!result.IsSuccess) return result;

@@ -761,7 +761,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         // Bağlı yakıt ve hesap satırları FK cascade ile aynı işlemde silinir. Girdi anlık görüntüleri korunur.
         var deleted = await deletable.ExecuteDeleteAsync();
         if (deleted != ids.Length)
-            return Error.Conflict("At least one of the selected records is linked to a report or has changed. No records were deleted.");
+            return Error.Conflict("At least one of the selected records is linked to a report or has changed. No records were deleted.", ErrorCodes.RecordLocked);
 
         await transaction.CommitAsync();
         return Ok(new { deleted });
@@ -795,7 +795,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         await using var transaction = await db.Database.BeginTransactionAsync();
         var deleted = await deletable.ExecuteDeleteAsync();
         if (deleted != ids.Length)
-            return Error.Conflict("At least one of the selected records is linked to a report or has changed. No records were deleted.");
+            return Error.Conflict("At least one of the selected records is linked to a report or has changed. No records were deleted.", ErrorCodes.RecordLocked);
 
         await transaction.CommitAsync();
         return Ok(new { deleted });
