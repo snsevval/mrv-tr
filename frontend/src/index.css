@@ -2484,3 +2484,5 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .maps-tbl th { background: var(--band); color: var(--text); text-align: left; font-weight: 700; border-bottom: 1px solid var(--strong-line); }
 .maps-tbl td { border-bottom: 1px solid var(--row-line); }
 .maps-tbl tbody tr:hover { background: var(--row-hover); }
+/* seçili seferin limanları: sade yuvarlak nokta (rolü yanındaki yazı söyler) */
+.mk-port { width: 10px; height: 10px; border-radius: 50%; background: #0b3d58; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b3d58; }

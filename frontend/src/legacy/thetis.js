@@ -9992,8 +9992,7 @@ async function renderFleetMapView() {
             <p class="maps-info">The lines show the order of the ports in the records. The actual route, live position and sailed distance are not in this version.</p>
             <label class="maps-only"><input type="checkbox" id="mapsOnly"${MAPS_STATE.onlyCalls ? ' checked' : ''}> Port calls only</label>
           </div>
-          <div class="maps-legend"><span><i class="mk mk-dep"></i>Departure</span><span><i class="mk mk-call"></i>Intermediate call</span>
-            <span><i class="mk mk-arr"></i>Arrival</span><span><i class="ln ln-sel"></i>Selected voyage</span><span><i class="ln ln-other"></i>Other voyages of the period</span></div>
+          <div class="maps-legend"><span><i class="ln ln-sel"></i>Selected voyage</span><span><i class="ln ln-other"></i>Other voyages of the period</span></div>
           <p class="maps-missing" id="mapsMissing" hidden></p>
         </div>
         <aside class="maps-panel" id="mapsPanel"></aside>
@@ -10102,7 +10101,7 @@ function drawFleetMap() {
     sel.calls.forEach((c, i) => {
       if (MAPS_STATE.onlyCalls && c.role !== 'call') return;
       const p = at(c.code); if (!p) return;
-      marker(p, `<i class="mk mk-${c.role}"></i><span>${esc(name(c.code))} · ${esc(i18n(MAPS_ROLE[c.role]))}</span>`,
+      marker(p, `<i class="mk mk-port"></i><span>${esc(name(c.code))} · ${esc(i18n(MAPS_ROLE[c.role]))}</span>`,
         `role${MAPS_STATE.call === i ? ' on' : ''}`, () => { MAPS_STATE.call = i; drawFleetMap(); });
       bounds.push(p);
     });
@@ -10133,7 +10132,7 @@ function renderMapsPanel(inP, sel) {
   const year = String(sel.start.getUTCFullYear());
   const rep = (sel.ship._ers || []).find(r => String(r.period) === year) || (sel.ship._feus || []).find(r => String(r.period) === year);
   const back = `<button type="button" class="maps-back" data-back>‹ ${esc(head)}: ${esc(i18n('voyages'))} (${inP.length})</button>`;
-  const roleCell = c => `<i class="mk mk-${c.role}"></i> ${esc(i18n(MAPS_ROLE[c.role]))}`;
+  const roleCell = c => esc(i18n(MAPS_ROLE[c.role]));
   if (MAPS_STATE.call != null && sel.calls[MAPS_STATE.call]) {
     const i = MAPS_STATE.call, c = sel.calls[i], prev = sel.calls[i - 1], next = sel.calls[i + 1];
     const local = d => d && c.code.startsWith('TR') ? ` · ${i18n('local')} ${new Date(d.getTime() + 3 * 36e5).toISOString().slice(11, 16)} (TSİ)` : '';
@@ -10142,7 +10141,7 @@ function renderMapsPanel(inP, sel) {
       && (!c.arr || mapsStamp(st.departureDate, st.departureTime) >= c.arr));
     const fuel = stays.flatMap(st => st.fuels || []).filter(f => f.mass != null).reduce((t, f) => t + +f.mass, 0);
     panel.innerHTML = `<button type="button" class="maps-back" data-sefer>‹ ${esc(mapsSeferLabel(sel))}</button>
-      <h3 class="maps-ph"><i class="mk mk-${c.role}"></i> ${esc(name(c.code))} (${esc(c.code)}) · ${esc(i18n(MAPS_ROLE[c.role]))}
+      <h3 class="maps-ph">${esc(name(c.code))} (${esc(c.code)}) · ${esc(i18n(MAPS_ROLE[c.role]))}
         ${rep ? `<span class="maps-badge">${esc(erDetailStatus(rep.status))}</span>` : ''}</h3>
       <p class="maps-sub">${esc(sel.ship.name)} · ${esc(i18n('visit'))} ${i + 1} / ${sel.calls.length}</p>
       <dl class="maps-kv">
