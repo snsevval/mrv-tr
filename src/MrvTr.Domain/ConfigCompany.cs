@@ -44,7 +44,12 @@ public class StoredDocument
     public string FileName { get; set; } = "";
     public string ContentType { get; set; } = "application/octet-stream";
     public long Size { get; set; }
-    public byte[] Content { get; set; } = [];
+    /// <summary>İçerik veritabanındaysa (Storage:Documents:Provider = Database); dış depodaysa null.</summary>
+    public byte[]? Content { get; set; }
+    /// <summary>Dış depodaki anahtar (FileSystem / S3); içerik veritabanındaysa null (KK-013).</summary>
+    public string? StorageKey { get; set; }
+    /// <summary>İçeriğin SHA-256 parmak izi (küçük harf onaltılık): okurken doğrulanır, değiştirilmiş belge fark edilir.</summary>
+    public string? Sha256 { get; set; }
     public string UploadedBy { get; set; } = "";
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 }

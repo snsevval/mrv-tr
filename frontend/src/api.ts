@@ -12,6 +12,27 @@ async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   return r
 }
 
+// Eşzamanlı düzenleme koruması (sunucu: Api/Hosting/Concurrency.cs): rapor ve plan yanıtlarındaki sürüm etiketi (ETag)
+// saklanır, aynı kayda giden değişiklik isteğine "ben bu sürümü düzenliyordum" (If-Match) olarak eklenir. Kayıt bu arada
+// başkası tarafından değiştirildiyse sunucu 412 döner ve kullanıcı yenilemesi istenir; değişiklik sessizce ezilmez.
+const VERSIONED = /^\/api\/(?:emission-reports|monitoring-plans)\/([0-9a-f-]{36})(?:\/|$)/i
+const versions = new Map<string, string>()
+const nativeFetch = window.fetch.bind(window)
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin)
+  const id = url.pathname.match(VERSIONED)?.[1]?.toLowerCase()
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+  if (id && method !== 'GET' && versions.has(id)) {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    headers.set('If-Match', versions.get(id)!)
+    init = { ...init, headers }
+  }
+  const res = await nativeFetch(input, init)
+  const tag = res.headers.get('ETag')
+  if (id && tag) versions.set(id, tag)
+  return res
+}
+
 export type Workspace = 'Sirket' | 'Dogrulayici' | 'YetkiliIdare' | 'SistemYonetimi'
 export type Regime = 'Mrv' | 'Ets' | 'Dcs' | 'FuelEu'
 
@@ -565,12 +586,20 @@ const STATUS_TEXT: Record<number, string> = {
   403: 'You are not allowed to perform this action.',
   404: 'The requested record was not found or is not available to you.',
   409: 'The action could not be completed in the current status.',
+  412: 'This record was changed by someone else while you were editing it. Please reload the page and try again.',
   413: 'The file is too large.',
+  429: 'Too many attempts. Please wait a minute and try again.',
   422: 'Some values are not valid. Please check the fields and try again.',
   500: 'An unexpected error occurred. Please try again later.',
   503: 'The service is temporarily unavailable. Please try again later.',
 }
-function errorText(status: number, b: { message?: string; errors?: Record<string, string[]> } | null): string {
+type ErrorBody = { message?: string; errors?: Record<string, string[]>; requestId?: string }
+function errorText(status: number, b: ErrorBody | null): string {
+  const text = baseErrorText(status, b)
+  // Sunucu hatasında takip numarası: kullanıcı destek ekibine iletir, ilgili loglar bu numarayla bulunur
+  return status >= 500 && b?.requestId ? `${text} (Error code: ${b.requestId})` : text
+}
+function baseErrorText(status: number, b: ErrorBody | null): string {
   if (b?.message) return b.message
   if (b?.errors && typeof b.errors === 'object') {
     // ASP.NET doğrulama yanıtı: alan adları ($.departureDate → departureDate)

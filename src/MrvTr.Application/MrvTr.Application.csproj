@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MrvTr.Domain\MrvTr.Domain.csproj" />
+    <ProjectReference Include="..\MrvTr.Infrastructure\MrvTr.Infrastructure.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

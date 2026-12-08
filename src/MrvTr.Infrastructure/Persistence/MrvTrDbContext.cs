@@ -17,8 +17,11 @@ namespace MrvTr.Infrastructure.Persistence;
 /// </summary>
 public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
-    public MrvTrDbContext(DbContextOptions<MrvTrDbContext> options) : base(options)
+    private readonly AuditContext? audit;
+
+    public MrvTrDbContext(DbContextOptions<MrvTrDbContext> options, AuditContext? audit = null) : base(options)
     {
+        this.audit = audit;
     }
 
     public DbSet<Organization> Organizations => Set<Organization>();
@@ -39,6 +42,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<AccreditationStatusEvent> AccreditationStatusEvents => Set<AccreditationStatusEvent>();
     public DbSet<AccountEvent> AccountEvents => Set<AccountEvent>();
     public DbSet<UserMessage> UserMessages => Set<UserMessage>();
+    public DbSet<MrvTr.Infrastructure.Email.OutgoingEmail> OutgoingEmails => Set<MrvTr.Infrastructure.Email.OutgoingEmail>();
+    public DbSet<ScheduledNotice> ScheduledNotices => Set<ScheduledNotice>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
@@ -61,7 +66,34 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         // Config › Companies: hesap içinde Company ID (Ref) benzersiz · belgeler sahibine göre aranır
         builder.Entity<ConfigCompany>().HasIndex(c => new { c.AccountId, c.Ref }).IsUnique();
         builder.Entity<StoredDocument>().HasIndex(d => new { d.OrgId, d.OwnerType, d.OwnerKey });
+        builder.Entity<StoredDocument>().Property(d => d.StorageKey).HasMaxLength(64);
+        builder.Entity<StoredDocument>().HasIndex(d => d.StorageKey).IsUnique();
+        builder.Entity<StoredDocument>().Property(d => d.Sha256).HasMaxLength(64);
         base.OnModelCreating(builder);
+
+        // Denetim izi: kayda ve zamana göre sorgulanır
+        builder.Entity<AuditEntry>(e =>
+        {
+            e.Property(x => x.Changes).HasColumnType("jsonb");
+            e.Property(x => x.EntityType).HasMaxLength(200);
+            e.Property(x => x.EntityId).HasMaxLength(200);
+            e.Property(x => x.Action).HasMaxLength(20);
+            e.Property(x => x.RequestId).HasMaxLength(64);
+            e.HasIndex(x => new { x.EntityType, x.EntityId });
+            e.HasIndex(x => x.At);
+        });
+
+        // Zamanlanmış bildirimler: anahtar tekil (aynı hatırlatma ikinci kez gitmez)
+        builder.Entity<ScheduledNotice>(e => { e.HasKey(x => x.Key); e.Property(x => x.Key).HasMaxLength(200); });
+
+        // E-posta kuyruğu (outbox): gönderici yalnız bekleyenleri sırayla okur
+        builder.Entity<MrvTr.Infrastructure.Email.OutgoingEmail>(e =>
+        {
+            e.Property(x => x.To).HasMaxLength(320);
+            e.Property(x => x.Subject).HasMaxLength(1000);
+            e.Property(x => x.LastError).HasMaxLength(1000);
+            e.HasIndex(x => new { x.SentAt, x.NextAttemptAt });
+        });
 
         builder.Entity<Organization>(e =>
         {
@@ -84,6 +116,20 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.ShipType).HasMaxLength(100);
             e.Property(x => x.Flag).HasMaxLength(100);
+            // Künye (KK-011). Uzunluklar arayüz sınırlarının iki katı: eski JSON'dan aktarılan değer kırpılmasın
+            foreach (var (name, max) in new (string, int)[]
+            {
+                (nameof(Ship.PortOfRegistry), 200), (nameof(Ship.HomePort), 200), (nameof(Ship.PscShipType), 200),
+                (nameof(Ship.ClassificationSociety), 200), (nameof(Ship.IceClass), 100), (nameof(Ship.TechnicalEfficiencyType), 20),
+                (nameof(Ship.OtherCharacteristics), 4000), (nameof(Ship.OwnerNumber), 40), (nameof(Ship.OwnerName), 400),
+                (nameof(Ship.OwnerTaxNumber), 80), (nameof(Ship.OwnerContactPerson), 200), (nameof(Ship.OwnerEmail), 200),
+                (nameof(Ship.OwnerPhone), 80), (nameof(Ship.OwnerAddress), 400), (nameof(Ship.OwnerCity), 200),
+                (nameof(Ship.OwnerCountry), 200), (nameof(Ship.OwnerPrincipalPlaceOfBusiness), 200),
+            })
+                e.Property(name).HasMaxLength(max);
+            e.Property(x => x.GrossTonnage).HasPrecision(12, 2);
+            e.Property(x => x.Deadweight).HasPrecision(12, 2);
+            e.Property(x => x.TechnicalEfficiencyValue).HasPrecision(12, 4);
         });
 
         builder.Entity<UserRegistration>(e =>
@@ -369,5 +415,21 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.FullName).HasMaxLength(200);
         });
+    }
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    // Genel denetim izi: her kayıtta değişiklikler aynı işlemle AuditEntries'e yazılır (Audit.cs). Toplu güncelleme / silme
+    // (ExecuteUpdate / ExecuteDelete) ve ham SQL değişiklik izleyicisinden geçmez; bunlar gerekiyorsa açıkça kaydedilir.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AuditEntries.AddRange(AuditTrail.Collect(ChangeTracker, audit));
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        AuditEntries.AddRange(AuditTrail.Collect(ChangeTracker, audit));
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

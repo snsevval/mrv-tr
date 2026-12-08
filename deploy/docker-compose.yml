@@ -37,8 +37,9 @@ services:
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     environment:
-      # Bu sürüm (v0) Production ortamında da DEMO_DATA ayarına uyar.
-      ASPNETCORE_ENVIRONMENT: Production
+      # Örnek verili tanıtım sunucusu Demo ortamında çalışır (Production ortamı örnek hesap oluşturmaz).
+      # kur.sh DEMO_DATA'ya göre ayarlar: true → Demo, false → Production.
+      ASPNETCORE_ENVIRONMENT: ${APP_ENVIRONMENT:-Demo}
       TZ: Europe/Istanbul
       ConnectionStrings__Default: "Host=db;Port=5432;Database=mrvtr;Username=mrvtr;Password=${DB_PASSWORD}"
       Database__MigrateOnStartup: "true"

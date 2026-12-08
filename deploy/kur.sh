@@ -41,6 +41,10 @@ url="${url%/}"
 case "$url" in https://?*) ;; *) fail "Adres https:// ile başlamalı: '$url'" ;; esac
 put PUBLIC_URL "$url"
 
+# ortam: örnek verili kurulum Demo ortamında çalışır (Production ortamı örnek hesap oluşturmaz)
+if [ "$(get DEMO_DATA)" = "true" ]; then environment=Demo; else environment=Production; fi
+if grep -q '^APP_ENVIRONMENT=' .env; then put APP_ENVIRONMENT "$environment"; else echo "APP_ENVIRONMENT=$environment" >> .env; fi
+
 port="$(get APP_PORT)"; port="${port:-8080}"
 
 say "Uygulama hazırlanıyor ve başlatılıyor (ilk kurulumda 5-15 dakika sürebilir)..."

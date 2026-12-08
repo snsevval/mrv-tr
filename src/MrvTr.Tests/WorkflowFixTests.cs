@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using MrvTr.Domain;
 using System.Net;
 using System.Net.Http.Json;
@@ -175,8 +176,8 @@ public class WorkflowFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
             b.UseSetting("Email:Smtp:EnableSsl", "false");
             b.ConfigureServices(services =>
             {
-                foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Api.Services.EmailSender)).ToList()) services.Remove(d);
-                services.AddScoped<MrvTr.Api.Services.EmailSender>();
+                foreach (var d in services.Where(d => d.ServiceType == typeof(MrvTr.Infrastructure.Email.EmailSender)).ToList()) services.Remove(d);
+                services.AddScoped<MrvTr.Infrastructure.Email.EmailSender>();
             });
         }).CreateClient();
         var r = await broken.PostAsJsonAsync("/api/registration", new

@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -25,7 +26,7 @@ public class LanguageAndDeactivationTests(PostgresApiFactory factory) : IClassFi
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MrvTrDbContext>();
         var id = await db.Users.Where(u => u.UserName == userName).Select(u => u.Id).FirstAsync();
-        return await db.UserClaims.Where(c => c.UserId == id && c.ClaimType == MrvTr.Api.Services.EmailSender.LangClaim).Select(c => c.ClaimValue).FirstOrDefaultAsync();
+        return await db.UserClaims.Where(c => c.UserId == id && c.ClaimType == MrvTr.Infrastructure.Email.EmailSender.LangClaim).Select(c => c.ClaimValue).FirstOrDefaultAsync();
     }
 
     [Fact]
@@ -117,9 +118,9 @@ public class LanguageAndDeactivationTests(PostgresApiFactory factory) : IClassFi
         Assert.Equal(JsonValueKind.Null, list.First(x => x.GetProperty("id").GetString() == id1).GetProperty("deactivatedAt").ValueKind);
     }
 
-    private sealed class ProbeSender(MrvTrDbContext db) : MrvTr.Api.Services.EmailSender(
+    private sealed class ProbeSender(MrvTrDbContext db) : MrvTr.Infrastructure.Email.EmailSender(
         new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
-        Microsoft.Extensions.Logging.Abstractions.NullLogger<MrvTr.Api.Services.EmailSender>.Instance, null, db)
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<MrvTr.Infrastructure.Email.EmailSender>.Instance, null, db)
     {
         public Task<(string lang, bool active)> Check(string email) => RecipientAsync(email);
     }

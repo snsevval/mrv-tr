@@ -1,3 +1,4 @@
+using MrvTr.Infrastructure.Email;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -136,7 +137,7 @@ public class SecurityFixTests(PostgresApiFactory factory) : IClassFixture<Postgr
 
         // B11: canlıda e-posta sunucusu yoksa kayıt "başarılı, e-postanızı kontrol edin" demez (gerçek gönderici ile)
         var prodMail = factory.WithWebHostBuilder(b => b.UseEnvironment("Production")
-            .ConfigureServices(s => s.AddScoped<MrvTr.Api.Services.EmailSender>())).CreateClient();
+            .ConfigureServices(s => s.AddScoped<MrvTr.Infrastructure.Email.EmailSender>())).CreateClient();
         var reg = await prodMail.PostAsJsonAsync("/api/registration", new
         {
             name = "Prod", email = "prod@example.com", retypeEmail = "prod@example.com", registeringAs = "Company",

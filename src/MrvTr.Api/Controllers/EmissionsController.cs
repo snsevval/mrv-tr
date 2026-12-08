@@ -1,7 +1,10 @@
-using MrvTr.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using MrvTr.Domain.Emissions;
+using MrvTr.Api.Hosting;
+using MrvTr.Api.Services;
+using MrvTr.Application.Common;
+using MrvTr.Application.Emissions;
+using static MrvTr.Application.Emissions.EmissionService;
 
 namespace MrvTr.Api.Controllers;
 
@@ -12,32 +15,15 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/emissions")]
-public class EmissionsController : ControllerBase
+public class EmissionsController(ActorResolver actors, EmissionService service) : ControllerBase
 {
-    public record FuelLineRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII);
-    public record ComputeRequest(List<FuelLineRequest> Fuels, int EtsYear, bool IceClass);
+    private async Task<IActionResult> Run(Func<Actor, Task<Result<object>>> action)
+    {
+        var (actor, error) = await actors.ResolveAsync(User, this);
+        if (error is not null) return error;
+        return (await action(actor!)).ToHttp(this);
+    }
 
     [HttpPost("compute")]
-    public IActionResult Compute(ComputeRequest req)
-    {
-        if (req.Fuels is null || req.Fuels.Count == 0)
-            return BadRequest(new { message = "At least one fuel line is required." });
-        foreach (var f in req.Fuels)
-            if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
-                return UnprocessableEntity(new { message = $"Unknown fuel type: {f.FuelKey}" });
-
-        var lines = req.Fuels.Select(f => new FuelLine(
-            f.FuelKey, f.Mass,
-            string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
-            string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
-            f.RedII)).ToList();
-
-        var year = req.EtsYear == 0 ? TurkeyTime.Today.Year : req.EtsYear;
-        return Ok(new
-        {
-            mrv = EmissionCalculator.MrvTotalCo2e(lines),       // tüm gazlar, CO₂e
-            ets = EmissionCalculator.EtsTotalCo2(lines, year, req.IceClass), // kapsam + kademe + buz
-            dcs = EmissionCalculator.DcsTotalCo2(lines),        // yalnız CO₂
-        });
-    }
+    public Task<IActionResult> Compute(ComputeRequest req) => Run(_ => Task.FromResult(service.Compute(req)));
 }

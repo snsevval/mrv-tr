@@ -1,3 +1,7 @@
+using MrvTr.Application.Messaging;
+using MrvTr.Infrastructure.Email;
+using Microsoft.AspNetCore.RateLimiting;
+using MrvTr.Api.Hosting;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,14 +26,14 @@ public class RegistrationController(
     UserManager<ApplicationUser> userManager,
     IWebHostEnvironment env,
     IConfiguration config,
-    MrvTr.Api.Services.EmailSender mail,
-    MrvTr.Api.Services.MessageBoard board,
+    MrvTr.Infrastructure.Email.EmailSender mail,
+    MrvTr.Application.Messaging.MessageBoard board,
     ILogger<RegistrationController> log) : ControllerBase
 {
-    private static readonly MrvTr.Api.Services.EmailSender.L HelpDesk = new(
-        "If you need any further support please contact MRV-TR support team through the email " + MrvTr.Api.Services.EmailSender.SupportLink,
-        "Başka bir desteğe ihtiyaç duyarsanız MRV-TR destek ekibine şu adresten ulaşabilirsiniz: " + MrvTr.Api.Services.EmailSender.SupportLink);
-    private static readonly MrvTr.Api.Services.EmailSender.L NoReply = new("This is an automatic email and replies will not be received.",
+    private static readonly MrvTr.Infrastructure.Email.EmailSender.L HelpDesk = new(
+        "If you need any further support please contact MRV-TR support team through the email " + MrvTr.Infrastructure.Email.EmailSender.SupportLink,
+        "Başka bir desteğe ihtiyaç duyarsanız MRV-TR destek ekibine şu adresten ulaşabilirsiniz: " + MrvTr.Infrastructure.Email.EmailSender.SupportLink);
+    private static readonly MrvTr.Infrastructure.Email.EmailSender.L NoReply = new("This is an automatic email and replies will not be received.",
         "Bu e-posta otomatik olarak gönderilmiştir; yanıtlar okunmaz.");
 
     private string PublicUrl => MrvTr.Api.Services.PublicUrl.Resolve(Request, config);   // B26
@@ -48,6 +52,7 @@ public class RegistrationController(
         _ => null,
     };
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost]
     public async Task<IActionResult> Register(RegisterRequest req, CancellationToken token)
     {
@@ -118,8 +123,8 @@ public class RegistrationController(
         // kayıt olan kişinin arayüz dilinde (Türkçe / İngilizce)
         var url = H(PublicUrl + link);
         bool flagState = role == OrganizationType.YetkiliIdare;
-        await mail.SendAsync(email, new("[MRV-TR] Activation link for MRV-TR registration", "[MRV-TR] MRV-TR kayıt etkinleştirme bağlantısı"),
-            new MrvTr.Api.Services.EmailSender.L(
+        await mail.SendNowAsync(email, new("[MRV-TR] Activation link for MRV-TR registration", "[MRV-TR] MRV-TR kayıt etkinleştirme bağlantısı"),
+            new MrvTr.Infrastructure.Email.EmailSender.L(
                 "<p>You have received this email because you have registered in MRV-TR. In case you have not done so, please ignore this message.</p>"
                 + $"<p>To activate your account, please click <a href=\"{url}\">here</a> and define your password.</p>"
                 // e-posta servisi bağlantıyı takip adresine çevirip bozarsa: adres düz metin olarak da (tıklanabilirliği posta istemcisi verir)
@@ -133,7 +138,7 @@ public class RegistrationController(
                 + "<p>Hesap 24 saat içinde etkinleştirilmezse kayıt otomatik olarak silinir ve bu bağlantı geçersiz olur.</p>"
                 + (flagState ? "<p><b>Bayrak Devleti hesapları kullanılmadan önce Sistem Yöneticisi tarafından onaylanır.</b></p>" : "")
                 + $"<p>{HelpDesk.Tr}<br>{NoReply.Tr}</p>"),
-            MrvTr.Api.Services.EmailSender.RequestLang(Request), token);
+            MrvTr.Infrastructure.Email.EmailSender.RequestLang(Request.Headers[EmailSender.LangHeader].ToString()), token);
         // B11: SMTP hatası yutulmaz — kullanıcı aktivasyon e-postasının gitmediğini öğrenir
         if (mail.LastSendFailed)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
@@ -157,6 +162,7 @@ public class RegistrationController(
             : Ok(new { name = reg.Name });
     }
 
+    [EnableRateLimiting(Security.SensitivePolicy)]
     [HttpPost("activate")]
     public async Task<IActionResult> Activate(ActivateRequest req, CancellationToken ct)
     {
@@ -195,9 +201,9 @@ public class RegistrationController(
             return UnprocessableEntity(new { message = string.Join(" ", created.Errors.Select(e => e.Description)) });
 
         await userManager.AddClaimsAsync(user, [
-            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "address", reg.Address),
-            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "city", reg.City),
-            new System.Security.Claims.Claim(ConfigController.ClaimPrefix + "country", reg.Country),
+            new System.Security.Claims.Claim(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "address", reg.Address),
+            new System.Security.Claims.Claim(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "city", reg.City),
+            new System.Security.Claims.Claim(MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "country", reg.Country),
         ]);
         reg.ActivatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -208,7 +214,7 @@ public class RegistrationController(
             foreach (var adminEmail in await db.Users.Where(u => u.Email != null
                     && db.Organizations.Any(o => o.Id == u.OrganizationId && o.Type == OrganizationType.SistemYonetimi)).Select(u => u.Email!).ToListAsync(ct))
                 await mail.SendAsync(adminEmail, new("[MRV-TR] New Flag State account pending confirmation", "[MRV-TR] Onay bekleyen yeni Bayrak Devleti hesabı"),
-                    new MrvTr.Api.Services.EmailSender.L(
+                    new MrvTr.Infrastructure.Email.EmailSender.L(
                         $"<p>{H(reg.Name)} ({H(reg.Email)}) has registered as Flag State representative of {H(reg.Country)} and activated the account.</p>"
                         + "<p>Please confirm or reject the legal mandate in Flag States.</p>",
                         $"<p>{H(reg.Name)} ({H(reg.Email)}), {H(reg.Country)} Bayrak Devleti temsilcisi olarak kayıt oldu ve hesabını etkinleştirdi.</p>"
@@ -220,17 +226,17 @@ public class RegistrationController(
         // THETIS "[THETIS-MRV] Activation confirmation for THETIS MRV"
         await mail.SendAsync(reg.Email, new("[MRV-TR] Activation confirmation for MRV-TR", "[MRV-TR] MRV-TR hesap etkinleştirme onayı"),
             reg.RegisteringAs == OrganizationType.YetkiliIdare
-                ? new MrvTr.Api.Services.EmailSender.L(
+                ? new MrvTr.Infrastructure.Email.EmailSender.L(
                     $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR as representative of a Flag state.</p>"
                     + $"<p>System Administrator has been notified to confirm your legal mandate as representative of {H(reg.Country)}'s flag(s) and you will be informed to this email address during the next days. "
                     + $"Only after confirmation, you will be granted access to the system. {HelpDesk.En}</p><p>{NoReply.En}</p>",
                     $"<p>Sayın {H(reg.Name)}</p><p>MRV-TR'de Bayrak Devleti temsilcisi olarak kayıt işleminizi tamamladınız.</p>"
                     + $"<p>{H(reg.Country)} bayrağının temsilcisi olarak yasal yetkinizin onaylanması için Sistem Yöneticisine bildirim gönderildi; sonuç önümüzdeki günlerde bu e-posta adresine bildirilecek. "
                     + $"Sisteme ancak onaydan sonra erişebilirsiniz. {HelpDesk.Tr}</p><p>{NoReply.Tr}</p>")
-                : new MrvTr.Api.Services.EmailSender.L(
+                : new MrvTr.Infrastructure.Email.EmailSender.L(
                     $"<p>Dear {H(reg.Name)}</p><p>You have successfully completed your registration process in MRV-TR. You can now log in to the system.</p><p>{HelpDesk.En}</p><p>{NoReply.En}</p>",
                     $"<p>Sayın {H(reg.Name)}</p><p>MRV-TR'de kayıt işleminizi tamamladınız. Artık sisteme giriş yapabilirsiniz.</p><p>{HelpDesk.Tr}</p><p>{NoReply.Tr}</p>"),
-            MrvTr.Api.Services.EmailSender.RequestLang(Request), ct);
+            MrvTr.Infrastructure.Email.EmailSender.RequestLang(Request.Headers[EmailSender.LangHeader].ToString()), ct);
         return Ok(new { message = "Your password has been recorded and your account is now activated." });
     }
 
