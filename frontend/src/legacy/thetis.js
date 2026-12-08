@@ -8873,9 +8873,11 @@ async function renderEmissionReportDetail(id, tab) {
     const infoBand = role === 'verifier' && report.status === 'Gonderildi' && !infoHidden
       ? `<div class="cfg-band info cfg-band-x er-info-band"><input type="checkbox" class="band-chk" aria-label="Select message"><b>ℹ Info!</b> ${erSubmittedText(report.shipName || ship?.name || '', report)}<button type="button" class="cfg-band-close" data-er-infox aria-label="Close">×</button></div>` : '';
     // B25: rapor oluşturulduktan sonra veri değişti — gönderim sunucuda engellenir; şirket yeniden hesaplatır
+    // idare: kendisine sunulmuş rapor şirkette yeni revizyona geçti — yeni içerik ona sunulana kadar görünmez
+    const noticeBand = report.notice ? `<div class="cfg-band info er-notice-band"><b>ℹ Info!</b> ${esc(report.notice)}</div>` : '';
     const staleBand = report.stale ? `<div class="cfg-band warn er-stale-band"><b>⚠ Warning!</b> ${esc(report.stale)}${
       role === 'company' && report.editable ? ' <button type="button" class="btn" data-er-recalc>Recalculate report</button>' : ''}</div>` : '';
-    detail.innerHTML = `${infoBand}${staleBand}${preparerBand()}<div class="bar">
+    detail.innerHTML = `${infoBand}${noticeBand}${staleBand}${preparerBand()}<div class="bar">
       <button type="button" class="btn" data-er-nav="fleet">MyFleet</button>
       <button type="button" class="btn" data-er-nav="ship"${!ship ? ' disabled' : ''}>Ship</button>
       <button type="button" class="btn split" data-er-menu="mp">Monitoring Plan<i></i></button>
@@ -9978,7 +9980,7 @@ function mapRealShip(s, i, me, assignments, companyName) {
 }
 // Gemileri GERÇEK backend'den yükle (sunucu role/kuruma göre süzer):
 //  Şirket → /api/fleet (kendi filosu + atamalar) · Doğrulayıcı → /api/ships (atandığı gemiler)
-//  Yetkili idare → /api/ships (yalnız sunulmuş rapor; şimdilik 0, M6)
+//  Yetkili idare → /api/ships (yalnız kendisine sunulmuş rapor ya da plan olan gemiler; bayrak devleti: bayrağındaki gemiler)
 async function loadRealShips(me) {
   try {
     let list;

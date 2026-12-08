@@ -50,13 +50,13 @@ public static class MonitoringPlanWorkflow
     public static bool TryNext(MonitoringPlanStatus from, MpTrigger trigger, out MonitoringPlanStatus to)
         => Map.TryGetValue((from, trigger), out to);
 
-    /// <summary>Bir durumdan yapılabilecek tüm yetkili tetikleyiciler (arayüz düğmeleri için).</summary>
     /// <summary>
     /// Onaylayıcı (ya da kurum yöneticisi) ister mi: planı doğrulayıcıya / idareye sunma, değerlendirme, revizyon isteme / açma, yeniden
     /// doğrulama. Taslağı silmek hazırlayıcıya açık; eskitme sistemin işi.
     /// </summary>
     public static bool RequiresApprover(MpTrigger t) => t is not (MpTrigger.Sil or MpTrigger.Eskit);
 
+    /// <summary>Bir durumdan yapılabilecek tüm yetkili tetikleyiciler (arayüz düğmeleri için).</summary>
     public static IEnumerable<MpTrigger> TriggersFrom(MonitoringPlanStatus from)
         => Map.Keys.Where(k => k.From == from && ActorFor(k.Trigger) != OrganizationType.SistemYonetimi).Select(k => k.Trigger);
 

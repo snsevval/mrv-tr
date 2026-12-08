@@ -19002,6 +19002,12 @@
             "items": {
               "$ref": "#/components/schemas/ReportEventItem"
             }
+          },
+          "notice": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

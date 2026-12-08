@@ -12,8 +12,8 @@ namespace MrvTr.Api.Controllers;
 /// Gemi listesi — SUNUCU TARAFINDA kuruma/ilişkiye göre süzülür (rapor Böl.16.8, YG-006/060):
 ///  • Şirket  → yalnız sorumluluk dönemi olan gemiler
 ///  • Doğrulayıcı → yalnız atandığı gemiler
-///  • Yetkili idare → yalnız 'yetki alanı + kendisine sunulmuş rapor' olan gemiler (Tablo 42);
-///      sunum modeli M6'da geleceğinden şu an hiçbir gemi görmez
+///  • Yetkili idare → yalnız kendisine sunulmuş rapor ya da plan olan gemiler (Tablo 42); bayrak devleti hesabı bayrağını
+///      taşıyan gemiler
 ///  • Sistem yönetimi → iş verisi görmez (YG-007)
 /// Arayüz gizlemesine güvenilmez; yetkisiz veri hiç dönmez.
 /// </summary>

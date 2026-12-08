@@ -14,12 +14,18 @@ public sealed record ReportDetail(
     DateOnly? PartialFrom, DateOnly? PartialTo, JsonNode? Content,
     int SourceVoyages, decimal? DistanceNm, decimal? SeaHours, decimal? FuelConsumption,
     DateTime CreatedAt, DateTime UpdatedAt,
-    IEnumerable<string> AvailableTriggers, bool InfoRequestOpen, IEnumerable<ReportEventItem> Events);
+    IEnumerable<string> AvailableTriggers, bool InfoRequestOpen, IEnumerable<ReportEventItem> Events,
+    string? Notice = null);
 
 /// <summary>Raporun olay günlüğü satırı (veri geçmişi).</summary>
 public sealed record ReportEventItem(
     Guid Id, bool HasSnapshot, string From, string To, string Trigger, string StepCode, int RevisionAfter,
-    string ActorOrgType, string? ActorOrgName, bool Rejected, string? Note, DateTime At);
+    string ActorOrgType, string? ActorOrgName, bool Rejected, string? Note, DateTime At)
+{
+    public static ReportEventItem Of(MrvTr.Domain.Reporting.EmissionReportEvent e) => new(
+        e.Id, e.Snapshot != null, e.FromStatus.ToString(), e.ToStatus.ToString(), e.Trigger, e.StepCode, e.RevisionAfter,
+        e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At);
+}
 
 /// <summary>Rapor listesi satırı (My Fleet, rapor listeleri).</summary>
 public sealed record ReportListItem(

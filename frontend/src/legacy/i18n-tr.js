@@ -32,6 +32,8 @@ export const TR_PATTERNS = [
   // kural profilleri
   [/^There is no approved rule version for (MRV|ETS|DCS) on ([\d.]+); no calculation was made\.$/, (r, d) => `${d} tarihi için onaylı ${r} kural sürümü yok; hesap yapılmadı.`],
   [/^Rule versions: (.+)$/, v => `Kural sürümleri: ${v}`],
+  [/^The company is preparing revision (\d+) of this report\. The revisions submitted to you are kept in Data history; the new revision will be visible when it is submitted to you\.$/,
+    n => `Şirket bu raporun ${n}. revizyonunu hazırlıyor. Size sunulmuş revizyonlar Veri geçmişinde; yeni revizyon size sunulduğunda görünür.`],
   [/^The fleet could not be loaded: (.+)$/, (m, tx) => `Filo yüklenemedi: ${tx(m)}`],
   [/^The companies could not be loaded: (.+)$/, (m, tx) => `Şirketler yüklenemedi: ${tx(m)}`],
   [/^(\d+) voyage or port emission record\(s\) of this period have fuel amounts that are not known yet\. Enter the amounts \(Actions › Edit\) before submitting the report\.$/,

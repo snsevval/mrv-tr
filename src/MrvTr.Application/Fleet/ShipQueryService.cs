@@ -14,12 +14,13 @@ namespace MrvTr.Application.Fleet;
 /// Gemi listesi — SUNUCU TARAFINDA kuruma/ilişkiye göre süzülür (rapor Böl.16.8, YG-006/060):
 ///  • Şirket  → yalnız sorumluluk dönemi olan gemiler
 ///  • Doğrulayıcı → yalnız atandığı gemiler
-///  • Yetkili idare → yalnız 'yetki alanı + kendisine sunulmuş rapor' olan gemiler (Tablo 42);
-///      sunum modeli M6'da geleceğinden şu an hiçbir gemi görmez
+///  • Yetkili idare → yalnız kendisine sunulmuş rapor ya da plan olan gemiler (Tablo 42; ulusal idarenin yetki alanı
+///      bu sistemde ona sunulan belgelerdir); bayrak devleti hesabı → bayrağını taşıyan gemiler
 ///  • Sistem yönetimi → iş verisi görmez (YG-007)
 /// Arayüz gizlemesine güvenilmez; yetkisiz veri hiç dönmez.
 /// </summary>
-public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationUser> userManager)
+public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationUser> userManager,
+    MrvTr.Application.Reports.ReportAccess reportAccess, MrvTr.Application.Plans.MonitoringPlanService plans)
 {
     private static Result<object> Ok(object value) => Result<object>.Success(value);
     private static Result<object> Ok() => Result<object>.Success(Nothing.Value);
@@ -46,6 +47,9 @@ public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationU
                 claims.Any(c => c.Type == MrvTr.Application.Configuration.ConfigService.ClaimPrefix + "createdBy"));
         }
 
+        // idareye sunulmuş belgeler (rapor ve plan görünürlüğüyle aynı kural; alt sorgu olarak)
+        var submittedReports = reportAccess.Visible(db.EmissionReports, actor);
+        var submittedPlans = plans.Visible(db.MonitoringPlans, actor);
         IQueryable<Ship> query = org.Type switch
         {
             OrganizationType.Sirket =>
@@ -63,13 +67,14 @@ public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationU
                             && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)))
                     .Select(a => a.Ship).Distinct(),
 
-            // RAPORA BİREBİR (Tablo 42): yetkili idare YALNIZ "yetki alanı + kendisine SUNULMUŞ rapor"
-            // olan gemiyi görür. Rapor sunma akışı/modeli henüz yok → şu an hiçbir gemi görmez.
-            // TODO(M6): idari gönderim ("İdareye sunuldu") + yetki alanı süzgeci ile doldurulacak.
             // THETIS Flag State (kayıtla gelen, ülkesi belli bayrak devleti hesabı): bayrağını taşıyan gemiler.
             // Filoyu bayrak devleti değil, gemiye bayrak tanımlayan şirketler kurar.
             OrganizationType.YetkiliIdare when !string.IsNullOrWhiteSpace(org.Country) =>
                 db.Ships.Where(s => s.Flag != null && flags.Contains(s.Flag)),
+            // RAPORA BİREBİR (Tablo 42, YG-068–071): ulusal idare YALNIZ kendisine SUNULMUŞ (sonradan karara bağlanmış ya da yeni
+            // revizyona geçmiş olsa da) rapor ya da plan bulunan gemiyi görür — rapor ve plan görünürlüğüyle aynı kural
+            OrganizationType.YetkiliIdare when org.IsApproved =>
+                db.Ships.Where(s => submittedReports.Any(r => r.ShipId == s.Id) || submittedPlans.Any(p => p.ShipId == s.Id)),
             OrganizationType.YetkiliIdare =>
                 db.Ships.Where(_ => false),
 
@@ -119,10 +124,14 @@ public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationU
             var verifiers = await db.VerifierAssignments
                 .Where(a => ids.Contains(a.ShipId) && a.Regime != Regime.FuelEu && a.StartDate <= today && (a.EndDate == null || a.EndDate > today))
                 .Select(a => new { a.ShipId, verifier = a.Verifier.Name }).ToListAsync();
-            // taslak şirket içidir; bayrak devleti gönderilmiş son MRV raporunu görür
-            var reports = await db.EmissionReports
-                .Where(r => ids.Contains(r.ShipId) && r.Regime != Regime.FuelEu && r.Status != EmissionReportStatus.Taslak)
-                .Select(r => new { r.Id, r.ShipId, r.Period, r.Status }).ToListAsync();
+            // taslak şirket içidir; bayrak devleti gönderilmiş son MRV raporunu, ulusal idare kendisine sunulmuş son raporu görür
+            var national = MrvTr.Application.Reports.ReportAccess.IsNationalAuthority(org);
+            var reports = national
+                ? await reportAccess.Visible(db.EmissionReports, actor).Where(r => ids.Contains(r.ShipId))
+                    .Select(r => new { r.Id, r.ShipId, r.Period, r.Status }).ToListAsync()
+                : await db.EmissionReports
+                    .Where(r => ids.Contains(r.ShipId) && r.Regime != Regime.FuelEu && r.Status != EmissionReportStatus.Taslak)
+                    .Select(r => new { r.Id, r.ShipId, r.Period, r.Status }).ToListAsync();
             var rows = ships.Select(s =>
             {
                 var er = reports.Where(r => r.ShipId == s.Id).OrderByDescending(r => r.Period).FirstOrDefault();
@@ -134,8 +143,8 @@ public sealed class ShipQueryService(MrvTrDbContext db, UserManager<ApplicationU
                     erStatus = er?.Status.ToString(),
                     period = er?.Period,
                     // B20: doğrulanmış (ve sonrası) rapor bayrak devletince açılabilir; VR/DoC rapor ekranından
-                    reportId = er is { Status: EmissionReportStatus.Dogrulandi or EmissionReportStatus.IdareyeSunuldu or EmissionReportStatus.IdariKararVerildi }
-                        ? er.Id : (Guid?)null,
+                    reportId = national || er is { Status: EmissionReportStatus.Dogrulandi or EmissionReportStatus.IdareyeSunuldu or EmissionReportStatus.IdariKararVerildi }
+                        ? er?.Id : (Guid?)null,
                 };
             }).ToList();
             return Ok(new { workspace = org.Type.ToString(), count = rows.Count, ships = rows });

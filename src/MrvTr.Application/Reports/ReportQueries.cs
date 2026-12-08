@@ -67,17 +67,28 @@ public sealed class ReportQueries(MrvTrDbContext db, ReportAccess access, Report
     /// <summary>Raporun güncel içeriği, sürüm belgesiyle aynı biçimde (resmî PDF çıktısı için).</summary>
     public async Task<Result<string>> DocumentAsync(Actor actor, Guid id)
     {
-        var report = await access.Visible(db.EmissionReports, actor).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
-        return report is null ? Error.NotFound() : await content.SnapshotAsync(report);
+        var report = await access.Visible(db.EmissionReports, actor).AsNoTracking().Include(r => r.Events).FirstOrDefaultAsync(r => r.Id == id);
+        if (report is null) return Error.NotFound();
+        // ulusal idare, şirketin hazırladığı yeni revizyonu değil kendisine sunulmuş son içeriği alır
+        if (ReportAccess.IsNationalAuthority(actor.Organization) && !ReportAccess.WithAuthority(report.Status))
+            return LastSubmittedSnapshot(report) is { } submitted ? submitted : Error.NotFound("No stored content for this version.");
+        return await content.SnapshotAsync(report);
     }
+
+    /// <summary>İdarenin elindeyken saklanan son içerik (idareye sunuş, ek bilgi, karar…).</summary>
+    private static string? LastSubmittedSnapshot(EmissionReport r) =>
+        r.Events.Where(e => !e.Rejected && e.Snapshot != null && ReportAccess.AuthorityTriggers.Contains(e.Trigger))
+            .OrderByDescending(e => e.At).Select(e => e.Snapshot).FirstOrDefault();
 
     /// <summary>B1: belge sürümünün / geçişin saklanan içeriği (rapor görünürlüğüne bağlı).</summary>
     public async Task<Result<string>> VersionSnapshotAsync(Actor actor, Guid id, Guid eventId)
     {
-        if (!await access.Visible(db.EmissionReports, actor).AnyAsync(r => r.Id == id)) return Error.NotFound();
-        var snap = await db.EmissionReportEvents.AsNoTracking()
-            .Where(e => e.Id == eventId && e.EmissionReportId == id && !e.Rejected).Select(e => e.Snapshot).FirstOrDefaultAsync();
-        return snap is null ? Error.NotFound("No stored content for this version.") : snap;
+        var report = await access.Visible(db.EmissionReports, actor).AsNoTracking().Include(r => r.Events).FirstOrDefaultAsync(r => r.Id == id);
+        if (report is null) return Error.NotFound();
+        var e = report.Events.FirstOrDefault(x => x.Id == eventId && !x.Rejected);
+        // ulusal idare yalnız kendisine sunulmuş revizyonların içeriğini görür
+        if (e is not null && ReportAccess.IsNationalAuthority(actor.Organization) && !ReportAccess.AuthorityCanSee(report, e)) e = null;
+        return e?.Snapshot is { } snap ? snap : Error.NotFound("No stored content for this version.");
     }
 
     /// <summary>
@@ -126,6 +137,29 @@ public sealed class ReportQueries(MrvTrDbContext db, ReportAccess access, Report
             .Where(item => item.EmissionReportId == id).OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
             .ToListAsync()).Select(EmissionSourceItem.From).ToList();
         var infoRequestOpen = ReportTransitionService.InfoRequestOpen(r.Events);
+        // Ulusal idare (rapor Böl.16.8, YG-068–071): kendisine sunulmuş rapor yeni revizyona geçtiyse şirketin hazırladığı içerik
+        // gösterilmez — toplam kendisine sunulmuş son içerikten, sunulmuş revizyonlar veri geçmişinde; karar düğmesi yok.
+        // (izlenen kaydın olay listesi değiştirilmez: süzülmüş liste ayrı tutulur)
+        var events = r.Events.ToList();
+        if (ReportAccess.IsNationalAuthority(org))
+        {
+            var visibleEvents = events.Where(e => ReportAccess.AuthorityCanSee(r, e)).ToList();
+            if (!ReportAccess.WithAuthority(r.Status))
+            {
+                decimal submittedTotal = 0m;
+                if (LastSubmittedSnapshot(r) is { } snap
+                    && System.Text.Json.JsonDocument.Parse(snap).RootElement.TryGetProperty("total", out var t) && t.TryGetDecimal(out var v))
+                    submittedTotal = v;
+                return new ReportDetail(
+                    r.Id, r.Ship.Imo, r.Ship.Name, r.Regime.ToString(), r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag,
+                    false, [], [], false, r.Period, r.Revision, r.Status.ToString(), submittedTotal, false, null,
+                    r.PartialFrom, r.PartialTo, null, 0, null, null, null, r.CreatedAt, r.UpdatedAt, [], false,
+                    visibleEvents.OrderBy(e => e.At).Select(ReportEventItem.Of).ToList(),
+                    Notice: $"The company is preparing revision {r.Revision} of this report. The revisions submitted to you are kept in Data history; "
+                        + "the new revision will be visible when it is submitted to you.");
+            }
+            events = visibleEvents;
+        }
         return new ReportDetail(
             r.Id, r.Ship.Imo, r.Ship.Name, r.Regime.ToString(), r.Company.Name, verifier, r.Ship.ShipType, r.Ship.Flag,
             canDelete, equipment, sources, canEditEquipment,
@@ -143,8 +177,6 @@ public sealed class ReportQueries(MrvTrDbContext db, ReportAccess access, Report
                 .Where(t => !EmissionReportWorkflow.RequiresApprover(t) || user.Role is OrgRole.KurumYoneticisi or OrgRole.Onaylayici)
                 .Select(t => t.ToString()).ToList(),
             infoRequestOpen,
-            Events: r.Events.OrderBy(e => e.At).Select(e => new ReportEventItem(
-                e.Id, e.Snapshot != null, e.FromStatus.ToString(), e.ToStatus.ToString(), e.Trigger, e.StepCode, e.RevisionAfter,
-                e.ActorOrgType.ToString(), e.ActorOrgName, e.Rejected, e.Note, e.At)).ToList());
+            Events: events.OrderBy(e => e.At).Select(ReportEventItem.Of).ToList());
     }
 }

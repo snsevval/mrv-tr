@@ -85,7 +85,7 @@ public class RoleVisibilityTests(PostgresApiFactory factory) : IClassFixture<Pos
     [InlineData("sirket", 3)]        // yalnız sorumluluk dönemi olan gemiler
     [InlineData("digersirket", 1)]   // kurum izolasyonu — başka şirketin gemisini göremez
     [InlineData("dogrulayici", 2)]   // yalnız atandığı gemiler
-    [InlineData("idare", 0)]         // RAPORA BİREBİR: idare yalnız kendisine SUNULMUŞ raporun gemisini görür (Tablo 42) → sunum modeli M6'da, şu an 0
+    [InlineData("idare", 0)]         // RAPORA BİREBİR: idare yalnız kendisine SUNULMUŞ rapor / planı olan gemiyi görür (Tablo 42); tohumda yok → 0 (AuthorityVisibilityTests)
     [InlineData("sistem", 0)]        // sistem yönetimi — iş verisi görmez (YG-007)
     public async Task Each_actor_sees_only_the_ships_it_is_entitled_to(string user, int expectedCount)
     {

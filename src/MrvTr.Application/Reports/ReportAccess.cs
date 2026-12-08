@@ -19,6 +19,27 @@ public sealed class ReportAccess(MrvTrDbContext db)
     public static DateOnly ReportFrom(EmissionReport r) => r.PartialFrom ?? new DateOnly(r.Period, 1, 1);
     public static DateOnly ReportTo(EmissionReport r) => r.PartialTo ?? new DateOnly(r.Period, 12, 31);
 
+    /// <summary>Ülkesi olmayan yetkili idare (ulusal idare); bayrak devleti hesabı değil.</summary>
+    public static bool IsNationalAuthority(Organization org) => org.Type == OrganizationType.YetkiliIdare && string.IsNullOrWhiteSpace(org.Country);
+    /// <summary>Rapor şu an idarenin önünde mi (idareye sunuldu ya da karar verildi).</summary>
+    public static bool WithAuthority(EmissionReportStatus s) => s is EmissionReportStatus.IdareyeSunuldu or EmissionReportStatus.IdariKararVerildi;
+    /// <summary>İdareye sunuş ve rapor idaredeyken yapılan işlemler: idare bu olayları ve sakladıkları içeriği her zaman görür.</summary>
+    public static readonly string[] AuthorityTriggers =
+    [
+        nameof(ErTrigger.IdareyeSun), nameof(ErTrigger.EkBilgiIste), nameof(ErTrigger.EkBilgiYanitla),
+        nameof(ErTrigger.KararOncesiDuzeltmeIste), nameof(ErTrigger.IdariKararVer), nameof(ErTrigger.KararSonrasiDuzelt),
+    ];
+
+    /// <summary>
+    /// Ulusal idarenin görebileceği olaylar (rapor Böl.16.8, YG-068–071): idareye sunulmuş son revizyona kadarki geçmiş ve idaredeyken
+    /// yapılan işlemler. Rapor sonradan yeni revizyona geçtiyse şirketin hazırladığı yeni revizyonun olayları ve içeriği görünmez.
+    /// </summary>
+    public static bool AuthorityCanSee(EmissionReport r, EmissionReportEvent e)
+    {
+        var lastSubmission = r.Events.Where(x => !x.Rejected && x.Trigger == nameof(ErTrigger.IdareyeSun)).Select(x => (DateTime?)x.At).Max();
+        return AuthorityTriggers.Contains(e.Trigger) || (lastSubmission is { } at && e.At <= at);
+    }
+
     /// <summary>Aktörün görebildiği raporlar.</summary>
     public IQueryable<EmissionReport> Visible(IQueryable<EmissionReport> q, Actor actor) => Visible(q, actor.Organization, actor.FlagScope);
 
@@ -48,8 +69,10 @@ public sealed class ReportAccess(MrvTrDbContext db)
                     return q.Where(r => r.Ship.Flag != null && flags.Contains(r.Ship.Flag) && (r.Status == EmissionReportStatus.Dogrulandi
                         || r.Status == EmissionReportStatus.IdareyeSunuldu || r.Status == EmissionReportStatus.IdariKararVerildi));
                 }
-                return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu
-                    || r.Status == EmissionReportStatus.IdariKararVerildi);
+                // ulusal idare: kendisine sunulmuş rapor; karara bağlanmış ya da sonradan yeni revizyona geçmiş olsa da sunulmuş
+                // revizyonları görmeye devam eder (görüntüleme ≠ karar; karar yalnız "idareye sunuldu" durumunda)
+                return q.Where(r => r.Status == EmissionReportStatus.IdareyeSunuldu || r.Status == EmissionReportStatus.IdariKararVerildi
+                    || r.Events.Any(e => !e.Rejected && e.Trigger == nameof(ErTrigger.IdareyeSun)));
             default:
                 return q.Where(_ => false);
         }

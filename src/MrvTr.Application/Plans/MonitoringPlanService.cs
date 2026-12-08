@@ -608,8 +608,10 @@ public sealed partial class MonitoringPlanService(MrvTrDbContext db, ReportAcces
                         && (ac.Status == AccreditationStatus.Suspended || ac.Status == AccreditationStatus.Withdrawn)));
                 return q.Where(p => assigned.Any(a => a.ShipId == p.ShipId && a.Regime == p.Regime));
             case OrganizationType.YetkiliIdare:
-                // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar); bayrak devleti yalnız kendi bayrağındaki gemiler
-                q = q.Where(p => p.Status == MonitoringPlanStatus.IdareyeSunuldu);
+                // yalnız kendisine SUNULMUŞ planlar (görüntüleme ≠ karar); sonradan yeni sürümle geride kalsa da sunulmuş plan
+                // görünmeye devam eder (plan içeriği gönderimde kilitlidir). Bayrak devleti yalnız kendi bayrağındaki gemiler
+                q = q.Where(p => p.Status == MonitoringPlanStatus.IdareyeSunuldu
+                    || p.Events.Any(e => !e.Rejected && e.Trigger == nameof(MpTrigger.IdareyeSun)));
                 if (flagScope is not null)
                 {
                     var flags = flagScope;
