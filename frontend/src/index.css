@@ -2423,27 +2423,64 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .data-warn-band { position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
   background: #fff4e0; border-bottom: 2px solid #e0a030; color: #5a3b00; font-size: 13px; }
 .data-warn-band span { flex: 1; }
-/* MAPS: şirketin seferleri haritada */
-.maps-page .maps-tabs { margin: 8px 0 0; }
-.maps-canvas { position: relative; height: 560px; border: 1px solid var(--input-border, #c8d3da); background: #eef2f4; }
+/* FİLOM › Harita (ayrı dal) */
+.fleet-views { display: flex; justify-content: flex-end; gap: 0; margin: 6px 0 -1px; }
+.fleet-views button { padding: 7px 22px; border: 1px solid var(--grid-border); background: var(--panel); color: var(--muted); cursor: pointer; }
+.fleet-views button.active { background: #fff; color: var(--hdr); font-weight: 700; border-bottom-color: #fff; border-top: 3px solid var(--hdr); }
+.maps-page { border: 1px solid var(--grid-border); background: #fff; padding: 10px; }
+.maps-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; padding: 10px 12px; background: var(--band); border: 1px solid var(--grid-border); margin-bottom: 10px; }
+.maps-filters > div { display: flex; flex-direction: column; gap: 3px; min-width: 200px; }
+.maps-filters label { font-weight: 700; color: var(--text); }
+.maps-filters small { color: var(--muted); font-size: 11px; }
+.maps-filters .maps-actions { flex-direction: row; margin-left: auto; min-width: 0; gap: 8px; }
+.maps-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr); gap: 12px; }
+.maps-wrap { position: relative; }
+.maps-canvas { height: 560px; border: 1px solid var(--grid-border); background: #cfe3ee; }
 .maps-note { margin: 12px; color: #555; }
 .maps-error { position: absolute; left: 8px; bottom: 28px; margin: 0; padding: 4px 8px; background: #fff4e0; border: 1px solid #e0a030; color: #5a3b00; }
-.maps-filters { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 8px 10px; margin: 0; }
-.maps-filters label { color: #555; }
-.maps-summary { margin-left: auto; color: #555; }
-.maps-legend { display: flex; gap: 18px; flex-wrap: wrap; padding: 6px 2px; font-size: 12px; color: #444; }
-.maps-legend i { display: inline-block; width: 22px; height: 4px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
-.maps-legend i.red { background: #d0342c; } .maps-legend i.amber { background: #e8a317; } .maps-legend i.green { background: #2e9d57; }
-.maps-port { display: flex; align-items: center; gap: 4px; cursor: default; font-size: 11px; color: #1b3a4b; white-space: nowrap; }
-.maps-port b { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border-radius: 10px;
-  background: #0b5a7a; color: #fff; border: 2px solid #fff; font-size: 10px; box-sizing: content-box; }
-.maps-port span { background: rgba(255,255,255,.85); padding: 0 3px; border-radius: 2px; }
-.maps-filters { background: var(--band); border: 1px solid var(--grid-border); border-bottom: 0; }
-.maps-filters select { width: auto; min-width: 160px; }
-.maps-port i { display: inline-block; width: 8px; height: 8px; margin: 0 5px 0 7px; border-radius: 50%; background: #0b5a7a; border: 2px solid #fff; }
-.maps-page { margin: 8px 0 10px; }
-.maps-title { color: var(--hdr); margin-right: 6px; }
-.maps-canvas { height: 420px; }
-.maps-missing { color: #777; margin-left: auto; }
-.maps-tip .maplibregl-popup-content { padding: 6px 9px; font-size: 12px; line-height: 1.45; color: #1b3a4b; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
-.maps-hint { color: #777; font-size: 12px; }
+.maps-info { position: absolute; top: 10px; left: 50px; max-width: 300px; margin: 0; padding: 6px 9px; background: rgba(255,255,255,.92); border: 1px solid #c9d2d8; font-size: 11px; color: #555; }
+.maps-only { position: absolute; top: 10px; right: 10px; padding: 6px 10px; background: #fff; border: 1px solid #c9d2d8; font-weight: 700; font-size: 12px; cursor: pointer; }
+.maps-legend { display: flex; gap: 16px; flex-wrap: wrap; padding: 6px 2px; font-size: 12px; color: #444; align-items: center; }
+.maps-missing { color: #777; font-size: 12px; margin: 2px; }
+.mk { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
+.mk-dep { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid #2e7d32; }
+.mk-call { width: 10px; height: 10px; background: #e8590c; transform: rotate(45deg); margin: 0 6px 0 2px; }
+.mk-arr { background: #1565c0; }
+.mk-other { width: 8px; height: 8px; border-radius: 50%; background: #8a97a0; border: 2px solid #fff; }
+.ln { display: inline-block; width: 26px; height: 0; vertical-align: middle; margin-right: 6px; }
+.ln-sel { border-top: 3px dashed #0b3d58; } .ln-other { border-top: 2px dashed #8a97a0; }
+.maps-mk { display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; color: #1b3a4b; }
+.maps-mk span { background: rgba(255,255,255,.88); padding: 0 4px; border-radius: 2px; }
+.maps-mk.role span { font-weight: 700; } .maps-mk.other span { color: #666; }
+.maps-mk.on span { outline: 2px solid #0b3d58; }
+.maps-arrow { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid #0b3d58; }
+.maps-panel { border: 1px solid var(--grid-border); padding: 10px 12px; max-height: 620px; overflow: auto; }
+.maps-ph { margin: 6px 0 2px; font-size: 16px; color: #0b3d58; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.maps-sub { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.maps-back { background: none; border: 0; color: #0b5a7a; cursor: pointer; padding: 0; font-size: 12px; }
+.maps-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.maps-row { text-align: left; padding: 8px 10px; border: 1px solid var(--grid-border); background: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.maps-row:hover { background: var(--row-hover); } .maps-row span { color: var(--muted); font-size: 12px; }
+.maps-box { border: 1px solid var(--grid-border); margin: 8px 0; }
+.maps-boxh { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--band); font-weight: 700; }
+.maps-boxb { padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.maps-badge { margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #fff3cd; border: 1px solid #e0c060; color: #6b5300; font-size: 11px; font-weight: 700; }
+.maps-note2 { padding: 6px 10px; border-top: 1px solid var(--grid-border); display: flex; flex-direction: column; font-size: 12px; }
+.maps-note2 span { color: var(--muted); }
+.maps-h4 { margin: 12px 0 4px; color: #0b3d58; border-bottom: 2px solid #0b3d58; padding-bottom: 3px; }
+.maps-tbl tbody tr { cursor: pointer; } .maps-tbl td, .maps-tbl th { font-size: 12px; }
+.maps-tip2 { margin: 8px 0 0; padding: 6px 9px; background: var(--panel); border-left: 3px solid var(--strong-line); color: var(--muted); font-size: 12px; }
+.maps-kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; margin: 8px 0; font-size: 12px; }
+.maps-kv dt { color: var(--muted); } .maps-kv dd { margin: 0; }
+.maps-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.maps-boxes > div { border: 1px solid var(--grid-border); border-top: 3px solid #0b5a7a; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.maps-boxes small { color: var(--muted); } .maps-boxes b { font-size: 20px; color: #0b3d58; } .maps-boxes em { font-style: normal; font-size: 11px; color: var(--muted); }
+.maps-btns { display: flex; gap: 8px; }
+@media (max-width: 1100px) { .maps-body { grid-template-columns: 1fr; } }
+.maps-tbl { table-layout: auto; width: 100%; }
+.maps-tbl thead th { height: auto; padding: 5px 6px; white-space: normal; }
+.maps-tbl td { padding: 5px 6px; white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; }
+.maps-tbl { border-collapse: collapse; font-size: 12px; }
+.maps-tbl th { background: var(--band); color: var(--text); text-align: left; font-weight: 700; border-bottom: 1px solid var(--strong-line); }
+.maps-tbl td { border-bottom: 1px solid var(--row-line); }
+.maps-tbl tbody tr:hover { background: var(--row-hover); }
