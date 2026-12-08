@@ -2445,3 +2445,5 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .maps-title { color: #0b3d58; margin-right: 6px; }
 .maps-canvas { height: 420px; }
 .maps-missing { color: #777; margin-left: auto; }
+.maps-tip .maplibregl-popup-content { padding: 6px 9px; font-size: 12px; line-height: 1.45; color: #1b3a4b; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.maps-hint { color: #777; font-size: 12px; }
