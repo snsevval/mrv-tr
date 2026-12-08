@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<FleetService>();
         services.AddScoped<ShipQueryService>();
         services.AddScoped<ConfigService>();
+        services.AddScoped<MrvTr.Application.Registration.RegistrationService>();
         services.AddScoped<CompanyConfigService>();
         services.AddScoped<DocumentService>();
         services.AddScoped<DocumentStore>();

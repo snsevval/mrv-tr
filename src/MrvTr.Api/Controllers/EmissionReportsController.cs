@@ -25,15 +25,12 @@ namespace MrvTr.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/emission-reports")]
-public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Services.ActorResolver actors,
-    ReportAccess access, ReportTransitionService transitions, ReportContent reportContent, ReportQueries queries,
+public partial class EmissionReportsController(MrvTr.Api.Services.ActorResolver actors,
+    ReportAccess access, ReportTransitionService transitions, ReportQueries queries,
     ReportCommands commands, ReportTables tables) : ControllerBase
 {
-    // Rapor geçişinin kuralları servis katmanında (MrvTr.Application.Reports.ReportTransitionService),
-    // bildirimler MrvTr.Application.Reports.ReportNotifier'da. Aşağıdaki yönlendirmeler o tek kopyayı çağırır.
-    private static bool InfoRequestOpen(IEnumerable<EmissionReportEvent> events) => ReportTransitionService.InfoRequestOpen(events);
-
-    private static DateOnly Today => TurkeyTime.Today;
+    // Kurallar servis katmanında (MrvTr.Application.Reports: ReportTransitionService, ReportCommands, ReportQueries, ReportTables);
+    // bildirimler ReportNotifier'da. Controller yalnız isteği alıp servise verir.
 
     public record TransitionRequest(ErTrigger Trigger, string? Note);
     public record VersionRequest(string? Observations);
@@ -52,25 +49,6 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
     /// <summary>Bayrak devleti hesabı: yalnız kendi bayraklarındaki gemiler; diğerleri için null.</summary>
     private string[]? flagScope;
 
-    // ---- B17: rapor işlemlerinde yetki raporun DÖNEMİNDEKİ ilişkiye göre — kurallar ReportAccess'te ----
-    private static DateOnly ReportFrom(EmissionReport r) => ReportAccess.ReportFrom(r);
-    private static DateOnly ReportTo(EmissionReport r) => ReportAccess.ReportTo(r);
-    private Task<bool> HasReportResponsibility(EmissionReport r, Guid companyId) => access.HasReportResponsibility(r, companyId);
-    private Task<bool> HasReportAssignment(EmissionReport r, Guid? verifierId) => access.HasReportAssignment(r, verifierId);
-    private Task<bool> ReportVerifierAccredited(EmissionReport r, Guid accountId) => access.ReportVerifierAccredited(r, accountId);
-
-    private Task<bool> HasActiveResponsibility(Guid shipId, Guid companyId, Regime regime) => access.HasActiveResponsibility(shipId, companyId, regime);
-    private Task<bool> AssignedVerifierAccredited(Guid shipId, Regime regime, Guid accountId) => access.AssignedVerifierAccredited(shipId, regime, accountId);
-    private Task<bool> HasActiveAssignment(Guid shipId, Regime regime, Guid? verifierId) => access.HasActiveAssignment(shipId, regime, verifierId);
-    internal static Task<int> LockShipForReportChangesAsync(MrvTrDbContext db, Guid shipId, CancellationToken token) =>
-        ReportAccess.LockShipForReportChangesAsync(db, shipId, token);
-
-    private static EmissionReportEvent Event(EmissionReport r, EmissionReportStatus from, EmissionReportStatus to,
-        ErTrigger trigger, string step, Organization actor, ApplicationUser user, bool rejected, string? note) =>
-        ReportTransitionService.Event(r, from, to, trigger, step, actor, user, rejected, note);
-
-    private Task<string> SnapshotAsync(EmissionReport r) => reportContent.SnapshotAsync(r);
-
     /// <summary>Raporun güncel içeriği, sürüm belgesiyle aynı biçimde (resmî PDF çıktısı için).</summary>
     [HttpGet("{id:guid}/document")]
     public async Task<IActionResult> CurrentDocument(Guid id)
@@ -88,11 +66,6 @@ public partial class EmissionReportsController(MrvTrDbContext db, MrvTr.Api.Serv
         if (error is not null) return error;
         return await (await queries.VersionSnapshotAsync(actor, id, eventId)).ToHttpAsync(this, json => Task.FromResult<IActionResult>(Content(json, "application/json")));
     }
-
-    private Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default) =>
-        reportContent.StaleAsync(r, token);
-    private Task<decimal?> AnnualTotalAsync(Guid shipId, Guid companyId, int period, CancellationToken token) =>
-        reportContent.AnnualTotalAsync(shipId, companyId, period, token);
 
     /// <summary>B25: şirket, Taslak / Düzeltme istendi durumundaki raporun toplamını güncel veriden yeniden hesaplatır.</summary>
     [HttpPost("{id:guid}/recalculate")]

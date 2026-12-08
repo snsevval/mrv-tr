@@ -7,8 +7,6 @@ namespace MrvTr.Api.Controllers;
 /// <summary>THETIS FuelEU "Energy GHG Intensity" sekmesi ve ICB belge sürümü — kurallar ReportIcb'de.</summary>
 public partial class EmissionReportsController
 {
-    /// <summary>FEU raporunda bir işlem yapıldı: mevcut ICB'ler geçersiz (THETIS).</summary>
-    internal static Task InvalidateIcbAsync(Infrastructure.Persistence.MrvTrDbContext db, Guid reportId) => ReportAccess.InvalidateIcbAsync(db, reportId);
 
     [HttpGet("{id:guid}/icb")]
     public async Task<IActionResult> Icb(Guid id, [FromServices] ReportIcb icb)
