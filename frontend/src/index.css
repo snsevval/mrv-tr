@@ -1,34 +1,34 @@
   /* Colours and sizes taken from the public THETIS-MRV pages (ExtJS theme). */
   :root {
-    --hdr: #681429;
-    --hdr-active: #7D1731;
-    --hdr-sep: #53132A;
-    --hdr-text: #CABDC1;
-    --btn: #7D1731;
-    --btn-hover: #702034;
-    --btn-press: #67152B;
-    --panel: #EDE8E5;
-    --band: #EDE8E5;
-    --strong-line: #B9A5AA;
-    --row-line: #EDE8E5;
-    --row-hover: #CABDC1;
-    --row-sel: #E3D9DC;
-    --grid-border: #CABDC1;
-    --text: #30272A;
-    --grid-text: #30272A;
-    --field-text: #30272A;
-    --label: #625359;
-    --muted: #625359;
-    --input-border: #B9A5AA;
-    --tab-bg: #CABDC1;
-    --tab-hover: #EDE8E5;
-    --tab-border: #B9A5AA;
-    --tab-active-border: #50162A;
-    --info-bg: #FAF8F6;
-    --info-text: #625359;
-    --menu-border: #EDE8E5;
-    --menu-active: #EDE8E5;
-    --sort: #7D1731;
+    --hdr: #013f5e;
+    --hdr-active: #016280;
+    --hdr-sep: #012944;
+    --hdr-text: #c9c9c9;
+    --btn: #00839b;
+    --btn-hover: #2096ab;
+    --btn-press: #00788e;
+    --panel: #eaf0f1;
+    --band: #d9e4e6;
+    --strong-line: #759098;
+    --row-line: #dae1e7;
+    --row-hover: #b0d0d9;
+    --row-sel: #c2ddf2;
+    --grid-border: #cfcfcf;
+    --text: #001b2d;
+    --grid-text: #00243d;
+    --field-text: #002239;
+    --label: #808080;
+    --muted: #5d6f7c;
+    --input-border: #c6ced6;
+    --tab-bg: #b2cacf;
+    --tab-hover: #bcd1d6;
+    --tab-border: #a0a7a9;
+    --tab-active-border: #10425b;
+    --info-bg: #d9edf7;
+    --info-text: #65799c;
+    --menu-border: #e1e1e1;
+    --menu-active: #d6e9f6;
+    --sort: #e0394c;
   }
   * { box-sizing: border-box; }
   /* Keep the scrollbar slot reserved so pages don't shift sideways when switching views. */
@@ -48,9 +48,9 @@
   .navtoggle span::before { top: -7px; }
   .navtoggle span::after { top: 7px; }
   .logo { flex: none; display: flex; align-items: center; width: 286px; padding: 0 18px 0 12px; font-size: 22px; line-height: 1; white-space: nowrap; overflow: hidden; }
-  .logo .mark { width: .8em; height: .62em; margin: .12em .25em 0 0; background: #CABDC1; transform: skewX(-24deg); }
+  .logo .mark { width: .8em; height: .62em; margin: .12em .25em 0 0; background: #3aa0dc; transform: skewX(-24deg); }
   .logo b { font-weight: 700; letter-spacing: -.02em; }
-  .logo .slash { font-size: 1.6em; font-weight: 100; margin-top: -.28em; transform: scaleX(.6); color: #EDE8E5; }
+  .logo .slash { font-size: 1.6em; font-weight: 100; margin-top: -.28em; transform: scaleX(.6); color: #d6ecf8; }
   nav.main { display: flex; flex: none; }
   nav.main a {
     display: flex; align-items: center; gap: 13px; padding: 0 24px 0 16px;
@@ -101,7 +101,7 @@
   .mb-pill .cnt { position: absolute; top: -10px; right: -4px; padding: .22em .44em; border-radius: 1em; background: var(--btn); color: #fff; font-size: .9em; font-weight: normal; line-height: 100%; }
   .mb-pill.all { background: #eaf0f1; color: #3a586d; }
   .mb-pill.all:hover { background: #c9e0e3; }
-  .mb-pill.all.on { background: #681429; color: #fff; }
+  .mb-pill.all.on { background: #013f5e; color: #fff; }
   .mb-pill.info { background: #d9edf7; color: #6d80a2; }
   .mb-pill.info:hover { background: #cfe9f6; }
   .mb-pill.info.on { background: #6d80a2; color: #fff; }
@@ -1502,7 +1502,7 @@ tr.annual-foreign td { color: #8a99a6; font-style: italic; }
 .cfg-band { margin: 10px 0 0; padding: 8px 12px; font-size: 13px; border-radius: 3px; }
 .cfg-band.warn { background: #fcf6e3; color: #8a7a55; }
 .cfg-band.warn b { color: #8a6d3b; }
-.cfg-band.info { background: #FAF8F6; color: #625359; }
+.cfg-band.info { background: #eef4f8; color: #4a6b85; }
 .cfg .summary { margin-top: 12px; }
 .cfg-filter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 24px; padding: 14px 18px; background: #eef2f5; margin-top: 12px; }
 .cfg-filter label { display: grid; grid-template-columns: 110px 1fr; align-items: center; font-size: 13px; color: #6b7c8a; }
@@ -2329,7 +2329,7 @@ table.g-flagfleet td[data-label="Alert"] { text-align: center; }
   background: linear-gradient(160deg, rgba(1,63,94,.72), rgba(1,63,94,.5));
   -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 24px rgba(0,0,0,.3); }
-#gdBtn span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #681429; font-weight: 800; }
+#gdBtn span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #013f5e; font-weight: 800; }
 #gdBtn:hover { background: linear-gradient(160deg, rgba(1,63,94,.88), rgba(1,63,94,.66)); }
 /* Rehber butonu sayfanın son satırındaki düğmelerin üstüne binmesin: sayfa sonunda boşluk kalır */
 body:has(#gdBtn:not([hidden])) #view { padding-bottom: 72px; }
@@ -2381,14 +2381,14 @@ body:has(#gdBtn:not([hidden])) #view { padding-bottom: 72px; }
 .login-grid > .pw-wrap { justify-self: start; width: 146px; }
 .pw-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 26px; height: 22px;
   padding: 0; border: 0; background: transparent; color: #55707f; cursor: pointer; border-radius: 3px; }
-.pw-eye:hover { color: #681429; background: rgba(1,63,94,.08); }
+.pw-eye:hover { color: #013f5e; background: rgba(1,63,94,.08); }
 .pw-eye:focus-visible { outline: 2px solid #1a73b8; outline-offset: 1px; }
 input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz simgesi ikinci kez çıkmasın */
 @media (max-width: 560px) { .login-grid > .pw-wrap { justify-self: stretch; width: auto; } }
 /* Oturum süresi: giriş ekranındaki açıklama ve bitmeden önceki uyarı */
 .lg-expired { margin: 0 0 10px; padding: 8px 12px; border-left: 4px solid #e0a800; background: #fff8e1; color: #5a4300; font-size: 13px; }
 .ses-warn p { margin: 6px 0; }
-.ses-left { font-size: 26px; font-weight: 700; color: #681429; letter-spacing: 1px; }
+.ses-left { font-size: 26px; font-weight: 700; color: #013f5e; letter-spacing: 1px; }
 
 /* Kural profilleri (sistem yönetimi) */
 .rp-page .rp-lead, .rp-page .rp-note { color: #555; max-width: 900px; }
