@@ -265,7 +265,7 @@ public sealed class RegimeProfileService(MrvTrDbContext db)
         if (all.FirstOrDefault(x => x.Id == id) is not { } p) return Error.NotFound("The rule version was not found.");
         var until = all.Where(x => x.Id != id && x.Approved && x.Regime == p.Regime && x.ValidFrom > p.ValidFrom).Select(x => (DateOnly?)x.ValidFrom).Min();
         var voyages = await db.CalculationRecords.AsNoTracking()
-            .Where(c => c.Regime == p.Regime && c.RegimeProfileId != id && c.Voyage.ArrivalDate >= p.ValidFrom && (until == null || c.Voyage.ArrivalDate < until))
+            .Where(c => c.IsCurrent && c.Regime == p.Regime && c.RegimeProfileId != id && c.Voyage.ArrivalDate >= p.ValidFrom && (until == null || c.Voyage.ArrivalDate < until))
             .Select(c => c.VoyageId).Distinct().CountAsync(token);
         // MRV ve ETS rakamları MRV raporunda; DCS'nin raporu yok
         var reportRegime = p.Regime is Regime.Mrv or Regime.Ets ? Regime.Mrv : (Regime?)null;

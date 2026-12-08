@@ -3304,7 +3304,11 @@ function renderVoyageEmissions(imo, box, company) {
     const button = e.target.closest('[data-voy-menu]');
     if (!button) return;
     e.stopPropagation();
-    popup(button, '<div class="item" data-go="delete">Delete</div>', () => remove([button.dataset.voyMenu]));
+    const row = rows.find(item => item.id === button.dataset.voyMenu);
+    popup(button, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', action => {
+      if (action === 'edit') { if (row) openVoyageForm(imo, false, load, () => [], row); }
+      else remove([button.dataset.voyMenu]);
+    });
   };
   pager.onclick = e => {
     const action = e.target.dataset.pg;
@@ -3522,7 +3526,11 @@ function renderPortEmissions(imo, box, company) {
     const button = e.target.closest('[data-port-menu]');
     if (!button) return;
     e.stopPropagation();
-    popup(button, '<div class="item" data-go="delete">Delete</div>', () => remove([button.dataset.portMenu]));
+    const row = rows.find(item => item.id === button.dataset.portMenu);
+    popup(button, '<div class="item" data-go="edit">Edit</div><div class="item" data-go="delete">Delete</div>', action => {
+      if (action === 'edit') { if (row) openVoyageForm(imo, true, load, knownPorts, row); }
+      else remove([button.dataset.portMenu]);
+    });
   };
   pager.onclick = e => {
     const action = e.target.dataset.pg;
@@ -3584,7 +3592,8 @@ function annualEmissionSummary(totals) {
 const shipHasIceClass = s => { const ice = s ? String(shipParticulars(s).ship.ice || '').trim() : ''; return Boolean(ice) && !/^no ice/i.test(ice); };
 // MRV Tüzüğü Ek II: general cargo gemilerinde yük = taşınan deadweight (kütle isteğe bağlı)
 const isGeneralCargo = type => /general cargo|genel kargo/i.test(String(type || ''));
-async function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
+// editing: kayıtlı sefer (düzeltme) — form o seferle dolu açılır, kaydedince seferin yeni veri sürümü oluşur
+async function openVoyageForm(imo, portMode, refresh, knownPorts = () => [], editing = null) {
   try { await loadPortCountries(); } catch (e) { toast(e?.message || 'The port list could not be loaded.'); return; }
   const ship = SHIPS.find(x => x._imo === imo || x.imo === imo);
   const VF = {
@@ -3593,6 +3602,10 @@ async function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '', dwt: '' }, emissions: [],
     ice: shipHasIceClass(ship), shipType: ship?.type || '',
   };
+  if (editing) {
+    try { await prefillVoyageForm(VF, editing, portMode); }
+    catch (e) { toast(e?.message || 'The voyage could not be loaded.'); return; }
+  }
   const kind = portMode ? 'Port' : 'Voyage';
   // kaydetme / liman hatası formun altında (seferde de, liman kalışında da)
   const saveErrorMarkup = '<p id="vfSaveError" class="port-call-error" role="alert" hidden></p>';
@@ -3735,7 +3748,7 @@ async function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     });
   }
   $('#vfClose').onclick = m.close;
-  $('#vfReset').onclick = () => openVoyageForm(imo, portMode, refresh, knownPorts);
+  $('#vfReset').onclick = () => openVoyageForm(imo, portMode, refresh, knownPorts, editing);
   $('#vfSave').onclick = async () => {
     if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Port and country are required.'); return; }
     if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Departure and arrival countries are required.'); return; }
@@ -3748,32 +3761,91 @@ async function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
     // kategori (AB içi / dışı) sunucuda limanlardan hesaplanır; liman kalışı ayrıca işaretlenir
-    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', redII: false,
-      portActivity: portMode ? e.portActivity : undefined }));
+    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', redII: Boolean(e.redII),
+      category: e.berth ? 'Within port' : undefined, portActivity: portMode ? e.portActivity : undefined }));
     const activities = uniq(fuels.map(fuel => fuel.portActivity));
     const btn = $('#vfSave'); btn.disabled = true;
     let created;
+    const body = {
+      departurePort: portMode ? VF.arr.port.trim() : VF.dep.port.trim(), arrivalPort: VF.arr.port.trim(), portStay: portMode || undefined,
+      departureDate: VF.atdDate, arrivalDate: VF.ataDate,
+      departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
+      portActivity: activities.length === 1 ? activities[0] : undefined, portCountry: portMode ? VF.arr.country : undefined,
+      distanceNm: vfDistance(VF) || undefined,
+      seaHours: ((+VF.sea.regular || 0) + (VF.ice ? +VF.sea.ice || 0 : 0) + (+VF.sea.anchorage || 0)) || undefined,
+      etsYear: year(), iceClass: VF.ice, fuels,
+    };
     try {
-      created = await api.recordVoyage(imo, {
-        departurePort: portMode ? VF.arr.port.trim() : VF.dep.port.trim(), arrivalPort: VF.arr.port.trim(), portStay: portMode || undefined,
-        departureDate: VF.atdDate, arrivalDate: VF.ataDate,
-        departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
-        portActivity: activities.length === 1 ? activities[0] : undefined, portCountry: portMode ? VF.arr.country : undefined,
-        distanceNm: vfDistance(VF) || undefined,
-        seaHours: ((+VF.sea.regular || 0) + (VF.ice ? +VF.sea.ice || 0 : 0) + (+VF.sea.anchorage || 0)) || undefined,
-        etsYear: year(), iceClass: VF.ice, fuels,
-      });
+      if (editing) {
+        // düzeltmenin gerekçesi (isteğe bağlı) denetim izine yazılır; vazgeçilirse kaydedilmez
+        const reason = await askCorrectionReason();
+        if (reason === null) { btn.disabled = false; return; }
+        created = await api.updateVoyage(imo, editing.id, { ...body, dataVersion: editing.dataVersion, reason: reason || undefined });
+      } else created = await api.recordVoyage(imo, body);
     } catch (e) {
       showSaveError(e?.message || 'Could not be saved.');
       btn.disabled = false;
       return;
     }
     m.close();
-    if (portMode) await refresh(created.id);
+    if (portMode || editing) await refresh(created.id);
     else refresh();
-    toast(portMode ? 'Port emission saved' : 'Voyage saved');
+    toast(editing ? (portMode ? 'Port emission corrected' : 'Voyage corrected') : portMode ? 'Port emission saved' : 'Voyage saved');
   };
   render();
+}
+
+// Düzeltme formu: kayıtlı seferin değerleri; satırların emisyonu sunucunun hesabı (seferin tarihindeki kural sürümü), ekran hesaplamaz
+async function prefillVoyageForm(VF, v, portMode) {
+  const label = (code, name) => portLabel(code, name) || code || '';
+  Object.assign(VF, {
+    unlocked: true, atdDate: v.departureDate || '', atdTime: v.departureTime || '', ataDate: v.arrivalDate || '', ataTime: v.arrivalTime || '',
+    sea: { regular: v.seaHours ?? '', ice: '', anchorage: '' }, dist: { regular: v.distanceNm ?? '', ice: '', laden: '' },
+    ice: v.iceClass ?? VF.ice,
+  });
+  if (portMode) {
+    const country = v.portCountry || String(v.arrivalPort || '').slice(0, 2);
+    VF.arr = { country, port: label(v.arrivalPort, v.arrivalPortName) };
+    VF.portCountryQuery = VF_COUNTRIES.find(item => item.c === country)?.n || country;
+  } else {
+    const scope = await api.voyageScope(v.departurePort, v.arrivalPort);
+    VF.dep = { country: scope.departure.countryCode, port: label(v.departurePort, v.departurePortName) };
+    VF.arr = { country: scope.arrival.countryCode, port: label(v.arrivalPort, v.arrivalPortName) };
+    VF.category = scope.category;
+  }
+  const fuels = v.fuels || [];
+  const etsYear = +String(portMode ? v.arrivalDate : v.departureDate).slice(0, 4);
+  const calc = fuels.length ? await api.computeEmissions(fuels.map(f => ({ fuelKey: f.fuelKey, mass: +f.mass, machine: f.machine,
+    category: f.category, redII: Boolean(f.redII) })), etsYear, Boolean(VF.ice), v.arrivalDate) : { lines: [] };
+  VF.emissions = fuels.map((f, i) => {
+    const line = calc.lines[i], gas = line.mrv;
+    return { report: 'Fuel Consumption', fuelKey: f.fuelKey, fuelLabel: FUEL_TYPES[f.fuelKey]?.label || f.fuelKey, sourceType: '',
+      sourceClass: f.machine, sourceClassLabel: f.machine === 'Not applicable' ? f.machine : (VOYAGE_EMISSION_CLASSES.find(([, key]) => key === f.machine) || [])[0], sourceName: '',
+      // seferde rıhtımda yakılan satır (API / dosyayla girilmiş) düzeltmede de rıhtım satırı kalır
+      berth: !portMode && f.category === 'Within port',
+      amount: +f.mass, unit: 't', category: f.category, activity: portMode ? f.portActivity || '' : f.category, portActivity: f.portActivity || undefined,
+      redII: Boolean(f.redII), lcv: '', diff: '', ef: 'Default', co2: gas.co2, ch4: gas.ch4, n2o: gas.n2o, co2e: gas.co2e,
+      mrv: gas.co2e, ets: line.ets.co2e, dcs: line.dcs };
+  });
+}
+// Düzeltmenin gerekçesi (isteğe bağlı): kaydet → metin, vazgeç / kapat → null
+function askCorrectionReason() {
+  return new Promise(resolve => {
+    const w = modal('Correction', `<div class="voyage-form-field"><label for="vfReason">Reason for the correction</label>
+        <input id="vfReason" type="text" maxlength="500" autocomplete="off"></div>
+      <p class="voyage-correction-note">The previous values, the reason and your user name are kept in the audit trail. The earlier calculations stay unchanged and are no longer current.</p>`,
+      '<button class="btn" id="vfReasonOk">Save</button><button class="btn" id="vfReasonCancel">Cancel</button>', { stacked: true, className: 'voyage-correction-dialog' });
+    let done = false;
+    const finish = value => { if (done) return; done = true; resolve(value); };
+    const close = w.close;
+    w.close = () => { close(); finish(null); };
+    $('.modal-x', w.el).onclick = w.close;
+    w.el.addEventListener('click', event => { if (event.target === w.el) finish(null); });
+    $('#vfReasonCancel', w.el).onclick = w.close;
+    $('#vfReasonOk', w.el).onclick = () => { const value = $('#vfReason', w.el).value.trim(); finish(value); close(); };
+    $('#vfReason', w.el).onkeydown = event => { if (event.key === 'Enter') $('#vfReasonOk', w.el).click(); };
+    $('#vfReason', w.el).focus();
+  });
 }
 
 function vfVoyageHtml(VF, portMode, knownPorts) {

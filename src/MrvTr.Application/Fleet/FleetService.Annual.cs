@@ -317,7 +317,7 @@ public sealed partial class FleetService
         if (sourceIds.Length == 0) return [];
 
         var snapshots = await db.CalculationRecords.AsNoTracking()
-            .Where(record => sourceIds.Contains(record.VoyageId) && record.Regime == Regime.Ets)
+            .Where(record => sourceIds.Contains(record.VoyageId) && record.Regime == Regime.Ets && record.IsCurrent)
             .OrderByDescending(record => record.ComputedAt)
             .Select(record => new { record.VoyageId, record.InputSnapshot.Payload })
             .ToListAsync(token);

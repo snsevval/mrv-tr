@@ -159,6 +159,9 @@ public partial class AuthorizationMatrixTests(PostgresApiFactory factory, ITestO
             var r when r.StartsWith("api/documents/{id") => With("id", v.DocumentId.ToString()),
             var r when r.StartsWith("api/config/users/{id") => With("id", v.ConfigUserId),
             var r when r.StartsWith("api/config/companies/{companyRef") => With("companyRef", v.CompanyRef),
+            // sefer düzeltmesi: kurbanın gerçek seferi
+            var r when r.StartsWith("api/fleet/ships/{imo}/voyages/{id") =>
+                p => p == "imo" ? (unassigned ? v.UnassignedImo : v.Imo) : p == "id" ? v.VoyageId.ToString() : null,
             var r when r.StartsWith("api/fleet/ships/{imo") => With("imo", unassigned ? v.UnassignedImo : v.Imo),
             _ => null,
         };
@@ -182,7 +185,7 @@ public partial class AuthorizationMatrixTests(PostgresApiFactory factory, ITestO
             var r when r.EndsWith("/equipment") || r.Contains("/equipment/{") => equipment,
             var r when r.EndsWith("/sources") || r.Contains("/sources/{") => source,
             var r when r.EndsWith("emissions/delete") => new { ids = new[] { v.VoyageId } },
-            var r when r.EndsWith("/voyages") => new
+            var r when r.EndsWith("/voyages") || r.EndsWith("/voyages/{id:guid}") => new
             {
                 departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = "2020-05-01", arrivalDate = "2020-05-04",
                 distanceNm = 1, seaHours = 1, etsYear = 2020, iceClass = false,
@@ -232,6 +235,8 @@ public partial class AuthorizationMatrixTests(PostgresApiFactory factory, ITestO
         Assert.Equal("Taslak", J(await sirket.GetStringAsync($"/api/monitoring-plans/{v.PlanId}")).GetProperty("status").GetString());
         var voyages = J(await sirket.GetStringAsync($"/api/fleet/ships/{v.Imo}/voyages")).GetProperty("voyages");
         Assert.Contains(voyages.EnumerateArray(), x => x.GetProperty("id").GetGuid() == v.VoyageId);
+        // saldırgan seferi düzeltememiş (veri sürümü 1)
+        Assert.Equal(1, voyages.EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == v.VoyageId).GetProperty("dataVersion").GetInt32());
         Assert.Equal("test", await sirket.GetStringAsync($"/api/documents/{v.DocumentId}"));
         var company = J(await sirket.GetStringAsync("/api/config/companies")).GetProperty("companies").EnumerateArray()
             .Single(c => c.GetProperty("id").GetString() == v.CompanyRef);

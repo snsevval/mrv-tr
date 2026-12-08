@@ -257,6 +257,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.PortCountry).HasMaxLength(2);
             e.Property(x => x.DistanceNm).HasPrecision(12, 2);
             e.Property(x => x.SeaHours).HasPrecision(10, 2);
+            e.Property(x => x.ChangeReason).HasMaxLength(500);
             e.HasIndex(x => new { x.ShipId, x.DepartureDate });
         });
 
@@ -307,6 +308,8 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Total).HasPrecision(18, 6);
             e.Property(x => x.ScopeNote).HasMaxLength(200);
             e.HasIndex(x => new { x.VoyageId, x.Regime });
+            // sefer × rejim için tek güncel hesap
+            e.HasIndex(x => new { x.VoyageId, x.Regime }, "IX_CalculationRecords_Current").IsUnique().HasFilter("\"IsCurrent\"");
         });
 
         builder.Entity<MonitoringPlan>(e =>

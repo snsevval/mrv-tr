@@ -256,6 +256,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Machine")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -339,8 +342,15 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(5)
                         .HasColumnType("character varying(5)");
 
+                    b.Property<string>("ChangeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("DataVersion")
+                        .HasColumnType("integer");
 
                     b.Property<DateOnly>("DepartureDate")
                         .HasColumnType("date");
@@ -372,6 +382,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ShipId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
@@ -629,6 +642,9 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("InputSnapshotId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsCurrent")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("Period")
                         .HasColumnType("integer");
 
@@ -643,9 +659,15 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal>("Total")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
+
+                    b.Property<int>("VoyageDataVersion")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("VoyageId")
                         .HasColumnType("uuid");
@@ -657,6 +679,10 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.HasIndex("RegimeProfileId");
 
                     b.HasIndex("VoyageId", "Regime");
+
+                    b.HasIndex(new[] { "VoyageId", "Regime" }, "IX_CalculationRecords_Current")
+                        .IsUnique()
+                        .HasFilter("\"IsCurrent\"");
 
                     b.ToTable("CalculationRecords");
                 });

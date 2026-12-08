@@ -108,4 +108,14 @@ public class CalculationRecord
     /// <summary>Kapsam dayanağı özeti (ör. "denizde ×0,5 + rıhtım ×1").</summary>
     public string ScopeNote { get; set; } = "";
     public DateTime ComputedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Seferin güncel hesabı mı. Sefer düzeltilince yeni hesap yeni kayıt olur, bu kayıt "güncel değil" olur ama silinmez ve değişmez
+    /// (YG-044). Toplamlar, raporlar ve listeler yalnız güncel kayıtları kullanır; sefer × rejim için tek güncel kayıt vardır.
+    /// </summary>
+    public bool IsCurrent { get; set; } = true;
+    /// <summary>Kaydın yerini yeni hesaba bıraktığı zaman.</summary>
+    public DateTime? SupersededAt { get; set; }
+    /// <summary>Hesabın yapıldığı seferin veri sürümü.</summary>
+    public int VoyageDataVersion { get; set; } = 1;
 }

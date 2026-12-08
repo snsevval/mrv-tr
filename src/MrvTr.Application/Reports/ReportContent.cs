@@ -22,7 +22,7 @@ public sealed class ReportContent(MrvTrDbContext db)
         // Resmî belge: raporun dayandığı sefer / liman emisyonları ve yıllık göstergeler de sürümle birlikte saklanır
         var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
         var records = await db.CalculationRecords.AsNoTracking()
-            .Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
+            .Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period && x.IsCurrent)
             .Select(x => new { x.VoyageId, x.Total }).ToListAsync();
         var ids = records.Select(x => x.VoyageId).Distinct().ToList();
         var voyages = (await db.Voyages.AsNoTracking().Include(v => v.FuelEntries).Where(v => ids.Contains(v.Id)).ToListAsync())
@@ -71,7 +71,9 @@ public sealed class ReportContent(MrvTrDbContext db)
             var missing = await db.Voyages.AsNoTracking().AnyAsync(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId
                 && v.DepartureDate >= from && v.DepartureDate <= to && v.ArrivalDate >= from && v.ArrivalDate <= to
                 && v.FuelEntries.Any(f => f.Mass > 0 && fuelKeys.Contains(f.FuelKey)) && !included.Contains(v.Id), token);
-            if (missing)
+            // yıllık kayda alınmış bir sefer, kayıttan sonra düzeltildiyse
+            var corrected = !missing && await db.Voyages.AsNoTracking().AnyAsync(v => included.Contains(v.Id) && v.UpdatedAt > annual.RecordedAt, token);
+            if (missing || corrected)
                 return ("Voyage or port emissions were added or changed after the annual emissions were saved. "
                     + "Open Annual emissions, run Automatic data filling and save, then recalculate this report.", null);
             var current = await AnnualTotalAsync(r.ShipId, r.CompanyId, r.Period, token);
@@ -80,7 +82,7 @@ public sealed class ReportContent(MrvTrDbContext db)
             return (null, current);
         }
         var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
-        var sum = await db.CalculationRecords.Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period)
+        var sum = await db.CalculationRecords.Where(x => voyageIds.Contains(x.VoyageId) && x.Regime == r.Regime && x.Period == r.Period && x.IsCurrent)
             .SumAsync(x => (decimal?)x.Total, token) ?? 0m;
         return sum != r.Total
             ? ($"Voyage or port emissions changed after this report was created (report total {r.Total:0.##} t, current {sum:0.##} t). Recalculate the report.", sum)

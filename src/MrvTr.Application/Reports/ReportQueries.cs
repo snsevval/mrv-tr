@@ -107,7 +107,7 @@ public sealed class ReportQueries(MrvTrDbContext db, ReportAccess access, Report
 
         var voyageIds = db.Voyages.Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId).Select(v => v.Id);
         var sourceVoyages = annualFigures?.SourceVoyages ?? await db.CalculationRecords
-            .CountAsync(c => voyageIds.Contains(c.VoyageId) && c.Regime == r.Regime && c.Period == r.Period);
+            .CountAsync(c => voyageIds.Contains(c.VoyageId) && c.Regime == r.Regime && c.Period == r.Period && c.IsCurrent);
         var today = Today;
         var verifier = await db.VerifierAssignments.AsNoTracking()
             .Where(a => a.ShipId == r.ShipId && a.Regime == r.Regime &&

@@ -123,5 +123,14 @@
   "The rule profiles could not be loaded.": "Kural profilleri yüklenemedi.",
   "The draft could not be created.": "Taslak oluşturulamadı.",
   "The action could not be completed.": "İşlem tamamlanamadı.",
-  "The emissions could not be calculated.": "Emisyonlar hesaplanamadı."
+  "The emissions could not be calculated.": "Emisyonlar hesaplanamadı.",
+  "Correction": "Düzeltme",
+  "Reason for the correction": "Düzeltmenin gerekçesi",
+  "The previous values, the reason and your user name are kept in the audit trail. The earlier calculations stay unchanged and are no longer current.": "Önceki değerler, gerekçe ve kullanıcı adınız denetim izinde saklanır. Önceki hesaplar değişmeden kalır ve artık güncel sayılmaz.",
+  "Voyage corrected": "Sefer düzeltildi",
+  "Port emission corrected": "Liman emisyonu düzeltildi",
+  "The voyage could not be loaded.": "Sefer yüklenemedi.",
+  "The voyage could not be found.": "Sefer bulunamadı.",
+  "This voyage was changed by someone else while you were editing it. Please reload the page and try again.": "Siz düzenlerken bu sefer başka biri tarafından değiştirildi. Lütfen sayfayı yenileyip yeniden deneyin.",
+  "The reason for the change can be at most 500 characters.": "Değişikliğin gerekçesi en çok 500 karakter olabilir."
 }

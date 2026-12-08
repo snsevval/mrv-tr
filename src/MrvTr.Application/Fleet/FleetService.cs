@@ -472,7 +472,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     public record VoyageRequest(
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
         decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
-        string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null, bool PortStay = false);
+        string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null, bool PortStay = false,
+        int? DataVersion = null, string? Reason = null);
 
     private static string? OptionalText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -574,21 +575,20 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         : declared == InPortCategory ? (arrival.IsEea ? InPortCategory : PortScope.OutOfScope)
         : seaCategory;
 
-    /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
-    public async Task<Result<object>> RecordVoyage(Actor actor, string imo, VoyageRequest req)
-    {
-        var (org, error) = Company(actor);
-        if (error is not null) return error;
+    /// <summary>Sefer formunun doğrulanmış girdisi: limanlar sözlükten, kategori sunucuda, seferin tarihinde yürürlükteki kural sürümleri.</summary>
+    private sealed record VoyageInput(Port Departure, Port Arrival, string? PortCountry, List<FuelEntry> Fuels, Dictionary<Regime, RegimeProfile> Profiles);
 
-        var period = await db.ResponsibilityPeriods.Include(rp => rp.Ship)
-            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == org!.Id
+    /// <summary>B2: dönem verilmezse bugünün yılı değil, kaydın kendi yılı (sefer: varış · liman: varış ATA).</summary>
+    private static int EtsYearOf(VoyageRequest req) => req.EtsYear == 0 ? req.ArrivalDate.Year : req.EtsYear;
+
+    private Task<ResponsibilityPeriod?> ActiveResponsibilityAsync(string imo, Guid companyId) =>
+        db.ResponsibilityPeriods.Include(rp => rp.Ship)
+            .FirstOrDefaultAsync(rp => rp.Ship.Imo == imo && rp.CompanyId == companyId
                 && rp.StartDate <= Today && (rp.EndDate == null || rp.EndDate > Today));
-        if (period is null) return Error.NotFound("You have no active responsibility for this ship.");
 
-        if (req.Fuels is null || req.Fuels.Count == 0)
-            return Error.BadRequest("At least one fuel line is required.");
-        // liman kalışı: açıkça (PortStay) ya da eski istemcide bütün yakıt satırları "Within port"
-        var isPort = req.PortStay || req.Fuels.All(f => f.Category == InPortCategory);
+    /// <summary>Sefer kaydı ve düzeltmesinin ortak denetimleri (liman, tarih sırası, kural sürümü, yakıt satırları).</summary>
+    private async Task<Result<VoyageInput>> ValidateVoyageAsync(VoyageRequest req, bool isPort)
+    {
         var portActivity = OptionalText(req.PortActivity);
         if (PortMetadataError(isPort, portActivity, null) is { } metadataError)
             return Error.Invalid(metadataError);
@@ -596,7 +596,6 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var places = await ResolvePlacesAsync(isPort, req.DeparturePort, req.ArrivalPort, CancellationToken.None, req.PortCountry);
         if (!places.IsSuccess) return places.Error!;
         var (departure, arrival, category) = places.Value;
-        var portCountry = isPort ? arrival.CountryCode : null;
 
         if (DateOrderError(isPort, req.DepartureDate, req.DepartureTime, req.ArrivalDate, req.ArrivalTime) is { } orderError)
             return Error.Invalid(orderError);
@@ -622,32 +621,126 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                 FuelKey = f.FuelKey, Mass = f.Mass,
                 Machine = fuelMachine,
                 Category = LineCategory(isPort, CanonicalCategory(f.Category), arrival, category),
-                RedII = f.RedII, PortActivity = activity,
+                RedII = f.RedII, PortActivity = activity, LineNo = fuels.Count + 1,
             });
         }
-        var commonActivity = fuels[0].PortActivity;
-        var voyage = new Voyage
-        {
-            ShipId = period.ShipId, CompanyId = org!.Id,
-            DeparturePort = departure.Locode, ArrivalPort = arrival.Locode,
-            DepartureDate = req.DepartureDate, ArrivalDate = req.ArrivalDate,
-            DepartureTime = req.DepartureTime, ArrivalTime = req.ArrivalTime,
-            PortActivity = fuels.All(f => f.PortActivity == commonActivity) ? commonActivity : null,
-            PortCountry = portCountry,
-            DistanceNm = req.DistanceNm, SeaHours = req.SeaHours,
-            FuelEntries = fuels,
-        };
+        return new VoyageInput(departure, arrival, isPort ? arrival.CountryCode : null, fuels, profiles.Value);
+    }
+
+    /// <summary>Doğrulanmış girdiyi sefere yazar (yakıt satırları hariç).</summary>
+    private static void Apply(Voyage voyage, VoyageRequest req, VoyageInput input)
+    {
+        var commonActivity = input.Fuels[0].PortActivity;
+        voyage.DeparturePort = input.Departure.Locode;
+        voyage.ArrivalPort = input.Arrival.Locode;
+        voyage.DepartureDate = req.DepartureDate;
+        voyage.ArrivalDate = req.ArrivalDate;
+        voyage.DepartureTime = req.DepartureTime;
+        voyage.ArrivalTime = req.ArrivalTime;
+        voyage.PortActivity = input.Fuels.All(f => f.PortActivity == commonActivity) ? commonActivity : null;
+        voyage.PortCountry = input.PortCountry;
+        voyage.DistanceNm = req.DistanceNm;
+        voyage.SeaHours = req.SeaHours;
+    }
+
+    private static object VoyageSaved(Voyage voyage, List<CalculationRecord> records) => new
+    {
+        voyage.Id,
+        voyage.DataVersion,
+        snapshotHash = records.Count > 0 ? records[0].InputSnapshot.Hash : null,
+        records = records.Select(c => new { regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote }),
+    };
+
+    /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
+    public async Task<Result<object>> RecordVoyage(Actor actor, string imo, VoyageRequest req)
+    {
+        var (org, error) = Company(actor);
+        if (error is not null) return error;
+
+        var period = await ActiveResponsibilityAsync(imo, org!.Id);
+        if (period is null) return Error.NotFound("You have no active responsibility for this ship.");
+
+        if (req.Fuels is null || req.Fuels.Count == 0)
+            return Error.BadRequest("At least one fuel line is required.");
+        // liman kalışı: açıkça (PortStay) ya da eski istemcide bütün yakıt satırları "Within port"
+        var isPort = req.PortStay || req.Fuels.All(f => f.Category == InPortCategory);
+        var input = await ValidateVoyageAsync(req, isPort);
+        if (!input.IsSuccess) return input.Error!;
+
+        var voyage = new Voyage { ShipId = period.ShipId, CompanyId = org.Id, FuelEntries = input.Value.Fuels };
+        Apply(voyage, req, input.Value);
         db.Voyages.Add(voyage);
-        // B2: dönem verilmezse bugünün yılı değil, kaydın kendi yılı (sefer: varış · liman: varış ATA)
-        var records = BuildCalculationRecords(voyage, req.EtsYear == 0 ? req.ArrivalDate.Year : req.EtsYear, req.IceClass, profiles.Value);
+        var records = BuildCalculationRecords(voyage, EtsYearOf(req), req.IceClass, input.Value.Profiles);
         await db.SaveChangesAsync();
 
-        return CreatedAt($"/api/fleet/ships/{imo}/voyages", new
-        {
-            voyage.Id,
-            snapshotHash = records.Count > 0 ? records[0].InputSnapshot.Hash : null,
-            records = records.Select(c => new { regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote }),
-        });
+        return CreatedAt($"/api/fleet/ships/{imo}/voyages", VoyageSaved(voyage, records));
+    }
+
+    private static string ReportRegimeName(Regime regime) => regime == Regime.FuelEu ? "FuelEU" : regime.ToString().ToUpperInvariant();
+
+    /// <summary>
+    /// Seferi düzeltir (rapor Tablo 60 adım 3–4; YG-036, 042, 044). Seferin yeni veri sürümü oluşur: önceki değerler, düzelten kullanıcı ve
+    /// gerekçe denetim izine yazılır. Yeni girdi anlık görüntüsüyle üç rejimde yeniden hesaplanır; önceki hesap kayıtları ve anlık
+    /// görüntüleri silinmez, değişmez, "güncel değil" olur. Seferin dönemindeki bir rapor gönderilmişse (içeriği kilitli) düzeltilmez:
+    /// düzeltme raporun yeni revizyonuyla yapılır. Taslak ya da düzeltme istenmiş rapor "sonradan değişti, yeniden hesaplayın" uyarısı verir.
+    /// Sefer / liman kalışı türü değişmez.
+    /// </summary>
+    public async Task<Result<object>> UpdateVoyage(Actor actor, string imo, Guid id, VoyageRequest req)
+    {
+        var (org, error) = Company(actor);
+        if (error is not null) return error;
+
+        var period = await ActiveResponsibilityAsync(imo, org!.Id);
+        if (period is null) return Error.NotFound("You have no active responsibility for this ship.");
+        var voyage = await db.Voyages.Include(v => v.FuelEntries)
+            .FirstOrDefaultAsync(v => v.Id == id && v.ShipId == period.ShipId && v.CompanyId == org.Id);
+        if (voyage is null) return Error.NotFound("The voyage could not be found.");
+        // formu açtıktan sonra başkası düzelttiyse üzerine yazılmaz
+        if (req.DataVersion is { } seen && seen != voyage.DataVersion)
+            return Error.Conflict("This voyage was changed by someone else while you were editing it. Please reload the page and try again.", ErrorCodes.StaleVersion);
+        if (req.Fuels is null || req.Fuels.Count == 0)
+            return Error.BadRequest("At least one fuel line is required.");
+        var reason = OptionalText(req.Reason);
+        if (reason is { Length: > 500 })
+            return Error.Invalid("The reason for the change can be at most 500 characters.");
+
+        var isPort = voyage.FuelEntries.Count > 0 && voyage.FuelEntries.All(f => f.Category == InPortCategory);
+        var input = await ValidateVoyageAsync(req, isPort);
+        if (!input.IsSuccess) return input.Error!;
+
+        // eski ve yeni dönemin raporları: gönderilmiş (kilitli) rapor varsa sefer düzeltilmez
+        var current = await db.CalculationRecords.Where(c => c.VoyageId == voyage.Id && c.IsCurrent).ToListAsync();
+        var year = EtsYearOf(req);
+        var periods = current.Select(c => c.Period)
+            .Concat([voyage.DepartureDate.Year, voyage.ArrivalDate.Year, req.DepartureDate.Year, req.ArrivalDate.Year, year])
+            .Distinct().ToArray();
+        var reports = await db.EmissionReports.AsNoTracking()
+            .Where(r => r.ShipId == voyage.ShipId && periods.Contains(r.Period)).ToListAsync();
+        if (reports.Where(r => !r.IsEditable).OrderBy(r => r.Period).ThenBy(r => r.Regime).FirstOrDefault() is { } locked)
+            return Error.Conflict($"This voyage is part of the {ReportRegimeName(locked.Regime)} emission report for {locked.Period}, which has been submitted; "
+                + "its content is locked. The correction is made in a new revision of the report.", ErrorCodes.RecordLocked);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // önce eski hesaplar güncel olmaktan çıkar (sefer × rejim için tek güncel kayıt), sonra yeni veri sürümü ve hesap
+        var now = DateTime.UtcNow;
+        foreach (var record in current) { record.IsCurrent = false; record.SupersededAt = now; }
+        await db.SaveChangesAsync();
+
+        // yakıt satırları yeni veri sürümüyle değişir (eski satırlar denetim izinde ve önceki girdi anlık görüntüsünde)
+        db.FuelEntries.RemoveRange(voyage.FuelEntries);
+        voyage.FuelEntries.Clear();
+        foreach (var fuel in input.Value.Fuels) fuel.VoyageId = voyage.Id;
+        db.FuelEntries.AddRange(input.Value.Fuels);
+        // EF yeni satırları sefere kendisi bağlar; bağlamadıysa (izlenmeyen sefer) eklenir — hesap tam bu satırlarla yapılır
+        foreach (var fuel in input.Value.Fuels.Where(f => !voyage.FuelEntries.Contains(f))) voyage.FuelEntries.Add(fuel);
+        Apply(voyage, req, input.Value);
+        voyage.DataVersion++;
+        voyage.UpdatedAt = now;
+        voyage.ChangeReason = reason;
+        var records = BuildCalculationRecords(voyage, year, req.IceClass, input.Value.Profiles);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return Ok(VoyageSaved(voyage, records));
     }
 
     public record VoyageCsvRequest(string Csv, int EtsYear, bool IceClass, bool PortOnly = false);
@@ -893,7 +986,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                 VoyageId = voyage.Id, Regime = regime,
                 RegimeProfileId = profile.Id, RegimeProfile = profile,
                 InputSnapshotId = snapshot.Id, InputSnapshot = snapshot,
-                Period = year, Total = rr.Total, ScopeNote = scopeNote,
+                Period = year, Total = rr.Total, ScopeNote = scopeNote, VoyageDataVersion = voyage.DataVersion,
             };
             db.CalculationRecords.Add(record);
             records.Add(record);
@@ -912,8 +1005,9 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             .Where(v => v.Ship.Imo == imo && v.CompanyId == org!.Id)
             .OrderByDescending(v => v.DepartureDate).ToListAsync();
         var ids = voyages.Select(v => v.Id).ToList();
+        // yalnız güncel hesaplar (düzeltilen seferin önceki hesapları kayıtlı ama güncel değil)
         var records = await db.CalculationRecords.Include(c => c.RegimeProfile).Include(c => c.InputSnapshot)
-            .Where(c => ids.Contains(c.VoyageId)).ToListAsync();
+            .Where(c => ids.Contains(c.VoyageId) && c.IsCurrent).ToListAsync();
         // listelerde "Rotterdam (NLRTM)": kodu sözlükte olan limanların adı
         var portNames = await ports.NamesAsync(voyages.SelectMany(v => new[] { v.DeparturePort, v.ArrivalPort }), CancellationToken.None);
 
@@ -924,11 +1018,11 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             records.Where(c => c.VoyageId == v.Id).OrderByDescending(c => c.ComputedAt)
                 .Select(c => c.InputSnapshot.Payload).FirstOrDefault() is { } payload
                 && JsonSerializer.Deserialize<AnnualSourceInput>(payload, AnnualJson)?.IceClass == true,
-            [.. v.FuelEntries.Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity, f.RedII))],
+            [.. v.FuelEntries.OrderBy(f => f.LineNo).Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity, f.RedII))],
             [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
                 c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
                 c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))],
-            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort))).ToList();
+            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort), v.DataVersion, v.UpdatedAt)).ToList();
         return new VoyageList(voyages.Count, result);
     }
 }

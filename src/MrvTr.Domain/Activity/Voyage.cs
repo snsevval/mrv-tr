@@ -31,6 +31,16 @@ public class Voyage
     public decimal? DistanceNm { get; set; }
     public decimal? SeaHours { get; set; }
 
+    /// <summary>
+    /// Veri sürümü (rapor YG-036): her düzeltmede bir artar. Önceki sürümün değerleri, düzeltmeyi yapan ve gerekçe denetim izinde;
+    /// önceki sürümle yapılmış hesaplar kendi girdi anlık görüntüleriyle değişmeden kalır (güncel değil olarak).
+    /// </summary>
+    public int DataVersion { get; set; } = 1;
+    /// <summary>Son düzeltmenin zamanı (yıllık kayıt ve rapor "sonradan değişti" denetimi bununla).</summary>
+    public DateTime? UpdatedAt { get; set; }
+    /// <summary>Son düzeltmenin gerekçesi (önceki gerekçeler denetim izinde).</summary>
+    public string? ChangeReason { get; set; }
+
     public List<FuelEntry> FuelEntries { get; set; } = [];
 }
 
@@ -62,4 +72,7 @@ public class FuelEntry
 
     /// <summary>RED II sürdürülebilir biyokütle → ETS CO₂'si 0 sayılır.</summary>
     public bool RedII { get; set; }
+
+    /// <summary>Satırın seferdeki sırası (girildiği sıra; düzeltme formu aynı sırayla açılır).</summary>
+    public int LineNo { get; set; }
 }

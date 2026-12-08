@@ -64,6 +64,10 @@ public class FleetController(ActorResolver actors, FleetService fleet) : Control
     [HttpPost("ships/{imo}/voyages")]
     public Task<IActionResult> RecordVoyage(string imo, VoyageRequest req) => Run(a => fleet.RecordVoyage(a, imo, req));
 
+    /// <summary>Seferi düzeltir: yeni veri sürümü ve yeniden hesap; önceki hesaplar güncel değil olarak kalır. Gönderilmiş rapordaki sefer kilitli.</summary>
+    [HttpPut("ships/{imo}/voyages/{id:guid}")]
+    public Task<IActionResult> UpdateVoyage(string imo, Guid id, VoyageRequest req) => Run(a => fleet.UpdateVoyage(a, imo, id, req));
+
     [HttpPost("ships/{imo}/voyages/upload")]
     public Task<IActionResult> UploadVoyages(string imo, VoyageCsvRequest req) => Run(a => fleet.UploadVoyages(a, imo, req));
 

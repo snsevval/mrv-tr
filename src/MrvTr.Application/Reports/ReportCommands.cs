@@ -108,7 +108,7 @@ public sealed class ReportCommands(MrvTrDbContext db, ReportAccess access, Repor
             // Keep direct report creation from the selected company's voyage calculations.
             var voyageIds = db.Voyages.Where(v => v.ShipId == period.ShipId && v.CompanyId == org.Id).Select(v => v.Id);
             total = await db.CalculationRecords
-                .Where(c => voyageIds.Contains(c.VoyageId) && c.Regime == req.Regime && c.Period == req.Period)
+                .Where(c => voyageIds.Contains(c.VoyageId) && c.Regime == req.Regime && c.Period == req.Period && c.IsCurrent)
                 .SumAsync(c => (decimal?)c.Total, token) ?? 0m;
         }
 

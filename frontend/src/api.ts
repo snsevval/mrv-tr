@@ -298,6 +298,9 @@ export interface VoyageInput {
   etsYear: number
   iceClass: boolean
   fuels: VoyageFuel[]
+  /** Düzeltmede: formun açıldığı veri sürümü (başkası bu arada düzelttiyse 409 stale_version) ve gerekçe */
+  dataVersion?: number
+  reason?: string
 }
 /** Kural profili sürümü */
 export interface RegimeProfileSummary {
@@ -316,6 +319,7 @@ export interface PortEntry { locode: string; name: string; countryCode: string; 
 export interface PortCountry { code: string; name: string; isEea: boolean }
 export interface RecordVoyageResult {
   id: string
+  dataVersion: number
   snapshotHash: string | null
   records: { regime: Regime; total: number; period: number; scopeNote: string }[]
 }
@@ -341,11 +345,17 @@ export interface VoyageItem {
   portActivity?: string | null
   portCountry?: string | null
   distanceNm: number | null
-  fuels: { fuelKey: string; mass: number; category: string; machine: string; portActivity?: string | null }[]
+  seaHours?: number | null
+  iceClass?: boolean
+  fuels: { fuelKey: string; mass: number; category: string; machine: string; portActivity?: string | null; redII?: boolean }[]
+  /** Yalnız güncel hesaplar (düzeltilen seferin önceki hesapları kayıtlı, güncel değil) */
   records: VoyageRecord[]
   /** Limanın sözlükteki adı (kod sözlükteyse) */
   departurePortName?: string | null
   arrivalPortName?: string | null
+  /** Veri sürümü: her düzeltmede bir artar */
+  dataVersion: number
+  updatedAt?: string | null
 }
 export interface VoyagesResponse {
   count: number
@@ -936,6 +946,12 @@ export const api = {
   async recordVoyage(imo: string, body: VoyageInput): Promise<RecordVoyageResult> {
     return ok<RecordVoyageResult>(
       await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, jsonPost(body)),
+    )
+  },
+  /** Sefer düzeltmesi: yeni veri sürümü ve yeniden hesap (önceki hesaplar güncel değil olarak kalır); gönderilmiş rapordaki sefer kilitli */
+  async updateVoyage(imo: string, id: string, body: VoyageInput): Promise<RecordVoyageResult> {
+    return ok<RecordVoyageResult>(
+      await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages/${encodeURIComponent(id)}`, { ...jsonPost(body), method: 'PUT' }),
     )
   },
   // Geminin kayıtlı seferleri + kalıcı izlenebilir hesap kayıtları

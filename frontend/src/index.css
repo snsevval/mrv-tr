@@ -2414,3 +2414,7 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .rp-page .rp-tables .cfg-grid td, .rp-page .rp-fuels td { text-align: right; }
 .rp-page .rp-diff { margin-bottom: 10px; }
 .rp-page h3 { margin: 16px 0 6px; font-size: 15px; }
+/* Sefer düzeltmesi: gerekçe penceresi */
+.voyage-correction-dialog { max-width: 520px; }
+.voyage-correction-dialog .voyage-form-field input { width: 100%; }
+.voyage-correction-note { color: #555; font-size: 12px; margin: 8px 0 0; }
