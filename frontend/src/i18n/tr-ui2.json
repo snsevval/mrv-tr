@@ -71,5 +71,13 @@
   "Continue": "Devam et",
   "Your session has been extended.": "Oturumunuz uzatıldı.",
   "Your session has expired. Please log in again.": "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.",
-  "Company Administrator": "Şirket Yöneticisi", "Other Company Administrator": "Diğer Şirket Yöneticisi", "Verifier Administrator": "Doğrulayıcı Yöneticisi", "Authority Officer": "İdare Yetkilisi", "System Operator": "Sistem İşletmecisi"
+  "Company Administrator": "Şirket Yöneticisi", "Other Company Administrator": "Diğer Şirket Yöneticisi", "Verifier Administrator": "Doğrulayıcı Yöneticisi", "Authority Officer": "İdare Yetkilisi", "System Operator": "Sistem İşletmecisi",
+  "Departure and arrival ports are required.": "Kalkış ve varış limanları gereklidir.",
+  "The port list could not be loaded.": "Liman listesi yüklenemedi.",
+  "Smart search on port of departure": "Kalkış limanı arayın",
+  "Smart search on port of arrival": "Varış limanı arayın",
+  "Enter a valid ATD (UTC) date.": "Geçerli bir ATD (UTC) tarihi girin.",
+  "Enter a valid ATA (UTC) date.": "Geçerli bir ATA (UTC) tarihi girin.",
+  "ATD (UTC) time": "ATD (UTC) saati",
+  "ATA (UTC) time": "ATA (UTC) saati"
 }

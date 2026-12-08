@@ -33,6 +33,9 @@ public static class DbSeeder
                 new RegimeProfile { Regime = Regime.Dcs, Version = 1, RuleVersion = "DCS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "IMO MEPC.308(73) CF", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" });
             await db.SaveChangesAsync();
         }
+
+        // --- Liman sözlüğü (UN/LOCODE deniz limanları; başvuru verisi, her ortamda) ---
+        await PortSeed.SeedAsync(db);
     }
 
     public static async Task BootstrapFirstCompanyAsync(IServiceProvider services, IConfigurationSection bootstrap)

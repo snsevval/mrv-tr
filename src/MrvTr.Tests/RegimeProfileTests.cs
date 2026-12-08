@@ -90,7 +90,7 @@ public class RegimeProfileTests(PostgresApiFactory factory) : IClassFixture<Post
         (await client.PostAsJsonAsync("/api/auth/login", new { username = "sirket", password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/fleet/ships/9308182/voyages", new
         {
-            departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = "2027-03-01", arrivalDate = "2027-03-05", distanceNm = 1000, seaHours = 80,
+            departurePort = "GRPIR", arrivalPort = "NLRTM", departureDate = "2027-03-01", arrivalDate = "2027-03-05", distanceNm = 1000, seaHours = 80,
             etsYear = 2027, iceClass = false, fuels = new[] { new { fuelKey = "HFO", mass = 100m, category = "EU–EU" } },
         })).EnsureSuccessStatusCode();
 

@@ -3,8 +3,10 @@
 import server from '../i18n/tr-server.json'
 import ui from '../i18n/tr-ui.json'
 import ui2 from '../i18n/tr-ui2.json'
+// ülke adları (liman sözlüğünün ülke listesi; Unicode CLDR Türkçe adları)
+import countries from '../i18n/tr-countries.json'
 
-export const TR = { ...ui2, ...ui, ...server }
+export const TR = { ...countries, ...ui2, ...ui, ...server }
 
 const NOUN = {
   documents: 'Belgeler', document: 'Belge', 'document version': 'Belge sürümü', users: 'Kullanıcılar', 'user account': 'Kullanıcı hesabı', user: 'Kullanıcı', history: 'Geçmiş', 'data history': 'Veri geçmişi',
@@ -21,6 +23,12 @@ const VERB2 = { load: 'yüklenemedi', save: 'kaydedilemedi', delete: 'silinemedi
 // Sıra önemlidir: ilk eşleşen kullanılır.
 export const TR_PATTERNS = [
   [/^Welcome (.+)$/, a => `Hoş geldiniz, ${TR[a] ?? a}`],   // demo hesabının İngilizce adı ("Company Administrator") Türkçesine döner
+  // liman sözlüğü (sunucu mesajları)
+  [/^The (departure port|arrival port|port) '(.+)' is not in the port list\. Choose it from the list or enter its UN\/LOCODE \(e\.g\. NLRTM\)\.$/,
+    (f, a) => `${f === 'departure port' ? 'Kalkış limanı' : f === 'arrival port' ? 'Varış limanı' : 'Liman'} '${a}' liman listesinde yok. Listeden seçin ya da UN/LOCODE kodunu yazın (ör. NLRTM).`],
+  [/^Several ports are called '(.+)' \((.+)\); enter the UN\/LOCODE of the (departure port|arrival port|port)\.$/,
+    (a, b, f) => `'${a}' adında birden çok liman var (${b}); ${f === 'departure port' ? 'kalkış limanının' : f === 'arrival port' ? 'varış limanının' : 'limanın'} UN/LOCODE kodunu yazın.`],
+  [/^Port emissions are reported only for ports in the EEA; (.+) is outside the EEA\.$/, a => `Liman emisyonu yalnız AEA limanları için raporlanır; ${a} AEA dışında.`],
   // listeler ve sayaçlar
   [/^Displaying (\d+) - (\d+) of (\d+)$/, (a, b, c) => `${c} kayıttan ${a} - ${b} arası gösteriliyor`],
   [/^Page (\d+) of (\d+)$/, (a, b) => `Sayfa ${a} / ${b}`],

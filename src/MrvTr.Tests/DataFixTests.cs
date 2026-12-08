@@ -114,7 +114,7 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
             "TRIST;NLRTM;2017-13-40;2017-12-31;300;HFO;2;EU–EU;",             // B8: geçersiz tarih
             "TRIST;NLRTM;;2017-12-31;300;HFO;2;EU–EU;",                        // B8: boş tarih ("bugün" olmamalı)
             "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;1.250;EU–EU;",          // B9: belirsiz sayı
-            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;2;Foo;",                // B10: bilinmeyen kategori
+            "TRIST;ZZZZZ;2017-03-01;2017-03-02;300;HFO;2;EU–EU;",              // liman sözlükte yok
             "TRIST;NLRTM;2017-03-01;2017-03-02;300;LNG;2;EU–EU;LNG Otto XYZ",  // B10: bilinmeyen makine
             "TRIST;NLRTM;2017-03-05;2017-03-02;300;HFO;2;EU–EU;",              // B13: varış kalkıştan önce
             "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;-5;EU–EU;");            // B5: negatif kütle
@@ -144,8 +144,7 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         };
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", -5))).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-05", "2016-03-02", 5))).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5, "Foo"))).StatusCode);
-        var ok = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5));
+        var ok = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5, "Foo"));   // kategori istemciden alınmaz
         Assert.True(ok.StatusCode == HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
         Assert.All(J(await ok.Content.ReadAsStringAsync()).GetProperty("records").EnumerateArray(), r => Assert.Equal(2016, r.GetProperty("period").GetInt32()));
         // liman: ATA (arrivalDate) ≤ ATD (departureDate); tersi reddedilir

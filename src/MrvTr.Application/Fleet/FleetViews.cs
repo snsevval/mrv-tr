@@ -26,7 +26,8 @@ public sealed record VoyageList(int Count, IReadOnlyList<VoyageView> Voyages);
 public sealed record VoyageView(
     Guid Id, string DeparturePort, string ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
     string? DepartureTime, string? ArrivalTime, string? PortActivity, string? PortCountry, decimal? DistanceNm, decimal? SeaHours,
-    bool IceClass, IReadOnlyList<VoyageFuelView> Fuels, IReadOnlyList<VoyageRecordView> Records);
+    bool IceClass, IReadOnlyList<VoyageFuelView> Fuels, IReadOnlyList<VoyageRecordView> Records,
+    string? DeparturePortName = null, string? ArrivalPortName = null);
 
 public sealed record VoyageFuelView(string FuelKey, decimal Mass, string Category, string Machine, string? PortActivity);
 

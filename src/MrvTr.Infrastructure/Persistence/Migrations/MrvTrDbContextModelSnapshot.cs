@@ -282,6 +282,45 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                     b.ToTable("FuelEntries");
                 });
 
+            modelBuilder.Entity("MrvTr.Domain.Activity.Port", b =>
+                {
+                    b.Property<string>("Locode")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<bool>("IsEea")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NameAscii")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Locode");
+
+                    b.HasIndex("CountryCode", "NameAscii");
+
+                    b.ToTable("Ports");
+                });
+
             modelBuilder.Entity("MrvTr.Domain.Activity.Voyage", b =>
                 {
                     b.Property<Guid>("Id")

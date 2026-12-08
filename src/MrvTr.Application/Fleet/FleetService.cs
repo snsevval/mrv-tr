@@ -26,7 +26,7 @@ namespace MrvTr.Application.Fleet;
 ///  • Doğrulayıcı ataması (gemi × doğrulayıcı × rejim) — yalnız o rejimde AKTİF 'Yetkili' kuruluş atanabilir
 /// Yazma işlemleri Salt Okuyucu'ya kapalıdır (rapor Tablo 40).
 /// </summary>
-public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, MessageBoard board)
+public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, MessageBoard board, PortCatalog ports)
 {
     private static Result<object> Ok(object value) => Result<object>.Success(value);
     private static Result<object> CreatedAt(string location, object body) => Result<object>.Success(new Common.CreatedAt(location, body));
@@ -472,7 +472,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     public record VoyageRequest(
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
         decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
-        string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null);
+        string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null, bool PortStay = false);
 
     private static string? OptionalText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -542,6 +542,38 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         return null;
     }
 
+    /// <summary>
+    /// Seferin limanları sözlükten (UN/LOCODE) ve denizdeki yakıtın kapsam kategorisi: seferde iki limanın AEA üyeliğinden AB içi /
+    /// AB'den çıkış / AB'ye giriş / kapsam dışı (kategori istemciden alınmaz). Liman kalışında tek liman; liman emisyonu yalnız AEA
+    /// limanlarında raporlanır (AB 2015/757 Md. 9).
+    /// </summary>
+    private async Task<Result<(Port Departure, Port Arrival, string Category)>> ResolvePlacesAsync(bool isPort, string? departure, string? arrival,
+        CancellationToken token, string? portCountry = null)
+    {
+        if (isPort)
+        {
+            var port = await ports.ResolveAsync(OptionalText(arrival) ?? departure, "port", token, portCountry);
+            if (!port.IsSuccess) return port.Error!;
+            if (!port.Value.IsEea)
+                return Error.Invalid($"Port emissions are reported only for ports in the EEA; {port.Value.Name} ({port.Value.Locode}) is outside the EEA.");
+            return (port.Value, port.Value, InPortCategory);
+        }
+        var dep = await ports.ResolveAsync(departure, "departure port", token);
+        if (!dep.IsSuccess) return dep.Error!;
+        var arr = await ports.ResolveAsync(arrival, "arrival port", token);
+        if (!arr.IsSuccess) return arr.Error!;
+        return (dep.Value, arr.Value, PortScope.Category(dep.Value.IsEea, arr.Value.IsEea));
+    }
+
+    /// <summary>
+    /// Bir yakıt satırının kategorisi: liman kalışında "Within port"; seferde rıhtımda yakılan ("Within port" bildirilen) satır varış
+    /// limanına aittir — liman AEA'daysa "Within port", değilse kapsam dışı; denizdeki satır seferin kategorisi.
+    /// </summary>
+    private static string LineCategory(bool isPort, string? declared, Port arrival, string seaCategory) =>
+        isPort ? InPortCategory
+        : declared == InPortCategory ? (arrival.IsEea ? InPortCategory : PortScope.OutOfScope)
+        : seaCategory;
+
     /// <summary>Gemiye sefer kaydeder (ORTAK faaliyet kaydı, bir kez) → üç rejim sonucu (YG-028/029).</summary>
     public async Task<Result<object>> RecordVoyage(Actor actor, string imo, VoyageRequest req)
     {
@@ -555,11 +587,16 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
 
         if (req.Fuels is null || req.Fuels.Count == 0)
             return Error.BadRequest("At least one fuel line is required.");
-        var isPort = req.Fuels.All(f => f.Category == InPortCategory);
+        // liman kalışı: açıkça (PortStay) ya da eski istemcide bütün yakıt satırları "Within port"
+        var isPort = req.PortStay || req.Fuels.All(f => f.Category == InPortCategory);
         var portActivity = OptionalText(req.PortActivity);
-        var portCountry = OptionalText(req.PortCountry)?.ToUpperInvariant();
-        if (PortMetadataError(isPort, portActivity, portCountry) is { } metadataError)
+        if (PortMetadataError(isPort, portActivity, null) is { } metadataError)
             return Error.Invalid(metadataError);
+        // limanlar sözlükten (UN/LOCODE); kategori limanların AEA üyeliğinden SUNUCUDA hesaplanır, istemcinin kategorisine bakılmaz
+        var places = await ResolvePlacesAsync(isPort, req.DeparturePort, req.ArrivalPort, CancellationToken.None, req.PortCountry);
+        if (!places.IsSuccess) return places.Error!;
+        var (departure, arrival, category) = places.Value;
+        var portCountry = isPort ? arrival.CountryCode : null;
 
         if (DateOrderError(isPort, req.DepartureDate, req.DepartureTime, req.ArrivalDate, req.ArrivalTime) is { } orderError)
             return Error.Invalid(orderError);
@@ -571,9 +608,6 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                 return Error.Invalid($"Unknown fuel type: {f.FuelKey}");
             if (f.Mass is <= 0 or > MaxFuelMass)
                 return Error.Invalid("Fuel amount must be greater than zero.");
-            var fuelCategory = string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : CanonicalCategory(f.Category);
-            if (fuelCategory is null)
-                return Error.Invalid($"Unknown voyage category: {f.Category}");
             if (CanonicalMachine(f.Machine) is not { } fuelMachine)
                 return Error.Invalid($"Unknown machine type: {f.Machine}");
             var activity = OptionalText(f.PortActivity) ?? portActivity;
@@ -583,7 +617,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             {
                 FuelKey = f.FuelKey, Mass = f.Mass,
                 Machine = fuelMachine,
-                Category = fuelCategory,
+                Category = LineCategory(isPort, CanonicalCategory(f.Category), arrival, category),
                 RedII = f.RedII, PortActivity = activity,
             });
         }
@@ -591,7 +625,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var voyage = new Voyage
         {
             ShipId = period.ShipId, CompanyId = org!.Id,
-            DeparturePort = req.DeparturePort ?? "", ArrivalPort = req.ArrivalPort ?? "",
+            DeparturePort = departure.Locode, ArrivalPort = arrival.Locode,
             DepartureDate = req.DepartureDate, ArrivalDate = req.ArrivalDate,
             DepartureTime = req.DepartureTime, ArrivalTime = req.ArrivalTime,
             PortActivity = fuels.All(f => f.PortActivity == commonActivity) ? commonActivity : null,
@@ -637,7 +671,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         int Col(string n) => header.IndexOf(n);
         int iDep = Col("departureport"), iArr = Col("arrivalport"), iDd = Col("departuredate"), iAd = Col("arrivaldate"),
             iDist = Col("distancenm"), iFuel = Col("fuelkey"), iMass = Col("mass"), iCat = Col("category"), iMach = Col("machine");
-        int iDt = Col("departuretime"), iAt = Col("arrivaltime"), iActivity = Col("portactivity"), iCountry = Col("portcountry");
+        int iDt = Col("departuretime"), iAt = Col("arrivaltime"), iActivity = Col("portactivity"), iPort = Col("port"), iCountry = Col("portcountry");
         if (iFuel < 0 || iMass < 0)
             return Error.Invalid("The header must contain at least the 'fuelKey;mass' columns.");
 
@@ -674,19 +708,15 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                 if (!TryCsvNumber(Get(iDist), out var dv, out var distError) || dv < 0) { errors.Add($"Line {r + 1}: distance — {distError ?? "cannot be negative"}."); continue; }
                 dist = dv;
             }
-            var rawCategory = Get(iCat);
-            var category = rawCategory.Length == 0 ? "" : CanonicalCategory(rawCategory) ?? "?";
-            if (category == "?") { errors.Add($"Line {r + 1}: unknown category '{rawCategory}'."); continue; }
             if (CanonicalMachine(Get(iMach)) is not { } machine) { errors.Add($"Line {r + 1}: unknown machine '{Get(iMach)}'."); continue; }
-            if (req.PortOnly && category.Length > 0 && !category.Equals(InPortCategory, StringComparison.OrdinalIgnoreCase))
-            {
-                errors.Add($"Line {r + 1}: port emission category must be '{InPortCategory}'.");
-                continue;
-            }
-            category = req.PortOnly ? InPortCategory : OptionalText(category) ?? "EU–EU";
+            // limanlar sözlükten; kategori limanlardan hesaplanır (dosyadaki kategori sütununa bakılmaz; "Within port" satırı liman kalışıdır)
+            var isPortRow = req.PortOnly || CanonicalCategory(Get(iCat)) == InPortCategory;
+            var places = await ResolvePlacesAsync(isPortRow, iPort >= 0 ? Get(iPort) : Get(iDep), iPort >= 0 ? Get(iPort) : Get(iArr), CancellationToken.None, Get(iCountry));
+            if (!places.IsSuccess) { errors.Add($"Line {r + 1}: {places.Error!.Message}"); continue; }
+            var (departure, arrival, category) = places.Value;
+            var portCountry = isPortRow ? arrival.CountryCode : null;
             var portActivity = OptionalText(Get(iActivity));
-            var portCountry = OptionalText(Get(iCountry))?.ToUpperInvariant();
-            if (PortMetadataError(category == InPortCategory, portActivity, portCountry) is { } metadataError)
+            if (PortMetadataError(isPortRow, portActivity, null) is { } metadataError)
             {
                 errors.Add($"Line {r + 1}: {metadataError}");
                 continue;
@@ -698,13 +728,13 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                 errors.Add($"Line {r + 1}: departure and arrival times must be in HH:mm format.");
                 continue;
             }
-            if (DateOrderError(category == InPortCategory, depDate, departureTime, arrDate, arrivalTime) is { } orderError)
+            if (DateOrderError(isPortRow, depDate, departureTime, arrDate, arrivalTime) is { } orderError)
             {
                 errors.Add($"Line {r + 1}: {orderError}");
                 continue;
             }
 
-            if (!known.Add(RowKey(Get(iDep), Get(iArr), depDate, departureTime, arrDate, arrivalTime, fuelKey, mass, category, machine)))
+            if (!known.Add(RowKey(departure.Locode, arrival.Locode, depDate, departureTime, arrDate, arrivalTime, fuelKey, mass, category, machine)))
             {
                 errors.Add($"Line {r + 1}: this voyage line is already recorded.");
                 continue;
@@ -713,7 +743,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             var voyage = new Voyage
             {
                 ShipId = period.ShipId, CompanyId = org!.Id,
-                DeparturePort = Get(iDep), ArrivalPort = Get(iArr),
+                DeparturePort = departure.Locode, ArrivalPort = arrival.Locode,
                 DepartureDate = depDate, ArrivalDate = arrDate, DepartureTime = departureTime, ArrivalTime = arrivalTime,
                 PortActivity = portActivity, PortCountry = portCountry, DistanceNm = dist,
                 FuelEntries = new List<FuelEntry> { new()
@@ -864,6 +894,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var ids = voyages.Select(v => v.Id).ToList();
         var records = await db.CalculationRecords.Include(c => c.RegimeProfile).Include(c => c.InputSnapshot)
             .Where(c => ids.Contains(c.VoyageId)).ToListAsync();
+        // listelerde "Rotterdam (NLRTM)": kodu sözlükte olan limanların adı
+        var portNames = await ports.NamesAsync(voyages.SelectMany(v => new[] { v.DeparturePort, v.ArrivalPort }), CancellationToken.None);
 
         var result = voyages.Select(v => new VoyageView(
             v.Id, v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.ArrivalDate,
@@ -875,7 +907,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             [.. v.FuelEntries.Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity))],
             [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
                 c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
-                c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))])).ToList();
+                c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))],
+            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort))).ToList();
         return new VoyageList(voyages.Count, result);
     }
 }

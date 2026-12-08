@@ -105,6 +105,7 @@ public partial class ResponseShapeTests(PostgresApiFactory factory) : IClassFixt
         (_, "imo") => data["imo"],
         (_, "eventId") => data["eventId"],
         (_, "verifierId") => data["verifierId"],
+        (_, "locode") => "NLRTM",
         (var r, "id") when r.StartsWith("api/emission-reports/") => data["reports"],
         (var r, "id") when r.StartsWith("api/monitoring-plans/") => data["plans"],
         (var r, "id") when r.StartsWith("api/partnerships/") => data["partnerships"],

@@ -192,5 +192,9 @@
   "Deadweight must be a number of 0 or more.": "Dedveyt 0 ya da daha büyük bir sayı olmalıdır.",
   "Gross tonnage must be a number of 0 or more.": "Gros tonaj 0 ya da daha büyük bir sayı olmalıdır.",
   "Technical efficiency type must be EIV, EEDI or EEXI.": "Teknik verimlilik türü EIV, EEDI ya da EEXI olmalıdır.",
-  "Technical efficiency value must be a number of 0 or more.": "Teknik verimlilik değeri 0 ya da daha büyük bir sayı olmalıdır."
+  "Technical efficiency value must be a number of 0 or more.": "Teknik verimlilik değeri 0 ya da daha büyük bir sayı olmalıdır.",
+  "The port was not found.": "Liman bulunamadı.",
+  "The departure port is required; choose it from the port list (UN/LOCODE).": "Kalkış limanı gereklidir; liman listesinden (UN/LOCODE) seçin.",
+  "The arrival port is required; choose it from the port list (UN/LOCODE).": "Varış limanı gereklidir; liman listesinden (UN/LOCODE) seçin.",
+  "The port is required; choose it from the port list (UN/LOCODE).": "Liman gereklidir; liman listesinden (UN/LOCODE) seçin."
 }

@@ -5,6 +5,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- liman sözlüğü tohumu (UN/LOCODE deniz limanları) ve ülke adları -->
+    <EmbeddedResource Include="Persistence\Seed\ports.tsv.gz" LogicalName="MrvTr.Seed.ports.tsv.gz" />
+    <EmbeddedResource Include="Persistence\Seed\countries.tsv" LogicalName="MrvTr.Seed.countries.tsv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- ASP.NET Identity (AddIdentity + çerez/oturum şemaları) framework referansı gerektirir -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

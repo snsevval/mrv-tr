@@ -347,9 +347,11 @@
     "voyages[]": "object",
     "voyages[].arrivalDate": "string",
     "voyages[].arrivalPort": "string",
+    "voyages[].arrivalPortName": "string",
     "voyages[].arrivalTime": "null",
     "voyages[].departureDate": "string",
     "voyages[].departurePort": "string",
+    "voyages[].departurePortName": "string",
     "voyages[].departureTime": "null",
     "voyages[].distanceNm": "number",
     "voyages[].fuels": "array",
@@ -507,6 +509,39 @@
     "respondedAt": "null",
     "status": "string",
     "verifierId": "string"
+  },
+  "dogrulayici GET api/ports": {
+    "(root)": "object",
+    "ports": "array",
+    "ports[]": "object",
+    "ports[].country": "string",
+    "ports[].countryCode": "string",
+    "ports[].isEea": "boolean",
+    "ports[].latitude": "number",
+    "ports[].locode": "string",
+    "ports[].longitude": "number",
+    "ports[].name": "string"
+  },
+  "dogrulayici GET api/ports/countries": {
+    "(root)": "object",
+    "countries": "array",
+    "countries[]": "object",
+    "countries[].code": "string",
+    "countries[].isEea": "boolean",
+    "countries[].name": "string"
+  },
+  "dogrulayici GET api/ports/scope": {
+    "(status)": "422"
+  },
+  "dogrulayici GET api/ports/{locode}": {
+    "(root)": "object",
+    "country": "string",
+    "countryCode": "string",
+    "isEea": "boolean",
+    "latitude": "number",
+    "locode": "string",
+    "longitude": "number",
+    "name": "string"
   },
   "dogrulayici GET api/public/info": {
     "(root)": "object",
@@ -690,6 +725,39 @@
   },
   "idare GET api/partnerships/{id}": {
     "(status)": "404"
+  },
+  "idare GET api/ports": {
+    "(root)": "object",
+    "ports": "array",
+    "ports[]": "object",
+    "ports[].country": "string",
+    "ports[].countryCode": "string",
+    "ports[].isEea": "boolean",
+    "ports[].latitude": "number",
+    "ports[].locode": "string",
+    "ports[].longitude": "number",
+    "ports[].name": "string"
+  },
+  "idare GET api/ports/countries": {
+    "(root)": "object",
+    "countries": "array",
+    "countries[]": "object",
+    "countries[].code": "string",
+    "countries[].isEea": "boolean",
+    "countries[].name": "string"
+  },
+  "idare GET api/ports/scope": {
+    "(status)": "422"
+  },
+  "idare GET api/ports/{locode}": {
+    "(root)": "object",
+    "country": "string",
+    "countryCode": "string",
+    "isEea": "boolean",
+    "latitude": "number",
+    "locode": "string",
+    "longitude": "number",
+    "name": "string"
   },
   "idare GET api/public/info": {
     "(root)": "object",
@@ -1089,9 +1157,11 @@
     "voyages[]": "object",
     "voyages[].arrivalDate": "string",
     "voyages[].arrivalPort": "string",
+    "voyages[].arrivalPortName": "string",
     "voyages[].arrivalTime": "null",
     "voyages[].departureDate": "string",
     "voyages[].departurePort": "string",
+    "voyages[].departurePortName": "string",
     "voyages[].departureTime": "null",
     "voyages[].distanceNm": "number",
     "voyages[].fuels": "array",
@@ -1248,6 +1318,39 @@
     "respondedAt": "null",
     "status": "string",
     "verifierId": "string"
+  },
+  "sirket GET api/ports": {
+    "(root)": "object",
+    "ports": "array",
+    "ports[]": "object",
+    "ports[].country": "string",
+    "ports[].countryCode": "string",
+    "ports[].isEea": "boolean",
+    "ports[].latitude": "number",
+    "ports[].locode": "string",
+    "ports[].longitude": "number",
+    "ports[].name": "string"
+  },
+  "sirket GET api/ports/countries": {
+    "(root)": "object",
+    "countries": "array",
+    "countries[]": "object",
+    "countries[].code": "string",
+    "countries[].isEea": "boolean",
+    "countries[].name": "string"
+  },
+  "sirket GET api/ports/scope": {
+    "(status)": "422"
+  },
+  "sirket GET api/ports/{locode}": {
+    "(root)": "object",
+    "country": "string",
+    "countryCode": "string",
+    "isEea": "boolean",
+    "latitude": "number",
+    "locode": "string",
+    "longitude": "number",
+    "name": "string"
   },
   "sirket GET api/public/info": {
     "(root)": "object",
@@ -1964,6 +2067,39 @@
   },
   "sistem GET api/partnerships/{id}": {
     "(status)": "404"
+  },
+  "sistem GET api/ports": {
+    "(root)": "object",
+    "ports": "array",
+    "ports[]": "object",
+    "ports[].country": "string",
+    "ports[].countryCode": "string",
+    "ports[].isEea": "boolean",
+    "ports[].latitude": "number",
+    "ports[].locode": "string",
+    "ports[].longitude": "number",
+    "ports[].name": "string"
+  },
+  "sistem GET api/ports/countries": {
+    "(root)": "object",
+    "countries": "array",
+    "countries[]": "object",
+    "countries[].code": "string",
+    "countries[].isEea": "boolean",
+    "countries[].name": "string"
+  },
+  "sistem GET api/ports/scope": {
+    "(status)": "422"
+  },
+  "sistem GET api/ports/{locode}": {
+    "(root)": "object",
+    "country": "string",
+    "countryCode": "string",
+    "isEea": "boolean",
+    "latitude": "number",
+    "locode": "string",
+    "longitude": "number",
+    "name": "string"
   },
   "sistem GET api/public/info": {
     "(root)": "object",

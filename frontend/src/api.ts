@@ -291,12 +291,17 @@ export interface VoyageInput {
   arrivalTime?: string
   portActivity?: string
   portCountry?: string
+  /** Liman kalışı (tek liman); kategori sunucuda hesaplanır */
+  portStay?: boolean
   distanceNm?: number
   seaHours?: number
   etsYear: number
   iceClass: boolean
   fuels: VoyageFuel[]
 }
+/** Liman sözlüğü (UN/LOCODE) */
+export interface PortEntry { locode: string; name: string; countryCode: string; country: string; isEea: boolean; latitude: number | null; longitude: number | null }
+export interface PortCountry { code: string; name: string; isEea: boolean }
 export interface RecordVoyageResult {
   id: string
   snapshotHash: string | null
@@ -326,6 +331,9 @@ export interface VoyageItem {
   distanceNm: number | null
   fuels: { fuelKey: string; mass: number; category: string; machine: string; portActivity?: string | null }[]
   records: VoyageRecord[]
+  /** Limanın sözlükteki adı (kod sözlükteyse) */
+  departurePortName?: string | null
+  arrivalPortName?: string | null
 }
 export interface VoyagesResponse {
   count: number
@@ -867,6 +875,19 @@ export const api = {
     iceClass: boolean,
   ): Promise<EmissionResult> {
     return ok<EmissionResult>(await fetch('/api/emissions/compute', jsonPost({ fuels, etsYear, iceClass })))
+  },
+
+  // Liman sözlüğü: koda ya da ada göre arama (en çok 30), ülkeler
+  async ports(q: string, country?: string): Promise<{ ports: PortEntry[] }> {
+    const p = new URLSearchParams({ q })
+    if (country) p.set('country', country)
+    return ok(await fetch(`/api/ports?${p}`, opts))
+  },
+  async voyageScope(departure: string, arrival: string): Promise<{ departure: PortEntry; arrival: PortEntry; category: string }> {
+    return ok(await fetch(`/api/ports/scope?${new URLSearchParams({ departure, arrival })}`, opts))
+  },
+  async portCountries(): Promise<{ countries: PortCountry[] }> {
+    return ok(await fetch('/api/ports/countries', opts))
   },
 
   // Sefer kaydet (ortak faaliyet kaydı) → değişmez 3-rejim hesap kaydı (YG-028/029/041/042)

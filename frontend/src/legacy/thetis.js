@@ -2959,8 +2959,8 @@ function emissionsTabHtml(voyages) {
   const company = (CURRENT_ME && CURRENT_ME.organizationName) || '';
   const body = voyages.map(v => `<tr>
       <td>${esc((v.departureDate || '').slice(0, 4))}</td>
-      <td class="l">${esc(v.departurePort || '')}</td><td class="l">${dt(v.departureDate, v.departureTime)}</td>
-      <td class="l">${esc(v.arrivalPort || '')}</td><td class="l">${dt(v.arrivalDate, v.arrivalTime)}</td>
+      <td class="l">${esc(portLabel(v.departurePort, v.departurePortName))}</td><td class="l">${dt(v.departureDate, v.departureTime)}</td>
+      <td class="l">${esc(portLabel(v.arrivalPort, v.arrivalPortName))}</td><td class="l">${dt(v.arrivalDate, v.arrivalTime)}</td>
       <td>${rec(v, 'Mrv')}</td><td class="l">${esc(company)}</td></tr>`).join('');
   return `<div class="tablewrap"><table class="calc" style="margin-top:10px">
       <thead><tr><th>Reporting period</th><th class="l">Departure</th><th class="l">ATD</th><th class="l">Arrival</th><th class="l">ATA</th><th>CO₂eq emissions [t]</th><th class="l">Company</th></tr></thead>
@@ -3071,8 +3071,8 @@ function renderVoyageEmissions(imo, box, company) {
       <td><div class="port-emissions-row-actions"><input type="checkbox" data-voy-row="${esc(row.id)}" aria-label="Select voyage ${esc(row.departurePort || '')}"${busy() ? ' disabled' : ''}>
         <button type="button" class="btn split" data-voy-menu="${esc(row.id)}"${busy() ? ' disabled' : ''}>Actions<i></i></button></div></td>
       <td>${esc(row.period || '—')}</td>
-      <td>${esc(row.departurePort || '—')}</td><td>${tick(row.depEea)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
-      <td>${esc(row.arrivalPort || '—')}</td><td>${tick(row.arrEea)}</td><td>${dateCell(row.arrivalDate, row.arrivalTime)}</td>
+      <td>${esc(portLabel(row.departurePort, row.departurePortName) || '—')}</td><td>${tick(row.depEea)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
+      <td>${esc(portLabel(row.arrivalPort, row.arrivalPortName) || '—')}</td><td>${tick(row.arrEea)}</td><td>${dateCell(row.arrivalDate, row.arrivalTime)}</td>
       <td></td><td>${row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
     </tr>`).join('');
   }
@@ -3432,18 +3432,31 @@ function renderPortEmissions(imo, box, company) {
 /* ---- THETIS "Voyage emissions" akışı: çok sekmeli sefer formu + içte Add voyage emissions + iki Save ---- */
 const VF_TABS = [['voyage', 'Voyage'], ['sea', 'Time at sea'], ['dist', 'Distance travelled'], ['cargo', 'Cargo and transport work'], ['co2', 'CO₂eq Emissions'], ['ccs', 'CCS and CCU']];
 const PORT_CALL_TABS = [['voyage', 'Port call'], ['co2', 'CO₂eq Emissions'], ['ccs', 'CCS and CCU']];
-const VF_COUNTRIES = [
-  { c: 'BR', n: 'Brazil', eea: false }, { c: 'TR', n: 'Türkiye', eea: false }, { c: 'US', n: 'United States', eea: false },
-  { c: 'EG', n: 'Egypt', eea: false }, { c: 'CN', n: 'China', eea: false }, { c: 'SG', n: 'Singapore', eea: false },
-  { c: 'NL', n: 'Netherlands (EEA State)', eea: true }, { c: 'PT', n: 'Portugal (EEA State)', eea: true }, { c: 'DE', n: 'Germany (EEA State)', eea: true },
-  { c: 'ES', n: 'Spain (EEA State)', eea: true }, { c: 'IT', n: 'Italy (EEA State)', eea: true }, { c: 'FR', n: 'France (EEA State)', eea: true },
-  { c: 'GR', n: 'Greece (EEA State)', eea: true }, { c: 'NO', n: 'Norway (EEA State)', eea: true },
-];
-function vfCategory(VF) {
-  const d = VF_COUNTRIES.find(x => x.c === VF.dep.country), a = VF_COUNTRIES.find(x => x.c === VF.arr.country);
-  if (!d || !a) return 'EU–EU';
-  if (VF.dep.port && VF.dep.port === VF.arr.port) return 'Within port';
-  return d.eea && a.eea ? 'EU–EU' : d.eea && !a.eea ? 'EU→non-EU' : !d.eea && a.eea ? 'non-EU→EU' : 'Out of scope';
+// Ülkeler ve limanlar sunucudaki liman sözlüğünden (UN/LOCODE). Seferin kategorisini (AB içi / dışı) sunucu limanlardan hesaplar.
+let VF_COUNTRIES = [];
+async function loadPortCountries() {
+  if (VF_COUNTRIES.length) return VF_COUNTRIES;
+  const r = await api.portCountries();
+  VF_COUNTRIES = r.countries.map(x => ({ c: x.code, n: x.isEea ? `${x.name} (EEA State)` : x.name, eea: x.isEea }));
+  return VF_COUNTRIES;
+}
+// "Rotterdam (NLRTM)": sözlükteki liman adıyla; adı bilinmeyen (eski, elle yazılmış) kayıt olduğu gibi
+const portLabel = (code, name) => name ? `${name} (${code})` : (code || '');
+// liman kutusu: yazdıkça (ülke seçiliyse o ülkede) sözlükten öneri
+function bindPortSuggest(input, list, country) {
+  let timer = 0, seq = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2 || /\([A-Z]{2}[A-Z0-9]{3}\)$/.test(q)) return;
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const r = await api.ports(q, country() || undefined);
+        if (mine === seq) list.innerHTML = r.ports.map(x => `<option value="${esc(portLabel(x.locode, x.name))}">${esc(x.country)}${x.isEea ? ' · EEA' : ''}</option>`).join('');
+      } catch { /* öneri gelmezse kullanıcı kodu yazabilir */ }
+    }, 250);
+  });
 }
 const vfFld = (label, html) => `<div style="display:flex;flex-direction:column;gap:3px"><span class="l">${label}</span>${html}</div>`;
 const emissionDraftTotals = totals => `MRV: ${num(totals.mrv) || '—'} m tonnes · ETS: ${num(totals.ets) || '—'} m tonnes · DCS: ${num(totals.dcs)} m tonnes`;
@@ -3457,22 +3470,25 @@ function annualEmissionSummary(totals) {
 const shipHasIceClass = s => { const ice = s ? String(shipParticulars(s).ship.ice || '').trim() : ''; return Boolean(ice) && !/^no ice/i.test(ice); };
 // MRV Tüzüğü Ek II: general cargo gemilerinde yük = taşınan deadweight (kütle isteğe bağlı)
 const isGeneralCargo = type => /general cargo|genel kargo/i.test(String(type || ''));
-function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
+async function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
+  try { await loadPortCountries(); } catch (e) { toast(e?.message || 'The port list could not be loaded.'); return; }
   const ship = SHIPS.find(x => x._imo === imo || x.imo === imo);
   const VF = {
-    tab: 'voyage', unlocked: false, dep: { country: '', port: '' }, arr: { country: '', port: '' },
+    tab: 'voyage', unlocked: false, dep: { country: '', port: '' }, arr: { country: '', port: '' }, category: '',
     atdDate: '', atdTime: '', ataDate: '', ataTime: '', notes: '', portCountryQuery: '',
     sea: { regular: '', ice: '', anchorage: '' }, dist: { regular: '', ice: '', laden: '' }, cargo: { mass: '', dwt: '' }, emissions: [],
     ice: shipHasIceClass(ship), shipType: ship?.type || '',
   };
   const kind = portMode ? 'Port' : 'Voyage';
-  const saveErrorMarkup = portMode ? '<p id="vfSaveError" class="port-call-error" role="alert" hidden></p>' : '';
+  // kaydetme / liman hatası formun altında (seferde de, liman kalışında da)
+  const saveErrorMarkup = '<p id="vfSaveError" class="port-call-error" role="alert" hidden></p>';
   const m = modal(`${kind} emissions`, `<div id="vfBody"></div>${saveErrorMarkup}`,
     '<button class="btn" id="vfSave">Save</button><button class="btn" id="vfReset">Reset</button><button class="btn" id="vfClose">Close</button>',
     { className: 'voyage-dialog' });
   const year = () => +(portMode ? VF.ataDate : VF.atdDate).slice(0, 4) || new Date().getFullYear();
   const totals = () => { const s = k => VF.emissions.reduce((a, e) => a + (+e[k] || 0), 0); return { mrv: s('mrv'), ets: s('ets'), dcs: s('dcs'), cons: s('amount') }; };
-  const locationReady = () => VF.arr.country && (portMode ? VF.arr.port.trim() && VF.ataDate && VF.atdDate : VF.dep.country && VF.atdDate);
+  // seferde limanlar sözlükte bulunup kategori sunucudan gelince emisyon satırı eklenebilir
+  const locationReady = () => VF.arr.country && (portMode ? VF.arr.port.trim() && VF.ataDate && VF.atdDate : VF.dep.country && VF.atdDate && VF.category);
   const formTabs = portMode ? PORT_CALL_TABS : VF_TABS;
   const tabsHtml = () => (VF.unlocked ? formTabs : formTabs.slice(0, 1)).map(([k, l]) =>
     `<button data-vt="${k}"${k === VF.tab ? ' class="active"' : ''}>${esc(l)}</button>`).join('');
@@ -3518,7 +3534,34 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
       second.min = VF[portMode ? 'ataDate' : 'atdDate'] || '';
       first.max = VF[portMode ? 'atdDate' : 'ataDate'] || '';
     }
+    // iki liman da yazılınca kategori sunucudan (AB içi / dışı); bulunamayan liman açıklamalı uyarı
+    let scopeSeq = 0;
+    async function refreshScope() {
+      if (portMode) return;
+      const dep = VF.dep.port.trim(), arr = VF.arr.port.trim(), mine = ++scopeSeq;
+      if (!dep || !arr) { VF.category = ''; return; }
+      try {
+        const r = await api.voyageScope(dep, arr);
+        if (mine !== scopeSeq) return;
+        VF.category = r.category;
+        VF.dep.country = r.departure.countryCode; VF.arr.country = r.arrival.countryCode;
+        const depC = document.getElementById('vfDepC'), arrC = document.getElementById('vfArrC');
+        if (depC) depC.value = VF.dep.country; if (arrC) arrC.value = VF.arr.country;
+        showSaveError();
+      } catch (e) {
+        if (mine !== scopeSeq) return;
+        VF.category = '';
+        showSaveError(e?.message || 'The port was not found.');
+      }
+      unlock();
+    }
+    const scopeOnChange = id => { const el = document.getElementById(id); if (el) el.addEventListener('change', refreshScope); };
+    scopeOnChange('vfDepP'); scopeOnChange('vfArrP');
     on('vfDepC', v => { VF.dep.country = v; unlock(); }); on('vfDepP', v => { VF.dep.port = v; });
+    for (const [id, place] of [['Dep', VF.dep], ['Arr', VF.arr]]) {
+      const input = document.getElementById(`vf${id}P`), list = document.getElementById(id === 'Arr' && portMode ? 'vfKnownPorts' : `vf${id}Ports`);
+      if (input && list && !input.dataset.suggest) { input.dataset.suggest = '1'; bindPortSuggest(input, list, () => place.country); }
+    }
     if (portMode && VF.tab === 'voyage') {
       const syncPortTabs = () => {
         const ready = Boolean(locationReady());
@@ -3533,7 +3576,7 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
         const code = country?.c || '';
         if (VF.arr.country !== code) {
           VF.arr.country = code;
-          $('#vfKnownPorts').innerHTML = options(knownPorts(code), null, true);
+          $('#vfKnownPorts').innerHTML = '';
         }
         syncPortTabs();
       };
@@ -3582,6 +3625,7 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
   $('#vfSave').onclick = async () => {
     if (portMode && (!VF.arr.country || !VF.arr.port.trim())) { showSaveError('Port and country are required.'); return; }
     if (!portMode && (!VF.dep.country || !VF.arr.country)) { showSaveError('Departure and arrival countries are required.'); return; }
+    if (!portMode && (!VF.dep.port.trim() || !VF.arr.port.trim())) { showSaveError('Departure and arrival ports are required.'); return; }
     if (!VF.atdDate || !VF.ataDate) { showSaveError('ATD and ATA dates are required.'); return; }
     const atd = `${VF.atdDate}T${VF.atdTime || '00:00'}`, ata = `${VF.ataDate}T${VF.ataTime || '00:00'}`;
     if (!portMode && ata < atd) { showSaveError('Arrival (ATA) cannot be before departure (ATD).'); return; }
@@ -3589,17 +3633,15 @@ function openVoyageForm(imo, portMode, refresh, knownPorts = () => []) {
     if (!VF.emissions.length) { showSaveError('Add at least one emission line in the CO₂eq Emissions tab.'); return; }
     if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
-    const cat = portMode ? 'Within port' : vfCategory(VF);
-    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', category: cat, redII: false,
+    // kategori (AB içi / dışı) sunucuda limanlardan hesaplanır; liman kalışı ayrıca işaretlenir
+    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', redII: false,
       portActivity: portMode ? e.portActivity : undefined }));
     const activities = uniq(fuels.map(fuel => fuel.portActivity));
-    const depName = VF.dep.port || (VF_COUNTRIES.find(x => x.c === VF.dep.country) || {}).n || VF.dep.country;
-    const arrName = VF.arr.port || (VF_COUNTRIES.find(x => x.c === VF.arr.country) || {}).n || VF.arr.country;
     const btn = $('#vfSave'); btn.disabled = true;
     let created;
     try {
       created = await api.recordVoyage(imo, {
-        departurePort: portMode ? VF.arr.port.trim() : depName, arrivalPort: portMode ? VF.arr.port.trim() : arrName,
+        departurePort: portMode ? VF.arr.port.trim() : VF.dep.port.trim(), arrivalPort: VF.arr.port.trim(), portStay: portMode || undefined,
         departureDate: VF.atdDate, arrivalDate: VF.ataDate,
         departureTime: VF.atdTime || undefined, arrivalTime: VF.ataTime || undefined,
         portActivity: activities.length === 1 ? activities[0] : undefined, portCountry: portMode ? VF.arr.country : undefined,
@@ -3630,7 +3672,8 @@ function vfVoyageHtml(VF, portMode, knownPorts) {
     <label for="vf${id}P">${portLabel} *</label>
     <div class="voyage-port-fields">
       <select id="vf${id}C" aria-label="${countryLabel}" required>${countries(place.country, countryLabel)}</select>
-      <input id="vf${id}P" type="text" value="${esc(place.port)}" placeholder="Enter ${portLabel.toLowerCase()}">
+      <input id="vf${id}P" type="text" list="vf${id}Ports" value="${esc(place.port)}" placeholder="Smart search on ${portLabel.toLowerCase()}" autocomplete="off">
+      <datalist id="vf${id}Ports"></datalist>
     </div>
   </div>`;
   };
@@ -3650,14 +3693,15 @@ function vfVoyageHtml(VF, portMode, knownPorts) {
   </div>`;
   const reporter = CURRENT_ME?.fullName || CURRENT_ME?.userName || '—';
   const company = CURRENT_ME?.organizationName || '—';
-  const departure = dateField('Atd', 'ATD', VF.atdDate, VF.atdTime);
-  const arrival = dateField('Ata', 'ATA', VF.ataDate, VF.ataTime);
+  // MRV: kalkış ve varış saatleri UTC (AB 2016/1927 şablonları)
+  const departure = dateField('Atd', 'ATD (UTC)', VF.atdDate, VF.atdTime);
+  const arrival = dateField('Ata', 'ATA (UTC)', VF.ataDate, VF.ataTime);
   const placeFields = portMode ? `<div class="voyage-form-field">
     <label for="vfArrP">Port *</label><div class="voyage-port-fields">
       <input id="vfArrC" list="vfPortCountries" aria-label="Port country" value="${esc(VF.portCountryQuery)}" placeholder="Smart search on Country" autocomplete="off" required>
       <datalist id="vfPortCountries">${options(VF_COUNTRIES.map(item => item.n), null, true)}</datalist>
       <input id="vfArrP" list="vfKnownPorts" value="${esc(VF.arr.port)}" placeholder="Smart search on port" autocomplete="off" required>
-      <datalist id="vfKnownPorts">${options(knownPorts(VF.arr.country), null, true)}</datalist>
+      <datalist id="vfKnownPorts"></datalist>
     </div></div>`
     : portField('Dep', 'departure', VF.dep) + portField('Arr', 'arrival', VF.arr);
   return `<div class="${portMode ? 'port-call-fields' : 'voyage-form-grid'}">
@@ -3858,7 +3902,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const allowedClasses = () => EF_TABLE[selectedFuel()?.fuelKey]?.methane
     ? VOYAGE_EMISSION_CLASSES.filter(([label]) => label !== 'Boilers') : VOYAGE_EMISSION_CLASSES;
   function calculate() {
-    const category = annualMode ? annualActivity.value : portMode ? 'Within port' : vfCategory(VF);
+    // seferin kategorisi sunucudan (liman sözlüğü); liman kalışı "Within port"
+    const category = annualMode ? annualActivity.value : portMode ? 'Within port' : VF.category;
     const choice = selectedFuel();
     const fuel = choice?.fuelKey;
     const entered = +control('emAmt').value || 0;

@@ -46,6 +46,7 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<ScheduledNotice> ScheduledNotices => Set<ScheduledNotice>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
+    public DbSet<Port> Ports => Set<Port>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
     public DbSet<InputSnapshot> InputSnapshots => Set<InputSnapshot>();
@@ -230,6 +231,18 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
         {
             e.HasOne(x => x.Verifier).WithMany().HasForeignKey(x => x.VerifierId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.VerifierId, x.Regime, x.Status });
+        });
+
+        builder.Entity<Port>(e =>
+        {
+            e.HasKey(x => x.Locode);
+            e.Property(x => x.Locode).HasMaxLength(5);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.NameAscii).HasMaxLength(100);
+            e.Property(x => x.CountryCode).HasMaxLength(2);
+            e.Property(x => x.Latitude).HasPrecision(8, 4);
+            e.Property(x => x.Longitude).HasPrecision(8, 4);
+            e.HasIndex(x => new { x.CountryCode, x.NameAscii });
         });
 
         builder.Entity<Voyage>(e =>
