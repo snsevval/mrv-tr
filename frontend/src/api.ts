@@ -276,7 +276,8 @@ export interface AuthorizedVerifier {
 // M3 — ortak faaliyet kaydı (sefer) + izlenebilir hesap
 export interface VoyageFuel {
   fuelKey: string
-  mass: number
+  /** ton; null = henüz bilinmiyor (sefer hesaplanmaz), 0 = ölçülmüş sıfır */
+  mass: number | null
   machine?: string
   category?: string
   redII?: boolean
@@ -347,7 +348,8 @@ export interface VoyageItem {
   distanceNm: number | null
   seaHours?: number | null
   iceClass?: boolean
-  fuels: { fuelKey: string; mass: number; category: string; machine: string; portActivity?: string | null; redII?: boolean }[]
+  /** mass: null = henüz bilinmiyor, 0 = ölçülmüş sıfır */
+  fuels: { fuelKey: string; mass: number | null; category: string; machine: string; portActivity?: string | null; redII?: boolean }[]
   /** Yalnız güncel hesaplar (düzeltilen seferin önceki hesapları kayıtlı, güncel değil) */
   records: VoyageRecord[]
   /** Limanın sözlükteki adı (kod sözlükteyse) */
@@ -356,6 +358,8 @@ export interface VoyageItem {
   /** Veri sürümü: her düzeltmede bir artar */
   dataVersion: number
   updatedAt?: string | null
+  /** false: en az bir yakıt miktarı henüz bilinmiyor — sefer hesaplanmadı, dönemin raporu gönderilemez */
+  complete: boolean
 }
 export interface VoyagesResponse {
   count: number

@@ -31,7 +31,7 @@ public sealed class ReportContent(MrvTrDbContext db)
             {
                 v.DeparturePort, v.ArrivalPort, departure = v.DepartureDate, v.DepartureTime, arrival = v.ArrivalDate, v.ArrivalTime,
                 category = string.Join(", ", v.FuelEntries.Select(f => f.Category).Distinct()),
-                fuel = string.Join(", ", v.FuelEntries.Select(f => $"{f.FuelKey} {f.Mass.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} t")),
+                fuel = string.Join(", ", v.FuelEntries.Select(f => $"{f.FuelKey} {f.Mass?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "?"} t")),
                 v.DistanceNm, co2eq = records.Where(x => x.VoyageId == v.Id).Sum(x => x.Total),
             }).ToList();
         var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking()
@@ -60,6 +60,10 @@ public sealed class ReportContent(MrvTrDbContext db)
     /// </summary>
     public async Task<(string? reason, decimal? current)> StaleAsync(EmissionReport r, CancellationToken token = default)
     {
+        // dönemde yakıt miktarı henüz bilinmeyen sefer / liman kaydı: hesaplanmadı, rapor eksik kalır — gönderilmez, yeniden hesaplanmaz
+        if (await IncompleteVoyagesAsync(r, token) is > 0 and var incomplete)
+            return ($"{incomplete} voyage or port emission record(s) of this period have fuel amounts that are not known yet. "
+                + "Enter the amounts (Actions › Edit) before submitting the report.", null);
         if (r.Regime == Regime.FuelEu) return (null, null);
         var annual = r.Regime == Regime.Mrv ? await db.AnnualEmissions.AsNoTracking().SingleOrDefaultAsync(a =>
             a.ShipId == r.ShipId && a.CompanyId == r.CompanyId && a.Period == r.Period, token) : null;
@@ -87,6 +91,16 @@ public sealed class ReportContent(MrvTrDbContext db)
         return sum != r.Total
             ? ($"Voyage or port emissions changed after this report was created (report total {r.Total:0.##} t, current {sum:0.##} t). Recalculate the report.", sum)
             : (null, sum);
+    }
+
+    /// <summary>Raporun dönemindeki (kısmi raporda aralığındaki), yakıt miktarı henüz bilinmeyen sefer / liman kayıtları.</summary>
+    private Task<int> IncompleteVoyagesAsync(EmissionReport r, CancellationToken token)
+    {
+        var voyages = db.Voyages.AsNoTracking().Where(v => v.ShipId == r.ShipId && v.CompanyId == r.CompanyId && v.FuelEntries.Any(f => f.Mass == null));
+        voyages = r.PartialFrom is { } from && r.PartialTo is { } to
+            ? voyages.Where(v => v.DepartureDate <= to && v.ArrivalDate >= from)
+            : voyages.Where(v => v.DepartureDate.Year == r.Period || v.ArrivalDate.Year == r.Period);
+        return voyages.CountAsync(token);
     }
 
     /// <summary>Yıllık kayıttan MRV toplamı (önceki şirketlerin aynı dönem kayıtları dahil) — oluşturma ve yeniden hesaplama ortak.</summary>

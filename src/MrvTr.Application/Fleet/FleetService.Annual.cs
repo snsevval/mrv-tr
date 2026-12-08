@@ -269,7 +269,9 @@ public sealed partial class FleetService
             .Where(voyage => voyage.ShipId == shipId && voyage.CompanyId == companyId &&
                 voyage.DepartureDate >= from && voyage.DepartureDate <= to &&
                 voyage.ArrivalDate >= from && voyage.ArrivalDate <= to &&
-                voyage.FuelEntries.Any(fuel => fuel.Mass > 0 && fuelKeys.Contains(fuel.FuelKey)));
+                voyage.FuelEntries.Any(fuel => fuel.Mass > 0 && fuelKeys.Contains(fuel.FuelKey)) &&
+                // miktarı henüz bilinmeyen sefer yıllık kayda alınmaz (rapor gönderimi de engellenir)
+                !voyage.FuelEntries.Any(fuel => fuel.Mass == null));
         if (selectedIds is not null) sources = sources.Where(voyage => selectedIds.Contains(voyage.Id));
 
         return await sources.OrderBy(voyage => voyage.DepartureDate).ThenBy(voyage => voyage.Id).ToListAsync(token);
@@ -289,7 +291,7 @@ public sealed partial class FleetService
         var automaticRows = sources
             .SelectMany(voyage => voyage.FuelEntries.Where(fuel => fuel.Mass > 0 && EmissionCalculator.Factors.ContainsKey(fuel.FuelKey)),
                 (voyage, fuel) => CalculateAnnualRow(
-                    new FuelLine(fuel.FuelKey, fuel.Mass, fuel.Machine, fuel.Category, fuel.RedII),
+                    new FuelLine(fuel.FuelKey, fuel.Mass!.Value, fuel.Machine, fuel.Category, fuel.RedII),
                     period, iceSources.Contains(voyage.Id),
                     fuel.PortActivity ?? voyage.PortActivity ?? (fuel.Category == InPortCategory ? "Port call" : "Voyage"), rules))
             .GroupBy(row => new { row.FuelKey, row.SourceClass, row.Category, row.Activity })

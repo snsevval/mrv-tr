@@ -132,5 +132,10 @@
   "The voyage could not be loaded.": "Sefer yüklenemedi.",
   "The voyage could not be found.": "Sefer bulunamadı.",
   "This voyage was changed by someone else while you were editing it. Please reload the page and try again.": "Siz düzenlerken bu sefer başka biri tarafından değiştirildi. Lütfen sayfayı yenileyip yeniden deneyin.",
-  "The reason for the change can be at most 500 characters.": "Değişikliğin gerekçesi en çok 500 karakter olabilir."
+  "The reason for the change can be at most 500 characters.": "Değişikliğin gerekçesi en çok 500 karakter olabilir.",
+  "Amount not known yet": "Miktar henüz bilinmiyor",
+  "Not known yet": "Henüz bilinmiyor",
+  "Not calculated: the amount is not known yet. Enter it later with Actions › Edit; until then the report of this period cannot be submitted.": "Hesaplanmadı: miktar henüz bilinmiyor. Sonra İşlemler › Düzenle ile girin; o zamana kadar bu dönemin raporu gönderilemez.",
+  "Fuel amount cannot be negative. Enter 0 if nothing was consumed, or leave it empty if it is not known yet.": "Yakıt miktarı eksi olamaz. Hiç tüketilmediyse 0 girin; henüz bilinmiyorsa boş bırakın.",
+  "Fuel amount is too large.": "Yakıt miktarı çok büyük."
 }

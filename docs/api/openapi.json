@@ -17272,6 +17272,7 @@
           "mass": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],
@@ -19809,6 +19810,7 @@
           "mass": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],
@@ -20163,6 +20165,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "complete": {
+            "type": "boolean",
+            "default": true
           }
         }
       },

@@ -3187,7 +3187,7 @@ function renderVoyageEmissions(imo, box, company) {
       <td>${esc(row.period || '—')}</td>
       <td>${esc(portLabel(row.departurePort, row.departurePortName) || '—')}</td><td>${tick(row.depEea)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
       <td>${esc(portLabel(row.arrivalPort, row.arrivalPortName) || '—')}</td><td>${tick(row.arrEea)}</td><td>${dateCell(row.arrivalDate, row.arrivalTime)}</td>
-      <td></td><td>${row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
+      <td></td><td>${row.complete === false ? '<span class="voyage-amount-unknown">Amount not known yet</span>' : row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
     </tr>`).join('');
   }
 
@@ -3397,7 +3397,7 @@ function renderPortEmissions(imo, box, company) {
       <td>${esc(row.period || '—')}</td><td>${esc(row.port || '—')}</td><td>${esc(row.activity || '—')}</td>
       <td>${row.eea === 'Yes' ? '<span class="port-emissions-eea" role="img" aria-label="EEA port">✓</span>' : esc(row.eea)}</td>
       <td>${dateCell(row.arrivalDate, row.arrivalTime)}</td><td>${dateCell(row.departureDate, row.departureTime)}</td>
-      <td>${row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
+      <td>${row.complete === false ? '<span class="voyage-amount-unknown">Amount not known yet</span>' : row.total == null ? '—' : num(row.total)}</td><td>${esc(row.company || '—')}</td>
     </tr>`).join('');
   }
 
@@ -3761,7 +3761,7 @@ async function openVoyageForm(imo, portMode, refresh, knownPorts = () => [], edi
     if (!portMode && isGeneralCargo(VF.shipType) && !(+VF.cargo.dwt > 0)) { showSaveError('Cargo and transport work: Deadweight carried is mandatory for general cargo ships'); return; }
     showSaveError();
     // kategori (AB içi / dışı) sunucuda limanlardan hesaplanır; liman kalışı ayrıca işaretlenir
-    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: +e.amount || 0, machine: e.sourceClass || 'Not applicable', redII: Boolean(e.redII),
+    const fuels = VF.emissions.map(e => ({ fuelKey: e.fuelKey, mass: e.amount == null ? null : +e.amount || 0, machine: e.sourceClass || 'Not applicable', redII: Boolean(e.redII),
       category: e.berth ? 'Within port' : undefined, portActivity: portMode ? e.portActivity : undefined }));
     const activities = uniq(fuels.map(fuel => fuel.portActivity));
     const btn = $('#vfSave'); btn.disabled = true;
@@ -3815,15 +3815,18 @@ async function prefillVoyageForm(VF, v, portMode) {
   }
   const fuels = v.fuels || [];
   const etsYear = +String(portMode ? v.arrivalDate : v.departureDate).slice(0, 4);
-  const calc = fuels.length ? await api.computeEmissions(fuels.map(f => ({ fuelKey: f.fuelKey, mass: +f.mass, machine: f.machine,
+  // miktarı bilinen satırlar sunucuda hesaplanır; bilinmeyen satır hesapsız (boş) kalır
+  const known = fuels.filter(f => f.mass != null);
+  const calc = known.length ? await api.computeEmissions(known.map(f => ({ fuelKey: f.fuelKey, mass: +f.mass, machine: f.machine,
     category: f.category, redII: Boolean(f.redII) })), etsYear, Boolean(VF.ice), v.arrivalDate) : { lines: [] };
-  VF.emissions = fuels.map((f, i) => {
-    const line = calc.lines[i], gas = line.mrv;
+  const none = { mrv: { co2: null, ch4: null, n2o: null, co2e: null }, ets: { co2e: null }, dcs: null };
+  VF.emissions = fuels.map(f => {
+    const line = f.mass == null ? none : calc.lines[known.indexOf(f)], gas = line.mrv;
     return { report: 'Fuel Consumption', fuelKey: f.fuelKey, fuelLabel: FUEL_TYPES[f.fuelKey]?.label || f.fuelKey, sourceType: '',
       sourceClass: f.machine, sourceClassLabel: f.machine === 'Not applicable' ? f.machine : (VOYAGE_EMISSION_CLASSES.find(([, key]) => key === f.machine) || [])[0], sourceName: '',
       // seferde rıhtımda yakılan satır (API / dosyayla girilmiş) düzeltmede de rıhtım satırı kalır
       berth: !portMode && f.category === 'Within port',
-      amount: +f.mass, unit: 't', category: f.category, activity: portMode ? f.portActivity || '' : f.category, portActivity: f.portActivity || undefined,
+      amount: f.mass == null ? null : +f.mass, unit: 't', category: f.category, activity: portMode ? f.portActivity || '' : f.category, portActivity: f.portActivity || undefined,
       redII: Boolean(f.redII), lcv: '', diff: '', ef: 'Default', co2: gas.co2, ch4: gas.ch4, n2o: gas.n2o, co2e: gas.co2e,
       mrv: gas.co2e, ets: line.ets.co2e, dcs: line.dcs };
   });
@@ -3918,9 +3921,9 @@ function emissionsDraftHtml(emissions, totals, mode = 'voyage') {
       <td><span class="voyage-draft-report" title="${esc(row.report)}">${esc(row.report)}</span></td>
       <td>${esc(row.fuelLabel || FUEL_TYPES[row.fuelKey]?.label || row.fuelKey)}</td>
       <td><span class="voyage-draft-source" title="${esc(source)}">${esc(source)}</span></td>
-      <td class="voyage-draft-number">${num(row.amount)}</td>${activityColumn ? `<td>${esc(activity)}</td>` : ''}
+      <td class="voyage-draft-number">${row.amount == null ? '<span class="voyage-amount-unknown">Not known yet</span>' : num(row.amount)}</td>${activityColumn ? `<td>${esc(activity)}</td>` : ''}
       <td>${esc(row.diff)}</td><td>${esc(row.ef)}</td>
-      <td class="voyage-draft-number">${num(row.mrv)}</td>
+      <td class="voyage-draft-number">${row.mrv == null ? '—' : num(row.mrv)}</td>
     </tr>`;
   }).join('');
   return `<div class="voyage-draft-emissions${activityColumn ? ` ${mode}-draft-emissions` : ''}">
@@ -4050,6 +4053,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     ['emName', 'Emission Source Name', '<input id="emName">'],
     ['emAmt', 'Amount *', '<input id="emAmt" type="number" min="0" step="any" aria-describedby="emAmtUnit">', amountUnit,
       `<select id="emAmtUnit" class="voyage-emission-unit-select" aria-label="Amount unit"><option>${amountUnit}</option><option>${VOLUME_UNIT}</option></select>`],
+    // sefer / liman kaydında miktar henüz bilinmeyebilir (boş ≠ 0): kayıt hesaplanmaz, dönemin raporu gönderilemez
+    ...(annualMode ? [] : [['emUnknown', 'Amount not known yet', '<input id="emUnknown" type="checkbox">']]),
     ['emDens', 'Density *', '<input id="emDens" type="number" min="0" step="any" aria-describedby="emDensUnit">', 'm tonnes/m³'],
     ...(portMode ? [['', 'Port activity *', activity]] : []),
     ...(annualMode ? [['emAnnualActivity', 'Activity *', `<select id="emAnnualActivity">${options(SCOPE_CATEGORIES)}</select>`],
@@ -4077,6 +4082,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const criteriaChecks = criteriaMenu ? [...criteriaMenu.querySelectorAll('input')] : [];
   const activities = [...m2.el.querySelectorAll('input[name="emPortActivity"]')];
   const unitInput = control('emAmtUnit');
+  const unknownInput = control('emUnknown');
   const densInput = control('emDens');
   const fuelFields = ['emType', 'emClass', 'emName', 'emAmt', 'emAmtUnit', 'emDens', 'emLcv'].map(control).concat(activities, criteriaChecks);
   if (annualMode) fuelFields.push(control('emDiff'));
@@ -4092,14 +4098,18 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const category = annualMode ? annualActivity.value : portMode ? 'Within port' : VF.category;
     const choice = selectedFuel();
     const fuel = choice?.fuelKey;
-    const entered = +control('emAmt').value || 0;
-    const mass = byVolume() ? entered * (+densInput.value || 0) : entered;
+    // boş miktar girilmemiş demektir; 0 ölçülmüş sıfırdır; "bilinmiyor" işaretliyse miktar yok (null)
+    const unknown = Boolean(unknownInput?.checked);
+    const raw = control('emAmt').value.trim();
+    const entered = +raw || 0;
+    const hasAmount = unknown || (raw !== '' && (!byVolume() || +densInput.value > 0));
+    const mass = unknown ? null : byVolume() ? entered * (+densInput.value || 0) : entered;
     const enteredClass = classInput.value.trim();
     const classes = allowedClasses();
     const match = classes.find(([label]) => sameText(label, enteredClass)) || classes.find(([, key]) => sameText(key, enteredClass));
     const invalidClass = enteredClass && !match;
     const mach = match?.[1] || 'Not applicable';
-    return { fuel, mass, mach, category, invalidClass, fuelLabel: choice?.label, sourceClassLabel: match?.[0] };
+    return { fuel, mass, mach, category, invalidClass, unknown, hasAmount, fuelLabel: choice?.label, sourceClassLabel: match?.[0] };
   }
   // önizleme SUNUCUDAN: faaliyet tarihinde yürürlükteki kural sürümünün değerleriyle (kayıttaki hesapla aynı); ekran hesap yapmaz
   const previewDate = () => (VF && (VF.ataDate || VF.atdDate)) || `${year}-12-31`;
@@ -4107,7 +4117,11 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const previewIce = () => Boolean(!annualMode && VF && VF.ice);   // seferin buz sınıfı ETS'de (kayıtta da aynı)
   const previewKey = c => JSON.stringify([c.fuel, c.mass, c.mach, c.category, previewDate(), previewIce()]);
   const zero = { co2: 0, ch4: 0, n2o: 0, co2e: 0 };
-  function drawPreview(line) {
+  function drawPreview(line, unknown = false) {
+    if (unknown) {
+      control('emCalc').innerHTML = '<p class="voyage-emission-rule">Not calculated: the amount is not known yet. Enter it later with Actions › Edit; until then the report of this period cannot be submitted.</p>';
+      return;
+    }
     const mrv = line?.mrv || zero, ets = line?.ets || zero, dcs = line?.dcs || 0;
     control('emCalc').innerHTML = `<table class="voyage-emission-grid">
         <thead><tr><th scope="col">GHG</th><th scope="col">MRV<span>[m tonnes]</span></th><th scope="col">ETS<span>[m tonnes]</span></th><th scope="col">DCS<span>[m tonnes]</span></th></tr></thead>
@@ -4121,7 +4135,10 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   function refreshPreview(c) {
     clearTimeout(previewTimer);
     const key = previewKey(c);
-    if (!c.fuel || !(c.mass > 0) || !c.category || c.invalidClass) { preview = null; previewFor = ''; drawPreview(null); return; }
+    if (c.unknown && c.fuel && !c.invalidClass) { preview = null; previewFor = ''; drawPreview(null, true); return; }
+    // yıllık kayıtta satır miktarı > 0; sefer / liman kaydında 0 (ölçülmüş sıfır) da geçerli
+    const amountOk = annualMode ? c.mass > 0 : c.hasAmount && c.mass >= 0;
+    if (!c.fuel || !amountOk || !c.category || c.invalidClass) { preview = null; previewFor = ''; drawPreview(null); return; }
     if (key === previewFor && preview) { drawPreview(preview); return; }
     previewTimer = setTimeout(async () => {
       const mine = ++previewSeq;
@@ -4133,13 +4150,16 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
       } catch (e) { if (mine === previewSeq) { preview = null; previewFor = ''; drawPreview(null); toast(e?.message || 'The emissions could not be calculated.'); } }
     }, 200);
   }
-  const canSave = c => Boolean(c.fuel && c.mass > 0 && c.category && !(portMode && !activityValue()) && preview && previewFor === previewKey(c));
+  const canSave = c => Boolean(c.fuel && c.category && !c.invalidClass && !(portMode && !activityValue())
+    && (c.unknown || ((annualMode ? c.mass > 0 : c.hasAmount && c.mass >= 0) && preview && previewFor === previewKey(c))));
   function recompute() {
     const current = calculate();
     const { fuel, mass, category, invalidClass } = current;
     fuelFields.forEach(field => { field.disabled = !fuel; });
     if (annualPortActivity) annualPortActivity.parentElement.hidden = category !== 'Within port';
-    densInput.parentElement.hidden = !byVolume();
+    densInput.parentElement.hidden = !byVolume() || current.unknown;
+    control('emAmt').disabled = !fuel || current.unknown;
+    unitInput.disabled = !fuel || current.unknown;
     if (criteriaMenu) {
       criteriaMenu.setAttribute('aria-disabled', String(!fuel));
       if (!fuel) criteriaMenu.open = false;
@@ -4160,6 +4180,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   classInput.oninput = recompute;
   classInput.onchange = recompute;
   control('emAmt').oninput = recompute;
+  if (unknownInput) unknownInput.onchange = recompute;
   activities.forEach(input => { input.onchange = recompute; });
   if (annualActivity) annualActivity.onchange = recompute;
   if (criteriaMenu) {
@@ -4197,14 +4218,15 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const { fuel, mass, mach, category, fuelLabel, sourceClassLabel } = current;
     const portActivity = activityValue();
     if (!fuel || !category || (portMode && !portActivity)) return;
-    if (!canSave(current)) return;   // sunucunun hesabı gelmeden kaydedilmez
-    const em = preview.mrv, ets = preview.ets.co2e;
+    if (!canSave(current)) return;   // sunucunun hesabı gelmeden kaydedilmez (miktar bilinmiyorsa hesap yok)
+    const unknown = current.unknown;
+    const em = unknown ? { co2: null, ch4: null, n2o: null, co2e: null } : preview.mrv, ets = unknown ? null : preview.ets.co2e;
     if (!classInput.reportValidity()) return;
-    if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount must be greater than 0.'); return; }
+    if (annualMode && !(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount must be greater than 0.'); return; }
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
     const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
     const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: toOriginal(control('emType').value.trim(), srcTypes) || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
-      ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: preview.dcs };
+      ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: unknown ? null : preview.dcs };
     if (annualMode) {
       // gaz kırılımı sunucunun hesabından (MRV ve ETS ayrı)
       row.mrvGas = { co2: em.co2, ch4: em.ch4, n2o: em.n2o };
@@ -7547,7 +7569,9 @@ const SCOPE_CATEGORIES = ['EU–EU', 'EU→non-EU', 'non-EU→EU', 'Within port'
 // Seferlerin yakıt satırları SUNUCUDA, her seferin (varış) tarihinde yürürlükteki kural sürümüyle hesaplanır — sefer kaydıyla aynı hesap.
 // Satırın kullandığı MRV sürümünün değerleri (yakıt faktörleri, metan kayması) yalnız gösterim için gelir.
 async function serverFuelLines(voyages, period) {
-  const src = voyages.flatMap(voyage => (voyage.fuels || []).map(fuel => ({ voyage, fuel, date: String(voyage.arrivalDate || voyage.departureDate).slice(0, 10) })));
+  // miktarı henüz bilinmeyen satır hesaplanmaz (rapor da bu yüzden gönderilemez; uyarısı rapor ekranında)
+  const src = voyages.flatMap(voyage => (voyage.fuels || []).filter(fuel => fuel.mass != null)
+    .map(fuel => ({ voyage, fuel, date: String(voyage.arrivalDate || voyage.departureDate).slice(0, 10) })));
   if (!src.length) return [];
   const r = await api.computeEmissions(src.map(({ voyage, fuel, date }) => ({ fuelKey: fuel.fuelKey, mass: +fuel.mass || 0, machine: fuel.machine,
     category: fuel.category, redII: Boolean(fuel.redII), date, iceClass: Boolean(voyage.iceClass) })), +period, false);

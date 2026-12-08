@@ -264,7 +264,7 @@ namespace MrvTr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
 
-                    b.Property<decimal>("Mass")
+                    b.Property<decimal?>("Mass")
                         .HasPrecision(14, 4)
                         .HasColumnType("numeric(14,4)");
 

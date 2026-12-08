@@ -11,7 +11,9 @@ public static class VoyageEmissions
     /// <summary>Seferin yakıt satırlarını hesap motoru girdisine çevirir.</summary>
     public static IReadOnlyList<FuelLine> ToLines(Voyage voyage) =>
         voyage.FuelEntries
-            .Select(f => new FuelLine(f.FuelKey, f.Mass, f.Machine, f.Category, f.RedII))
+            .Select(f => new FuelLine(f.FuelKey,
+                f.Mass ?? throw new InvalidOperationException("A voyage with a fuel amount that is not known yet cannot be calculated."),
+                f.Machine, f.Category, f.RedII))
             .ToList();
 
     /// <summary>Tek seferden üç rejim sonucu (ETS yıl/buz parametreli).</summary>

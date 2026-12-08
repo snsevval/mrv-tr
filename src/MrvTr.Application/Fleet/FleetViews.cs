@@ -27,9 +27,11 @@ public sealed record VoyageView(
     Guid Id, string DeparturePort, string ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
     string? DepartureTime, string? ArrivalTime, string? PortActivity, string? PortCountry, decimal? DistanceNm, decimal? SeaHours,
     bool IceClass, IReadOnlyList<VoyageFuelView> Fuels, IReadOnlyList<VoyageRecordView> Records,
-    string? DeparturePortName = null, string? ArrivalPortName = null, int DataVersion = 1, DateTime? UpdatedAt = null);
+    string? DeparturePortName = null, string? ArrivalPortName = null, int DataVersion = 1, DateTime? UpdatedAt = null,
+    bool Complete = true);
 
-public sealed record VoyageFuelView(string FuelKey, decimal Mass, string Category, string Machine, string? PortActivity, bool RedII = false);
+/// <param name="Mass">Ton; null = henüz bilinmiyor (sefer hesaplanmadı), 0 = ölçülmüş sıfır.</param>
+public sealed record VoyageFuelView(string FuelKey, decimal? Mass, string Category, string Machine, string? PortActivity, bool RedII = false);
 
 /// <summary>Seferin bir rejimdeki hesap kaydı: kullanılan kural / yöntem sürümü ve girdinin SHA-256 özeti (KK-010).</summary>
 public sealed record VoyageRecordView(

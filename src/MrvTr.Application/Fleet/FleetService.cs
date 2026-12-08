@@ -468,7 +468,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     }
 
     // ===================== M3: Ortak faaliyet kaydı (Sefer) + rejim hesabı =====================
-    public record FuelEntryRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII, string? PortActivity = null);
+    /// <param name="Mass">Ton; boş (null) = henüz bilinmiyor (sefer hesaplanmaz), 0 = ölçülmüş sıfır.</param>
+    public record FuelEntryRequest(string FuelKey, decimal? Mass, string? Machine, string? Category, bool RedII, string? PortActivity = null);
     public record VoyageRequest(
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
         decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
@@ -480,6 +481,10 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     // ---- Veri girişi denetimleri (birleşik test raporu B2, B5, B8, B9, B10, B13): sessizce dönüştürmek yerine reddet ----
     private static readonly string[] CsvDateFormats = ["yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy", "dd.MM.yyyy"];
     private const decimal MaxFuelMass = 10_000_000m;
+
+    /// <summary>CSV'de "henüz bilinmiyor" yazımları (boş hücre değil: boş hücre yazım hatası sayılır).</summary>
+    internal static bool UnknownAmount(string text) =>
+        text.Trim().ToLowerInvariant() is "unknown" or "bilinmiyor" or "?" or "n/a";
 
     /// <summary>Tarih: yalnız açık biçimler (yyyy-MM-dd · dd-MM-yyyy · dd/MM/yyyy · dd.MM.yyyy); boş/geçersiz = hata (B8).</summary>
     internal static bool TryCsvDate(string text, out DateOnly date) =>
@@ -609,8 +614,11 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         {
             if (!profiles.Value[Regime.Mrv].Rules().Fuels.ContainsKey(f.FuelKey))
                 return Error.Invalid($"Unknown fuel type: {f.FuelKey}");
-            if (f.Mass is <= 0 or > MaxFuelMass)
-                return Error.Invalid("Fuel amount must be greater than zero.");
+            // boş = henüz bilinmiyor; 0 = ölçülmüş sıfır
+            if (f.Mass is < 0)
+                return Error.Invalid("Fuel amount cannot be negative. Enter 0 if nothing was consumed, or leave it empty if it is not known yet.");
+            if (f.Mass is > MaxFuelMass)
+                return Error.Invalid("Fuel amount is too large.");
             if (CanonicalMachine(f.Machine) is not { } fuelMachine)
                 return Error.Invalid($"Unknown machine type: {f.Machine}");
             var activity = OptionalText(f.PortActivity) ?? portActivity;
@@ -647,6 +655,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     {
         voyage.Id,
         voyage.DataVersion,
+        // bilinmeyen yakıt miktarı varsa sefer kaydedilir ama hesaplanmaz
+        complete = voyage.IsComplete(),
         snapshotHash = records.Count > 0 ? records[0].InputSnapshot.Hash : null,
         records = records.Select(c => new { regime = c.Regime.ToString(), c.Total, c.Period, c.ScopeNote }),
     };
@@ -670,7 +680,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var voyage = new Voyage { ShipId = period.ShipId, CompanyId = org.Id, FuelEntries = input.Value.Fuels };
         Apply(voyage, req, input.Value);
         db.Voyages.Add(voyage);
-        var records = BuildCalculationRecords(voyage, EtsYearOf(req), req.IceClass, input.Value.Profiles);
+        var records = voyage.IsComplete() ? BuildCalculationRecords(voyage, EtsYearOf(req), req.IceClass, input.Value.Profiles) : [];
         await db.SaveChangesAsync();
 
         return CreatedAt($"/api/fleet/ships/{imo}/voyages", VoyageSaved(voyage, records));
@@ -737,7 +747,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         voyage.DataVersion++;
         voyage.UpdatedAt = now;
         voyage.ChangeReason = reason;
-        var records = BuildCalculationRecords(voyage, year, req.IceClass, input.Value.Profiles);
+        // miktarı bilinmeyen satır kaldıysa yeni hesap yapılmaz (önceki hesaplar güncel değil kalır; dönemin raporu gönderilemez)
+        var records = voyage.IsComplete() ? BuildCalculationRecords(voyage, year, req.IceClass, input.Value.Profiles) : [];
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return Ok(VoyageSaved(voyage, records));
@@ -778,9 +789,9 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         int created = 0;
         var errors = new List<string>();
         // Ş5: aynı sefer satırı (limanlar, tarih-saatler, yakıt, kütle, kategori, makine) ikinci kez kaydedilmez
-        static string RowKey(string dep, string arr, DateOnly dd, string? dt, DateOnly ad, string? at, string fuel, decimal mass, string cat, string mach) =>
+        static string RowKey(string dep, string arr, DateOnly dd, string? dt, DateOnly ad, string? at, string fuel, decimal? mass, string cat, string mach) =>
             string.Join('|', dep.Trim().ToUpperInvariant(), arr.Trim().ToUpperInvariant(), dd.ToString("yyyy-MM-dd"), dt ?? "", ad.ToString("yyyy-MM-dd"), at ?? "",
-                fuel, mass.ToString("0.######", CultureInfo.InvariantCulture), cat, mach);
+                fuel, mass?.ToString("0.######", CultureInfo.InvariantCulture) ?? "?", cat, mach);
         var known = (await db.Voyages.Where(v => v.ShipId == period.ShipId)
                 .SelectMany(v => v.FuelEntries.Select(f => new { v.DeparturePort, v.ArrivalPort, v.DepartureDate, v.DepartureTime, v.ArrivalDate, v.ArrivalTime, f.FuelKey, f.Mass, f.Category, f.Machine }))
                 .ToListAsync())
@@ -792,8 +803,14 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             string Get(int i) => i >= 0 && i < c.Length ? c[i].Trim() : "";
             var fuelKey = Get(iFuel);
             if (!EmissionCalculator.Factors.ContainsKey(fuelKey)) { errors.Add($"Line {r + 1}: unknown fuel '{fuelKey}'."); continue; }
-            if (!TryCsvNumber(Get(iMass), out var mass, out var massError)) { errors.Add($"Line {r + 1}: mass — {massError}."); continue; }
-            if (mass is <= 0 or > MaxFuelMass) { errors.Add($"Line {r + 1}: mass must be greater than zero."); continue; }
+            // kütle: sayı (0 = ölçülmüş sıfır) ya da "unknown" / "bilinmiyor" / "?" (henüz bilinmiyor; sefer hesaplanmaz). Boş hücre hata.
+            decimal? mass = null;
+            if (!UnknownAmount(Get(iMass)))
+            {
+                if (!TryCsvNumber(Get(iMass), out var massValue, out var massError)) { errors.Add($"Line {r + 1}: mass — {massError}; write unknown if it is not known yet."); continue; }
+                if (massValue is < 0 or > MaxFuelMass) { errors.Add($"Line {r + 1}: mass cannot be negative (0 = nothing consumed; unknown = not known yet)."); continue; }
+                mass = massValue;
+            }
             if (!TryCsvDate(Get(iDd), out var depDate) || !TryCsvDate(Get(iAd), out var arrDate))
             {
                 errors.Add($"Line {r + 1}: departure and arrival dates are mandatory; format yyyy-MM-dd, dd-MM-yyyy, dd/MM/yyyy or dd.MM.yyyy.");
@@ -856,7 +873,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             db.Voyages.Add(voyage);
             // B2: dönem her satırın kendi tarihinden (bugünün yılı değil); arayüz yıl göndermez (EtsYear = 0)
             var rowYear = req.EtsYear == 0 ? arrDate.Year : req.EtsYear;
-            BuildCalculationRecords(voyage, rowYear, req.IceClass, rowProfiles.Value); // anlık görüntü + 3 rejim kaydı
+            if (mass is not null) BuildCalculationRecords(voyage, rowYear, req.IceClass, rowProfiles.Value); // anlık görüntü + 3 rejim kaydı
             created++;
         }
         await db.SaveChangesAsync();
@@ -1022,7 +1039,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
                 c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
                 c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))],
-            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort), v.DataVersion, v.UpdatedAt)).ToList();
+            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort), v.DataVersion, v.UpdatedAt, v.IsComplete())).ToList();
         return new VoyageList(voyages.Count, result);
     }
 }

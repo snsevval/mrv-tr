@@ -42,6 +42,9 @@ public class Voyage
     public string? ChangeReason { get; set; }
 
     public List<FuelEntry> FuelEntries { get; set; } = [];
+
+    /// <summary>Bütün yakıt miktarları biliniyor mu. Bilinmeyen miktarı olan sefer kaydedilir ama hesaplanmaz; dönemin raporu gönderilemez.</summary>
+    public bool IsComplete() => FuelEntries.All(f => f.Mass is not null);
 }
 
 /// <summary>
@@ -58,8 +61,11 @@ public class FuelEntry
     /// <summary>EmissionCalculator.Factors anahtarı: HFO, LFO, MDO, LNG, HVO, …</summary>
     public string FuelKey { get; set; } = "";
 
-    /// <summary>Kütle (ton).</summary>
-    public decimal Mass { get; set; }
+    /// <summary>
+    /// Kütle (ton). <c>null</c> = henüz bilinmiyor (ör. yakıt teslim belgesi bekleniyor) — sefer eksik sayılır, hesaplanmaz;
+    /// <c>0</c> = ölçülmüş sıfır (yakıt türü vardı ama tüketilmedi) — geçerli değer, hesaba sıfır katkı.
+    /// </summary>
+    public decimal? Mass { get; set; }
 
     /// <summary>Metan kayması makinesi (yalnız LNG tabanlı): 'Not applicable' vb.</summary>
     public string Machine { get; set; } = "Not applicable";

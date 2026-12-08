@@ -2418,3 +2418,4 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .voyage-correction-dialog { max-width: 520px; }
 .voyage-correction-dialog .voyage-form-field input { width: 100%; }
 .voyage-correction-note { color: #555; font-size: 12px; margin: 8px 0 0; }
+.voyage-amount-unknown { color: #a15c00; font-style: italic; }
