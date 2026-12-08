@@ -72,8 +72,9 @@ public sealed partial class FleetService
 
         var partial = req.FromDate != new DateOnly(req.Period, 1, 1) || req.ToDate != new DateOnly(req.Period, 12, 31);
         var sources = await GetAnnualSourcesAsync(shipId, company!.Id, req.FromDate, req.ToDate, null, token);
-        var details = await BuildAnnualDetailsAsync(req.Period, req.FromDate, req.ToDate, partial, false, sources, [], token);
-        return Ok(details with { AutomaticFill = true, Company = company.Name });
+        var built = await BuildAnnualDetailsAsync(req.Period, req.FromDate, req.ToDate, partial, false, sources, [], token);
+        if (!built.IsSuccess) return built.Error!;
+        return Ok(built.Value with { AutomaticFill = true, Company = company.Name });
     }
     public async Task<Result<object>> SaveAnnualEmissions(Actor actor, string imo, AnnualSaveRequest req, CancellationToken token)
     {
@@ -112,8 +113,10 @@ public sealed partial class FleetService
         if (sources.Count != sourceIds.Length)
             return Error.Conflict("The selected activity records have changed. Run the automatic fill again.", ErrorCodes.StaleVersion);
 
-        var details = await BuildAnnualDetailsAsync(
+        var built = await BuildAnnualDetailsAsync(
             req.Period, req.FromDate, req.ToDate, req.Partial, req.DiscriminateIce, sources, manualRows, token);
+        if (!built.IsSuccess) return built.Error!;
+        var details = built.Value;
         var excluded = (req.ExcludedSourceKeys ?? []).ToHashSet(StringComparer.Ordinal);
         var availableSourceKeys = details.Rows.Where(row => !row.Manual).Select(row => row.SourceKey!).ToHashSet(StringComparer.Ordinal);
         if (!excluded.IsSubsetOf(availableSourceKeys))
@@ -272,21 +275,23 @@ public sealed partial class FleetService
         return await sources.OrderBy(voyage => voyage.DepartureDate).ThenBy(voyage => voyage.Id).ToListAsync(token);
     }
 
-    private async Task<AnnualDetails> BuildAnnualDetailsAsync(
+    private async Task<Result<AnnualDetails>> BuildAnnualDetailsAsync(
         int period, DateOnly from, DateOnly to, bool partial, bool discriminateIce, IReadOnlyList<Voyage> sources,
         IReadOnlyList<AnnualManualRow> manualRows, CancellationToken token)
     {
         var sourceIds = sources.Select(voyage => voyage.Id).ToArray();
         var iceSources = await FindAnnualIceSourcesAsync(sourceIds, token);
-        // Dönemin (kaydın bitiş tarihi) rejim profillerinin GWP değerleri — sefer hesabıyla aynı kural (KK-010)
+        // Dönemin (kaydın bitiş tarihi) yürürlükteki rejim profilleri — sefer hesabıyla aynı kural; profil yoksa hesap yapılmaz
         var approved = await db.RegimeProfiles.Where(p => p.Approved).ToListAsync(token);
-        var gwp = (Mrv: GwpOf(RegimeProfileAt(approved, Regime.Mrv, to)), Ets: GwpOf(RegimeProfileAt(approved, Regime.Ets, to)));
+        if (RegimeProfileAt(approved, Regime.Mrv, to) is not { } mrvProfile) return RuleVersionMissing(Regime.Mrv, to);
+        if (RegimeProfileAt(approved, Regime.Ets, to) is not { } etsProfile) return RuleVersionMissing(Regime.Ets, to);
+        var rules = (Mrv: mrvProfile.Rules(), Ets: etsProfile.Rules());
         var automaticRows = sources
             .SelectMany(voyage => voyage.FuelEntries.Where(fuel => fuel.Mass > 0 && EmissionCalculator.Factors.ContainsKey(fuel.FuelKey)),
                 (voyage, fuel) => CalculateAnnualRow(
                     new FuelLine(fuel.FuelKey, fuel.Mass, fuel.Machine, fuel.Category, fuel.RedII),
                     period, iceSources.Contains(voyage.Id),
-                    fuel.PortActivity ?? voyage.PortActivity ?? (fuel.Category == InPortCategory ? "Port call" : "Voyage"), gwp))
+                    fuel.PortActivity ?? voyage.PortActivity ?? (fuel.Category == InPortCategory ? "Port call" : "Voyage"), rules))
             .GroupBy(row => new { row.FuelKey, row.SourceClass, row.Category, row.Activity })
             .Select(group => group.First() with
             {
@@ -298,12 +303,13 @@ public sealed partial class FleetService
             .OrderBy(row => row.Activity).ThenBy(row => row.FuelKey).ThenBy(row => row.SourceClass).ThenBy(row => row.Category);
         var manualDetails = manualRows.Select(row => CalculateAnnualRow(
             new FuelLine(row.FuelKey!, row.Mass, row.Machine!, row.Category!), period, false,
-            row.Activity ?? row.Category!, gwp, row));
+            row.Activity ?? row.Category!, rules, row));
 
         return new AnnualDetails(period, from, to, partial, discriminateIce, sourceIds,
             automaticRows.Concat(manualDetails).ToArray(), manualRows,
             sources.Any(voyage => voyage.DistanceNm.HasValue) ? sources.Sum(voyage => voyage.DistanceNm) : null,
-            sources.Any(voyage => voyage.SeaHours.HasValue) ? sources.Sum(voyage => voyage.SeaHours) : null);
+            sources.Any(voyage => voyage.SeaHours.HasValue) ? sources.Sum(voyage => voyage.SeaHours) : null,
+            MrvGwp: rules.Mrv.Gwp);
     }
 
     private async Task<HashSet<Guid>> FindAnnualIceSourcesAsync(Guid[] sourceIds, CancellationToken token)
@@ -335,10 +341,11 @@ public sealed partial class FleetService
     }
 
     private static AnnualEmissionRow CalculateAnnualRow(
-        FuelLine line, int period, bool ice, string activity, (EmissionCalculator.Gwp Mrv, EmissionCalculator.Gwp Ets) gwp, AnnualManualRow? manual = null)
+        FuelLine line, int period, bool ice, string activity, (EmissionRules Mrv, EmissionRules Ets) rules, AnnualManualRow? manual = null)
     {
-        var emissions = EmissionCalculator.Mrv(line, gwp.Mrv);
-        var ets = EmissionCalculator.EtsBreakdown(emissions, line, period, ice, gwp.Ets);   // kütleler GWP'den bağımsız; CO₂e ETS profiliyle
+        var emissions = EmissionCalculator.Mrv(line, rules.Mrv);
+        // ETS: gaz kütleleri ETS profilinin faktörleriyle, kapsam / geçiş / buz / GWP ETS profiliyle
+        var ets = EmissionCalculator.EtsBreakdown(EmissionCalculator.Mrv(line, rules.Ets), line, period, ice, rules.Ets);
         return new AnnualEmissionRow(line.FuelKey, line.Mass, line.Machine, line.Category, activity,
             FuelConsumption, manual?.SourceType, manual?.SourceName, manual?.Diff, "Default",
             emissions.Co2e, ets.Co2e, emissions.Co2, manual is not null, AnnualGas.From(emissions), AnnualGas.From(ets));

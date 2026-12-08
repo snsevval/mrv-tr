@@ -279,6 +279,10 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.ApprovedBy).HasMaxLength(100);
             e.Property(x => x.GwpCh4).HasPrecision(8, 2);
             e.Property(x => x.GwpN2o).HasPrecision(8, 2);
+            e.Property(x => x.Status).HasDefaultValue(ProfileStatus.Approved).HasSentinel(0);
+            e.Property(x => x.RejectReason).HasMaxLength(1000);
+            e.Property(x => x.LegalBasis).HasMaxLength(500);
+            e.Property(x => x.ParametersJson).HasColumnType("jsonb");
             e.HasIndex(x => new { x.Regime, x.Version }).IsUnique();
         });
 

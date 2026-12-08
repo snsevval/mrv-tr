@@ -69,17 +69,17 @@ public class PortDictionaryTests(PostgresApiFactory factory) : IClassFixture<Pos
             .First(f => f.GetProperty("fuelKey").GetString() == fuel).GetProperty("category").GetString()!;
 
         // istemci ne yazarsa yazsın: limanlar belirler
-        Assert.Equal("non-EU→EU", Category(await Record(Voyage("BRSSZ", "NLRTM", "2015-01-05", ("HFO", 10, "EU–EU")))));
-        Assert.Equal("EU–EU", Category(await Record(Voyage("GRPIR", "Rotterdam (NLRTM)", "2015-01-06", ("HFO", 10, "Out of scope")))));
-        Assert.Equal("EU→non-EU", Category(await Record(Voyage("nl rtm", "Mersin", "2015-01-07", ("HFO", 10, "")))));
-        Assert.Equal("EU–EU", Category(await Record(Voyage("Pire", "Cenova", "2015-01-12", ("HFO", 10, "")))));   // Türkçe adlar
-        var outside = await Record(Voyage("TRIST", "EGPSD", "2015-01-08", ("HFO", 10, "EU–EU")));
+        Assert.Equal("non-EU→EU", Category(await Record(Voyage("BRSSZ", "NLRTM", "2019-01-05", ("HFO", 10, "EU–EU")))));
+        Assert.Equal("EU–EU", Category(await Record(Voyage("GRPIR", "Rotterdam (NLRTM)", "2019-01-06", ("HFO", 10, "Out of scope")))));
+        Assert.Equal("EU→non-EU", Category(await Record(Voyage("nl rtm", "Mersin", "2019-01-07", ("HFO", 10, "")))));
+        Assert.Equal("EU–EU", Category(await Record(Voyage("Pire", "Cenova", "2019-01-12", ("HFO", 10, "")))));   // Türkçe adlar
+        var outside = await Record(Voyage("TRIST", "EGPSD", "2019-01-08", ("HFO", 10, "EU–EU")));
         Assert.Equal(("TRIST", "Istanbul"), (outside.GetProperty("departurePort").GetString(), outside.GetProperty("departurePortName").GetString()));
         Assert.Equal("Out of scope", Category(outside));
         // rıhtımda yakılan satır varış limanına aittir: AEA limanında "Within port", dışında kapsam dışı
-        var berthIn = await Record(Voyage("BRSSZ", "NLRTM", "2015-01-09", ("HFO", 10, "x"), ("MDO", 2, "Within port")));
+        var berthIn = await Record(Voyage("BRSSZ", "NLRTM", "2019-01-09", ("HFO", 10, "x"), ("MDO", 2, "Within port")));
         Assert.Equal(("non-EU→EU", "Within port"), (Category(berthIn), Category(berthIn, "MDO")));
-        var berthOut = await Record(Voyage("NLRTM", "TRMER", "2015-01-10", ("HFO", 10, "x"), ("MDO", 2, "Within port")));
+        var berthOut = await Record(Voyage("NLRTM", "TRMER", "2019-01-10", ("HFO", 10, "x"), ("MDO", 2, "Within port")));
         Assert.Equal(("EU→non-EU", "Out of scope"), (Category(berthOut), Category(berthOut, "MDO")));
 
         // sözlükte olmayan ya da birden çok limana ait ad
@@ -89,19 +89,19 @@ public class PortDictionaryTests(PostgresApiFactory factory) : IClassFixture<Pos
             Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
             return J(await r.Content.ReadAsStringAsync()).GetProperty("message").GetString()!;
         }
-        Assert.Contains("is not in the port list", await Rejected(Voyage("Atlantis", "NLRTM", "2015-01-11", ("HFO", 1, ""))));
-        Assert.Contains("NLRTM, USRAJ", await Rejected(Voyage("BRSSZ", "Rotterdam", "2015-01-11", ("HFO", 1, ""))));
+        Assert.Contains("is not in the port list", await Rejected(Voyage("Atlantis", "NLRTM", "2019-01-11", ("HFO", 1, ""))));
+        Assert.Contains("NLRTM, USRAJ", await Rejected(Voyage("BRSSZ", "Rotterdam", "2019-01-11", ("HFO", 1, ""))));
 
         // liman kalışı: AEA limanında kabul (aynı adlı limanlar ülkeyle ayrılır), AEA dışında reddedilir
         object Stay(string port, string? country) => new
         {
-            departurePort = port, arrivalPort = port, departureDate = "2015-02-02", arrivalDate = "2015-02-01", etsYear = 0, iceClass = false,
+            departurePort = port, arrivalPort = port, departureDate = "2019-02-02", arrivalDate = "2019-02-01", etsYear = 0, iceClass = false,
             portStay = true, portActivity = "At berth", portCountry = country, fuels = new[] { new { fuelKey = "MDO", mass = 1m, category = (string?)null } },
         };
         var stay = await c.PostAsJsonAsync($"/api/fleet/ships/{Imo}/voyages", Stay("Rotterdam", "NL"));
         Assert.True(stay.StatusCode == HttpStatusCode.Created, await stay.Content.ReadAsStringAsync());
         var stored = J(await c.GetStringAsync($"/api/fleet/ships/{Imo}/voyages")).GetProperty("voyages").EnumerateArray()
-            .Single(v => v.GetProperty("departureDate").GetString() == "2015-02-02");
+            .Single(v => v.GetProperty("departureDate").GetString() == "2019-02-02");
         Assert.Equal(("NLRTM", "NL", "Within port"), (stored.GetProperty("arrivalPort").GetString(), stored.GetProperty("portCountry").GetString(), Category(stored, "MDO")));
         Assert.Contains("outside the EEA", await Rejected(Stay("TRMER", null)));
     }

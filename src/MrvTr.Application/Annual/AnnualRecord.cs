@@ -47,7 +47,8 @@ public record AnnualDetails(
     decimal? DistanceNm, decimal? SeaHours, Guid? Id = null, DateTime? RecordedAt = null,
     AnnualMeasurements? Measurements = null, string[]? ExcludedSourceKeys = null,
     AnnualTotalsOverrides? TotalsOverrides = null, bool? AutomaticFill = null,
-    string? EmissionReportStatus = null, string? Company = null, bool ReadOnly = false);
+    string? EmissionReportStatus = null, string? Company = null, bool ReadOnly = false,
+    EmissionCalculator.Gwp? MrvGwp = null);
 
 /// <summary>Raporun yıllık kayıttan aldığı göstergeler.</summary>
 public record AnnualReportFigures(decimal? Total, decimal? DistanceNm, decimal? SeaHours, decimal FuelConsumption, int SourceVoyages);
@@ -100,7 +101,9 @@ public static class AnnualRecords
                 var ch4 = value.Ch4 ?? (hasBreakdown ? rows.Sum(row => row.MrvGas!.Ch4) : null);
                 var co2 = value.Co2 ?? (hasBreakdown ? rows.Sum(row => row.MrvGas!.Co2) : null);
                 var n2o = value.N2o ?? (hasBreakdown ? rows.Sum(row => row.MrvGas!.N2o) : null);
-                total += co2 + ch4 * EmissionCalculator.GwpCh4 + n2o * EmissionCalculator.GwpN2o
+                // kaydın kendi MRV profilinin GWP'si (eski kayıtlarda AR5)
+                var gwp = details.MrvGwp ?? EmissionCalculator.Gwp.Ar5;
+                total += co2 + ch4 * gwp.Ch4 + n2o * gwp.N2o
                     - rows.Sum(row => row.Mrv);
             }
         }

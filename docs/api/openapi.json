@@ -6773,7 +6773,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeResult"
+                }
+              }
+            }
           },
           "401": {
             "description": "Oturum yok ya da süresi doldu.",
@@ -15188,6 +15205,58 @@
           },
           "iceClass": {
             "type": "boolean"
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "ComputeResult": {
+        "required": [
+          "mrv",
+          "ets",
+          "dcs",
+          "lines",
+          "ruleVersions"
+        ],
+        "type": "object",
+        "properties": {
+          "mrv": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "ets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "dcs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineResult"
+            }
+          },
+          "ruleVersions": {
+            "$ref": "#/components/schemas/RuleVersions"
           }
         }
       },
@@ -16109,6 +16178,49 @@
           }
         }
       },
+      "GasView": {
+        "required": [
+          "co2",
+          "ch4",
+          "n2o",
+          "co2e"
+        ],
+        "type": "object",
+        "properties": {
+          "co2": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "ch4": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "n2o": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "co2e": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "IcbGenerateRequest": {
         "required": [
           "ghgIntensity",
@@ -16274,6 +16386,30 @@
       "JsonNode": {},
       "LegalScope": {
         "type": "integer"
+      },
+      "LineResult": {
+        "required": [
+          "mrv",
+          "ets",
+          "dcs"
+        ],
+        "type": "object",
+        "properties": {
+          "mrv": {
+            "$ref": "#/components/schemas/GasView"
+          },
+          "ets": {
+            "$ref": "#/components/schemas/GasView"
+          },
+          "dcs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
       },
       "LoginRequest": {
         "required": [
@@ -17547,6 +17683,25 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RuleVersions": {
+        "required": [
+          "mrv",
+          "ets",
+          "dcs"
+        ],
+        "type": "object",
+        "properties": {
+          "mrv": {
+            "type": "string"
+          },
+          "ets": {
+            "type": "string"
+          },
+          "dcs": {
+            "type": "string"
           }
         }
       },

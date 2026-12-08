@@ -26,11 +26,13 @@ public static class DbSeeder
         // --- Rejim profilleri (sürümlü kural kümesi; idempotent — kurumlar tohumlu olsa da ekle) ---
         if (!await db.RegimeProfiles.AnyAsync())
         {
-            var profileStart = new DateOnly(2026, 1, 1);
+            // v1: bugünkü mevzuat değerleri, AB MRV'nin başladığı 2018'den geçerli (önceki tarih için kural sürümü yoktur)
+            var profileStart = new DateOnly(2018, 1, 1);
+            var parameters = EmissionRules.Default.ToJson();
             db.RegimeProfiles.AddRange(
-                new RegimeProfile { Regime = Regime.Mrv, Version = 1, RuleVersion = "MRV-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2023/2776 Ek I A.2", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
-                new RegimeProfile { Regime = Regime.Ets, Version = 1, RuleVersion = "ETS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2003/87 Ek II C + 2023/2776", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
-                new RegimeProfile { Regime = Regime.Dcs, Version = 1, RuleVersion = "DCS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "IMO MEPC.308(73) CF", ValidFrom = profileStart, Approved = true, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" });
+                new RegimeProfile { Regime = Regime.Mrv, Version = 1, RuleVersion = "MRV-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2023/2776 Ek I A.2", ValidFrom = profileStart, Approved = true, Status = ProfileStatus.Approved, ParametersJson = parameters, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
+                new RegimeProfile { Regime = Regime.Ets, Version = 1, RuleVersion = "ETS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "AB 2003/87 Ek II C + 2023/2776", ValidFrom = profileStart, Approved = true, Status = ProfileStatus.Approved, ParametersJson = parameters, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" },
+                new RegimeProfile { Regime = Regime.Dcs, Version = 1, RuleVersion = "DCS-2026.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "IMO MEPC.308(73) CF", ValidFrom = profileStart, Approved = true, Status = ProfileStatus.Approved, ParametersJson = parameters, PreparedBy = "sistem-hazırlık", ApprovedBy = "sistem-onay" });
             await db.SaveChangesAsync();
         }
 

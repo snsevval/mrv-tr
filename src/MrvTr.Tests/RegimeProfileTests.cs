@@ -106,4 +106,64 @@ public class RegimeProfileTests(PostgresApiFactory factory) : IClassFixture<Post
         Assert.NotEqual(EmissionCalculator.Mrv(line).Co2e, row.GetProperty("mrv").GetDecimal());
         Assert.Equal(EmissionCalculator.EtsBreakdown(expectedMrv, line, 2027, false, gwp).Co2e, row.GetProperty("ets").GetDecimal());
     }
+
+    [Fact]
+    public async Task Coverage_rates_come_from_the_profile_and_a_date_without_a_rule_version_is_not_calculated()
+    {
+        // 2030'den geçerli ETS profili: AB dışından AB'ye deniz bacağı %100 (örnek değer)
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MrvTrDbContext>();
+            var parameters = EmissionRules.Default.ToParameters();
+            parameters.Coverage["non-EU→EU"] = 1m;
+            db.RegimeProfiles.Add(new RegimeProfile
+            {
+                Regime = Regime.Ets, Version = 7, RuleVersion = "ETS-2030.1", MethodVersion = "EmissionCalculator-1.0", FactorSource = "test",
+                ValidFrom = new DateOnly(2030, 1, 1), PreparedBy = "a", ApprovedBy = "b", Approved = true, Status = ProfileStatus.Approved,
+                ParametersJson = System.Text.Json.JsonSerializer.Serialize(parameters, EmissionRules.Json),
+            });
+            await db.SaveChangesAsync();
+        }
+        var client = factory.CreateClient();
+        (await client.PostAsJsonAsync("/api/auth/login", new { username = "sirket", password = DbSeeder.DefaultPassword })).EnsureSuccessStatusCode();
+        object Voyage(string date) => new
+        {
+            departurePort = "BRSSZ", arrivalPort = "NLRTM", departureDate = date, arrivalDate = date, distanceNm = 5000, seaHours = 400,
+            etsYear = 0, iceClass = false, fuels = new[] { new { fuelKey = "HFO", mass = 100m } },
+        };
+        async Task<decimal> Ets(string date)
+        {
+            var r = await client.PostAsJsonAsync("/api/fleet/ships/9308182/voyages", Voyage(date));
+            Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+            return System.Text.Json.JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("records").EnumerateArray()
+                .Single(x => x.GetProperty("regime").GetString() == "Ets").GetProperty("total").GetDecimal();
+        }
+        var line = new FuelLine("HFO", 100m, "Not applicable", "non-EU→EU");
+        // 2030'dan önce: o tarihte yürürlükteki profil (%50) — kayıt ile önizleme aynı sonucu verir
+        var before = await Ets("2029-05-01");
+        var previewBefore = System.Text.Json.JsonDocument.Parse(await (await client.PostAsJsonAsync("/api/emissions/compute", new
+        {
+            fuels = new[] { new { fuelKey = "HFO", mass = 100m, category = "non-EU→EU" } }, etsYear = 2029, iceClass = false, date = "2029-05-01",
+        })).Content.ReadAsStringAsync()).RootElement.GetProperty("ets").GetDecimal();
+        Assert.Equal(previewBefore, before);
+        Assert.Equal(2 * EmissionCalculator.EtsTotalCo2([line], 2030, false), await Ets("2030-05-01"));      // yeni profil: %100 (AR5)
+        Assert.True(await Ets("2030-06-01") > before);
+
+        // önizleme de aynı profili kullanır
+        var preview = await client.PostAsJsonAsync("/api/emissions/compute", new
+        {
+            fuels = new[] { new { fuelKey = "HFO", mass = 100m, category = "non-EU→EU" } }, etsYear = 2030, iceClass = false, date = "2030-05-01",
+        });
+        var body = System.Text.Json.JsonDocument.Parse(await preview.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2 * EmissionCalculator.EtsTotalCo2([line], 2030, false), body.GetProperty("ets").GetDecimal());
+        Assert.Equal("ETS-2030.1", body.GetProperty("ruleVersions").GetProperty("ets").GetString());
+        Assert.Equal(EmissionCalculator.Mrv(line).Co2, body.GetProperty("lines")[0].GetProperty("mrv").GetProperty("co2").GetDecimal());
+
+        // kural sürümü olmayan tarih (AB MRV 2018'de başladı): hesap yapılmaz, sefer kaydedilmez
+        var old = await client.PostAsJsonAsync("/api/fleet/ships/9308182/voyages", Voyage("2017-06-01"));
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, old.StatusCode);
+        var error = System.Text.Json.JsonDocument.Parse(await old.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("rule_version_missing", error.GetProperty("code").GetString());
+        Assert.Equal("There is no approved rule version for MRV on 01.06.2017; no calculation was made.", error.GetProperty("message").GetString());
+    }
 }

@@ -16,15 +16,18 @@ public static class VoyageEmissions
 
     /// <summary>Tek seferden üç rejim sonucu (ETS yıl/buz parametreli).</summary>
     /// <param name="gwpFor">Rejimin profilindeki GWP değerleri (verilmezse AR5).</param>
-    public static IReadOnlyList<RegimeResult> Compute(Voyage voyage, int etsYear, bool iceClass, Func<string, EmissionCalculator.Gwp>? gwpFor = null)
+    public static IReadOnlyList<RegimeResult> Compute(Voyage voyage, int etsYear, bool iceClass, Func<string, EmissionCalculator.Gwp>? gwpFor = null) =>
+        Compute(voyage, etsYear, iceClass, (Func<string, EmissionRules>)(regime => EmissionRules.Default.WithGwp(gwpFor?.Invoke(regime) ?? EmissionCalculator.Gwp.Ar5)));
+
+    /// <summary>Her rejim kendi profilinin hesap değerleriyle (<paramref name="rulesFor"/>: rejim → profilin parametreleri).</summary>
+    public static IReadOnlyList<RegimeResult> Compute(Voyage voyage, int etsYear, bool iceClass, Func<string, EmissionRules> rulesFor)
     {
         var lines = ToLines(voyage);
-        EmissionCalculator.Gwp Gwp(string regime) => gwpFor?.Invoke(regime) ?? EmissionCalculator.Gwp.Ar5;
         return
         [
-            new RegimeResult("Mrv", EmissionCalculator.MrvTotalCo2e(lines, Gwp("Mrv"))),       // tüm gazlar, CO₂e
-            new RegimeResult("Ets", EmissionCalculator.EtsTotalCo2(lines, etsYear, iceClass, Gwp("Ets"))), // kapsam + kademe
-            new RegimeResult("Dcs", EmissionCalculator.DcsTotalCo2(lines)),        // yalnız CO₂
+            new RegimeResult("Mrv", EmissionCalculator.MrvTotalCo2e(lines, rulesFor("Mrv"))),       // tüm gazlar, CO₂e
+            new RegimeResult("Ets", EmissionCalculator.EtsTotalCo2(lines, etsYear, iceClass, rulesFor("Ets"))), // kapsam + kademe
+            new RegimeResult("Dcs", EmissionCalculator.DcsTotalCo2(lines, rulesFor("Dcs"))),        // yalnız CO₂
         ];
     }
 }

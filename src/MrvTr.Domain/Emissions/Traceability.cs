@@ -28,7 +28,42 @@ public class RegimeProfile
     // İki adımlı onay (YG-081): hazırlayan ve onaylayan FARKLI kullanıcılar
     public string? PreparedBy { get; set; }
     public string? ApprovedBy { get; set; }
+    /// <summary>Onaylandı (hesapta kullanılabilir). <see cref="Status"/> ile birlikte tutulur.</summary>
     public bool Approved { get; set; }
+
+    /// <summary>Yaşam döngüsü: Taslak → Onay bekliyor → Onaylandı (ya da Reddedildi). Yürürlük ve "yerini yenisine bıraktı" tarihten çıkar.</summary>
+    public ProfileStatus Status { get; set; } = ProfileStatus.Approved;
+    public DateTime? PreparedAt { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public string? RejectReason { get; set; }
+    /// <summary>Değişikliğin hukuki dayanağı / notu (ör. "AB 2024/xxx, Ek I").</summary>
+    public string? LegalBasis { get; set; }
+
+    /// <summary>
+    /// Hesap değerleri (yakıt faktörleri, metan kayması, kapsam oranları, ETS geçiş oranları, CH₄–N₂O yılı, buz indirimi; JSON).
+    /// Boşsa bugünkü mevzuat değerleri (<see cref="EmissionRules.Default"/>). GWP <see cref="GwpCh4"/> / <see cref="GwpN2o"/>'da.
+    /// </summary>
+    public string? ParametersJson { get; set; }
+
+    /// <summary>Profilin hesap değerleri.</summary>
+    public EmissionRules Rules()
+    {
+        var gwp = new EmissionCalculator.Gwp(GwpCh4, GwpN2o);
+        return ParametersJson is null ? EmissionRules.Default.WithGwp(gwp) : EmissionRules.FromJson(ParametersJson, gwp);
+    }
+}
+
+/// <summary>Rejim profili sürümünün durumu (rapor Ek A.5.4).</summary>
+public enum ProfileStatus
+{
+    /// <summary>Değerler giriliyor; hesapta kullanılmaz.</summary>
+    Draft = 1,
+    /// <summary>Hazırlayan gönderdi; taslak kilitli, karşılaştırma açık.</summary>
+    PendingApproval = 2,
+    /// <summary>Onaylayan gerekçeyle geri çevirdi (düzeltme yeni taslakla).</summary>
+    Rejected = 3,
+    /// <summary>Hazırlayandan farklı kişi onayladı; geçerlilik tarihinden itibaren hesapta kullanılır.</summary>
+    Approved = 4,
 }
 
 /// <summary>

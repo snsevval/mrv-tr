@@ -109,15 +109,15 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         const string imo = "9127459";
         var csv = string.Join("\n",
             "departurePort;arrivalPort;departureDate;arrivalDate;distanceNm;fuelKey;mass;category;machine",
-            "TRIST;NLRTM;20-12-2017;22-12-2017;300;HFO;1,5;EU-EU;",            // geçerli: dd-MM-yyyy, ondalık virgül, ASCII kategori
-            "TRIST;NLRTM;01/02/2017;03/02/2017;300;HFO;2.5;EU–EU;",            // geçerli: dd/MM/yyyy = 1 Şubat
-            "TRIST;NLRTM;2017-13-40;2017-12-31;300;HFO;2;EU–EU;",             // B8: geçersiz tarih
-            "TRIST;NLRTM;;2017-12-31;300;HFO;2;EU–EU;",                        // B8: boş tarih ("bugün" olmamalı)
-            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;1.250;EU–EU;",          // B9: belirsiz sayı
-            "TRIST;ZZZZZ;2017-03-01;2017-03-02;300;HFO;2;EU–EU;",              // liman sözlükte yok
-            "TRIST;NLRTM;2017-03-01;2017-03-02;300;LNG;2;EU–EU;LNG Otto XYZ",  // B10: bilinmeyen makine
-            "TRIST;NLRTM;2017-03-05;2017-03-02;300;HFO;2;EU–EU;",              // B13: varış kalkıştan önce
-            "TRIST;NLRTM;2017-03-01;2017-03-02;300;HFO;-5;EU–EU;");            // B5: negatif kütle
+            "TRIST;NLRTM;20-12-2019;22-12-2019;300;HFO;1,5;EU-EU;",            // geçerli: dd-MM-yyyy, ondalık virgül, ASCII kategori
+            "TRIST;NLRTM;01/02/2019;03/02/2019;300;HFO;2.5;EU–EU;",            // geçerli: dd/MM/yyyy = 1 Şubat
+            "TRIST;NLRTM;2019-13-40;2019-12-31;300;HFO;2;EU–EU;",             // B8: geçersiz tarih
+            "TRIST;NLRTM;;2019-12-31;300;HFO;2;EU–EU;",                        // B8: boş tarih ("bugün" olmamalı)
+            "TRIST;NLRTM;2019-03-01;2019-03-02;300;HFO;1.250;EU–EU;",          // B9: belirsiz sayı
+            "TRIST;ZZZZZ;2019-03-01;2019-03-02;300;HFO;2;EU–EU;",              // liman sözlükte yok
+            "TRIST;NLRTM;2019-03-01;2019-03-02;300;LNG;2;EU–EU;LNG Otto XYZ",  // B10: bilinmeyen makine
+            "TRIST;NLRTM;2019-03-05;2019-03-02;300;HFO;2;EU–EU;",              // B13: varış kalkıştan önce
+            "TRIST;NLRTM;2019-03-01;2019-03-02;300;HFO;-5;EU–EU;");            // B5: negatif kütle
         var up = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages/upload", new { csv, etsYear = 0, iceClass = false });
         Assert.True(up.IsSuccessStatusCode, await up.Content.ReadAsStringAsync());
         var res = J(await up.Content.ReadAsStringAsync());
@@ -125,10 +125,10 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
         Assert.Equal(7, res.GetProperty("failed").GetInt32());
 
         var voyages = J(await sirket.GetStringAsync($"/api/fleet/ships/{imo}/voyages")).GetProperty("voyages").EnumerateArray()
-            .Where(v => v.GetProperty("departureDate").GetString()!.StartsWith("2017")).ToList();
-        Assert.Equal(new[] { "2017-02-01", "2017-12-20" }, voyages.Select(v => v.GetProperty("departureDate").GetString()).Order().ToArray());
+            .Where(v => v.GetProperty("departureDate").GetString()!.StartsWith("2019")).ToList();
+        Assert.Equal(new[] { "2019-02-01", "2019-12-20" }, voyages.Select(v => v.GetProperty("departureDate").GetString()).Order().ToArray());
         // B2: dönem bugünün yılı değil seferin yılı
-        Assert.All(voyages, v => Assert.All(v.GetProperty("records").EnumerateArray(), r => Assert.Equal(2017, r.GetProperty("period").GetInt32())));
+        Assert.All(voyages, v => Assert.All(v.GetProperty("records").EnumerateArray(), r => Assert.Equal(2019, r.GetProperty("period").GetInt32())));
     }
 
     /// <summary>B5, B13, B2: elle girişte negatif kütle, ters tarih reddedilir; yıl verilmezse dönem seferin yılıdır.</summary>
@@ -142,20 +142,20 @@ public class DataFixTests(PostgresApiFactory factory) : IClassFixture<PostgresAp
             departurePort = "TRIST", arrivalPort = "NLRTM", departureDate = dep, arrivalDate = arr, distanceNm = 300, seaHours = 20,
             etsYear = 0, iceClass = false, fuels = new[] { new { fuelKey = "HFO", mass, category } },
         };
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", -5))).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-05", "2016-03-02", 5))).StatusCode);
-        var ok = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2016-03-01", "2016-03-02", 5, "Foo"));   // kategori istemciden alınmaz
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2018-03-01", "2018-03-02", -5))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2018-03-05", "2018-03-02", 5))).StatusCode);
+        var ok = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", V("2018-03-01", "2018-03-02", 5, "Foo"));   // kategori istemciden alınmaz
         Assert.True(ok.StatusCode == HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
-        Assert.All(J(await ok.Content.ReadAsStringAsync()).GetProperty("records").EnumerateArray(), r => Assert.Equal(2016, r.GetProperty("period").GetInt32()));
+        Assert.All(J(await ok.Content.ReadAsStringAsync()).GetProperty("records").EnumerateArray(), r => Assert.Equal(2018, r.GetProperty("period").GetInt32()));
         // liman: ATA (arrivalDate) ≤ ATD (departureDate); tersi reddedilir
         object P(string ata, string atd) => new
         {
             departurePort = "Rotterdam", arrivalPort = "Rotterdam", departureDate = atd, arrivalDate = ata, etsYear = 0, iceClass = false,
             portActivity = "At berth", portCountry = "NL", fuels = new[] { new { fuelKey = "MDO", mass = 2m, category = "Within port" } },
         };
-        var port = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2016-04-01", "2016-04-03"));
+        var port = await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2018-04-01", "2018-04-03"));
         Assert.True(port.StatusCode == HttpStatusCode.Created, await port.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2016-04-03", "2016-04-01"))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await sirket.PostAsJsonAsync($"/api/fleet/ships/{imo}/voyages", P("2018-04-03", "2018-04-01"))).StatusCode);
     }
 
     /// <summary>B6: tanımsız rejimli ya da dönemsiz rapor oluşturulamaz.</summary>

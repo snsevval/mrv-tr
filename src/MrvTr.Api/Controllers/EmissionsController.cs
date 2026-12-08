@@ -24,6 +24,8 @@ public class EmissionsController(ActorResolver actors, EmissionService service) 
         return (await action(actor!)).ToHttp(this);
     }
 
+    /// <summary>Önizleme hesabı: faaliyet tarihinde yürürlükteki rejim profillerinin değerleriyle (kayıttaki hesapla aynı).</summary>
     [HttpPost("compute")]
-    public Task<IActionResult> Compute(ComputeRequest req) => Run(_ => Task.FromResult(service.Compute(req)));
+    public Task<ActionResult<ComputeResult>> Compute(ComputeRequest req, CancellationToken token) =>
+        this.Typed(actors, _ => service.Compute(req, token));
 }

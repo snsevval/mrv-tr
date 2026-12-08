@@ -601,10 +601,14 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         if (DateOrderError(isPort, req.DepartureDate, req.DepartureTime, req.ArrivalDate, req.ArrivalTime) is { } orderError)
             return Error.Invalid(orderError);
 
+        // seferin tarihinde (varış) yürürlükte onaylı kural sürümleri; yoksa hesap yapılmaz, sefer kaydedilmez
+        var profiles = await ProfilesAtAsync(req.ArrivalDate, CancellationToken.None);
+        if (!profiles.IsSuccess) return profiles.Error!;
+
         var fuels = new List<FuelEntry>(req.Fuels.Count);
         foreach (var f in req.Fuels)
         {
-            if (!EmissionCalculator.Factors.ContainsKey(f.FuelKey))
+            if (!profiles.Value[Regime.Mrv].Rules().Fuels.ContainsKey(f.FuelKey))
                 return Error.Invalid($"Unknown fuel type: {f.FuelKey}");
             if (f.Mass is <= 0 or > MaxFuelMass)
                 return Error.Invalid("Fuel amount must be greater than zero.");
@@ -635,7 +639,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         };
         db.Voyages.Add(voyage);
         // B2: dönem verilmezse bugünün yılı değil, kaydın kendi yılı (sefer: varış · liman: varış ATA)
-        var records = await BuildCalculationRecordsAsync(voyage, req.EtsYear == 0 ? req.ArrivalDate.Year : req.EtsYear, req.IceClass);
+        var records = BuildCalculationRecords(voyage, req.EtsYear == 0 ? req.ArrivalDate.Year : req.EtsYear, req.IceClass, profiles.Value);
         await db.SaveChangesAsync();
 
         return CreatedAt($"/api/fleet/ships/{imo}/voyages", new
@@ -753,10 +757,13 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
                     Category = category, PortActivity = portActivity,
                 } },
             };
+            // satırın tarihinde kural sürümü yoksa satır hesaplanmaz, kaydedilmez
+            var rowProfiles = await ProfilesAtAsync(arrDate, CancellationToken.None);
+            if (!rowProfiles.IsSuccess) { errors.Add($"Line {r + 1}: {rowProfiles.Error!.Message}"); continue; }
             db.Voyages.Add(voyage);
             // B2: dönem her satırın kendi tarihinden (bugünün yılı değil); arayüz yıl göndermez (EtsYear = 0)
             var rowYear = req.EtsYear == 0 ? arrDate.Year : req.EtsYear;
-            await BuildCalculationRecordsAsync(voyage, rowYear, req.IceClass); // anlık görüntü + 3 rejim kaydı
+            BuildCalculationRecords(voyage, rowYear, req.IceClass, rowProfiles.Value); // anlık görüntü + 3 rejim kaydı
             created++;
         }
         await db.SaveChangesAsync();
@@ -835,15 +842,32 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
     /// Sefer için DEĞİŞMEZ girdi anlık görüntüsü (YG-042) + rejim başına kalıcı hesaplama kaydı
     /// (aktif rejim profili sürümüne bağlı; YG-041/045). Yeni kayıtlar context'e eklenir (SaveChanges çağıran yapar).
     /// </summary>
-    /// <summary>Tarihte geçerli onaylı profil (en yeni); tarih bütün profillerden eskiyse ilk profil (KK-010).</summary>
-    private static RegimeProfile? RegimeProfileAt(List<RegimeProfile> approved, Regime r, DateOnly at) =>
+    /// <summary>
+    /// Tarihte yürürlükte onaylı profil: geçerlilik aralığı tarihi kapsayan en yeni sürüm. Yoksa null — hesap yapılmaz, varsayılan
+    /// değerlere düşülmez (rapor Ek A.5.3 "boşluk olmamalı").
+    /// </summary>
+    internal static RegimeProfile? RegimeProfileAt(IEnumerable<RegimeProfile> approved, Regime r, DateOnly at) =>
         approved.Where(p => p.Regime == r && p.ValidFrom <= at && (p.ValidTo == null || p.ValidTo > at))
-            .OrderByDescending(p => p.ValidFrom).ThenByDescending(p => p.Version).FirstOrDefault()
-        ?? approved.Where(p => p.Regime == r).OrderBy(p => p.ValidFrom).ThenBy(p => p.Version).FirstOrDefault();
+            .OrderByDescending(p => p.ValidFrom).ThenByDescending(p => p.Version).FirstOrDefault();
 
-    private static EmissionCalculator.Gwp GwpOf(RegimeProfile? p) => p is null ? EmissionCalculator.Gwp.Ar5 : new(p.GwpCh4, p.GwpN2o);
+    /// <summary>Bir tarih için kural sürümü yok: açıklamalı hata (kod: rule_version_missing).</summary>
+    internal static Error RuleVersionMissing(Regime r, DateOnly at) =>
+        Error.Invalid($"There is no approved rule version for {r.ToString().ToUpperInvariant()} on {at:dd.MM.yyyy}; no calculation was made.", ErrorCodes.RuleVersionMissing);
 
-    private async Task<List<CalculationRecord>> BuildCalculationRecordsAsync(Voyage voyage, int year, bool ice)
+    /// <summary>Tarihte yürürlükte MRV, ETS ve DCS profilleri; biri yoksa hata.</summary>
+    private async Task<Result<Dictionary<Regime, RegimeProfile>>> ProfilesAtAsync(DateOnly at, CancellationToken token)
+    {
+        var approved = await db.RegimeProfiles.Where(p => p.Approved).ToListAsync(token);
+        var set = new Dictionary<Regime, RegimeProfile>();
+        foreach (var regime in new[] { Regime.Mrv, Regime.Ets, Regime.Dcs })
+        {
+            if (RegimeProfileAt(approved, regime, at) is not { } profile) return RuleVersionMissing(regime, at);
+            set[regime] = profile;
+        }
+        return set;
+    }
+
+    private List<CalculationRecord> BuildCalculationRecords(Voyage voyage, int year, bool ice, IReadOnlyDictionary<Regime, RegimeProfile> profiles)
     {
         var payload = JsonSerializer.Serialize(new
         {
@@ -855,19 +879,15 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         var snapshot = new InputSnapshot { Payload = payload, Hash = hash };
         db.InputSnapshots.Add(snapshot);
 
-        // Seferin tarihinde (varış) geçerli, onaylı rejim profili — BUGÜNÜN değil. Hesap o profilin GWP değerleriyle yapılır:
-        // kayıttaki profil ile sonuç her zaman tutarlıdır. Sefer bütün profillerden eskiyse sistemin ilk profili uygulanır.
-        var approved = await db.RegimeProfiles.Where(p => p.Approved).ToListAsync();
-        RegimeProfile? ProfileFor(Regime r) => RegimeProfileAt(approved, r, voyage.ArrivalDate);
+        // Seferin tarihinde (varış) yürürlükte, onaylı rejim profili — BUGÜNÜN değil. Hesap o profilin değerleriyle (faktörler, kapsam
+        // oranları, geçiş oranı, GWP) yapılır: kayıttaki profil ile sonuç her zaman tutarlıdır.
         var scopeNote = string.Join(" + ", voyage.FuelEntries.Select(f => f.Category).Distinct());
 
         var records = new List<CalculationRecord>();
-        foreach (var rr in VoyageEmissions.Compute(voyage, year, ice, r =>
-            GwpOf(ProfileFor(Enum.Parse<Regime>(r)))))
+        foreach (var rr in VoyageEmissions.Compute(voyage, year, ice, (Func<string, EmissionRules>)(r => profiles[Enum.Parse<Regime>(r)].Rules())))
         {
             var regime = Enum.Parse<Regime>(rr.Regime);
-            var profile = ProfileFor(regime);
-            if (profile is null) continue; // profil tohumla garanti; yoksa atla
+            var profile = profiles[regime];
             var record = new CalculationRecord
             {
                 VoyageId = voyage.Id, Regime = regime,
