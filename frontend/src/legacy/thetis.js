@@ -7356,6 +7356,7 @@ const NAV_SVG = {
   announcements: '<svg viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6L7 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   myfleet: '<svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 14h20l-3 5H5zM6 13l1.6-3.5h8.2L18 13zM9.5 9V6.5h3V9z"/></svg>',
   mycompanies: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 14.5h18M8 10v9"/></svg>',
+  maps: '<svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
   compliance: '<svg viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6.5h6zM19 7l-3 6.5h6zM2 13.5a3 3 0 0 0 6 0M16 13.5a3 3 0 0 0 6 0"/></svg>',
   config: '<svg viewBox="0 0 24 24"><path d="M4 20l9-9M15 4l5 5-3 1-3-3zM4 4l16 16M4 4h3v3"/></svg>',
   support: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
@@ -7368,13 +7369,13 @@ const NAV_SVG = {
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
-  accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', ruleprofiles: 'Rule profiles', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
+  accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', ruleprofiles: 'Rule profiles', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', maps: 'Maps', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
   quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
-               nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/mycompanies' },
+               nav: ['myfleet', 'mycompanies', 'maps', 'config', 'support'], home: '#private/mycompanies' },
   verifier:  { who: 'DNV', sub: 'Verifier, ver 12.1.2',
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag, Self register',
@@ -9883,12 +9884,60 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+/* ===================== MAPS: şirketin seferleri haritada (ayrı dal: arayuz-harita) ===================== */
+// Yalnız ekran: sunucudaki mevcut uçlardan okur, hiçbir şey yazmaz. Harita kütüphanesi (MapLibre) yalnız bu sayfa açılınca yüklenir.
+// Altlık kendi sitemizden: kara / deniz çizgileri (Natural Earth 1:50m, kamu malı) — sitenin güvenlik kuralı dış adrese bağlantıya
+// izin vermez; ayrıca internete kapalı sunucuda da çalışır. Yazı yazmak için yazı tipi gerekmez (liman adları HTML işaretlerle).
+const mapStyle = () => ({
+  version: 8,
+  sources: { land: { type: 'geojson', data: new URL('/maps/land.json', location.origin).href, attribution: 'Natural Earth' } },
+  layers: [
+    { id: 'sea', type: 'background', paint: { 'background-color': '#cfe3ee' } },
+    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#f4f1ea', 'fill-outline-color': '#a9a397' } },
+  ],
+});
+let MAP_QUERY = new URLSearchParams();
+let MAPS_MAP = null;
+function closeMaps() { if (MAPS_MAP) { MAPS_MAP.remove(); MAPS_MAP = null; } }
+async function renderMaps() {
+  if (CURRENT_ME?.workspace !== 'Sirket') {
+    $('#view').innerHTML = '<section class="detail maps-page"><p class="maps-note">Maps are available to companies only.</p></section>';
+    return;
+  }
+  $('#view').innerHTML = `<section class="detail maps-page">
+      <div class="tabs maps-tabs"><button type="button" class="active">Voyage map</button></div>
+      <div class="maps-canvas" id="mapsCanvas" role="region" aria-label="Voyage map"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
+    </section>`;
+  const box = $('#mapsCanvas');
+  // WebGL yoksa harita çizilemez: açıkça söylenir
+  const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+  if (!gl) { $('#mapsStatus').textContent = 'The map cannot be shown in this browser (WebGL is not available).'; return; }
+  let maplibregl;
+  try {
+    let workerUrl;
+    [maplibregl, workerUrl] = await Promise.all([import('maplibre-gl').then(m => m.default || m),
+      import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url').then(m => m.default), import('maplibre-gl/dist/maplibre-gl.css')]);
+    maplibregl.setWorkerUrl(workerUrl);   // paketlenmiş worker (yoksa kütüphane olmayan bir dosyayı arar)
+  } catch (e) { $('#mapsStatus').textContent = 'The map could not be loaded. Check your connection and try again.'; return; }
+  if (!box.isConnected) return;   // bu arada başka sayfaya geçildi
+  box.innerHTML = '';
+  MAPS_MAP = new maplibregl.Map({ container: box, style: mapStyle(), center: [15, 45], zoom: 3, attributionControl: { compact: false } });
+  MAPS_MAP.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+  MAPS_MAP.on('error', () => {
+    if (!$('#mapsTileError')) box.insertAdjacentHTML('beforeend', '<p class="maps-note maps-error" id="mapsTileError">The map background could not be loaded.</p>');
+  });
+}
+
+const ROLE_RENDER = { maps: renderMaps, ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
   document.querySelectorAll('header.top').forEach(h => h.classList.remove('navopen'));
-  const parts = (location.hash.replace(/^#/, '') || ROLES[state.role].home.replace(/^#/, '')).split('/');
+  closeMaps();   // harita nesnesi React bileşeni değil: sayfa değişince elle kaldırılır
+  // adresin "?" sonrası (harita süzgeçleri) bölüm adına karışmaz; sorgu MAP_QUERY'den okunur
+  const [hashPath, hashQuery = ''] = location.hash.replace(/^#/, '').split('?');
+  MAP_QUERY = new URLSearchParams(hashQuery);
+  const parts = (hashPath || ROLES[state.role].home.replace(/^#/, '')).split('/');
   // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir
   if (parts[0] !== 'public' && !CURRENT_ME) { location.replace('#public/login'); return; }
   // H77: sunucuya istek atmayan ekranlarda da oturum düşmüşse giriş ekranına dönülür
