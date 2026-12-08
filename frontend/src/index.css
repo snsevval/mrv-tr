@@ -2434,13 +2434,13 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .maps-legend { display: flex; gap: 18px; flex-wrap: wrap; padding: 6px 2px; font-size: 12px; color: #444; }
 .maps-legend i { display: inline-block; width: 22px; height: 4px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
 .maps-legend i.red { background: #d0342c; } .maps-legend i.amber { background: #e8a317; } .maps-legend i.green { background: #2e9d57; }
-.maps-port { display: flex; align-items: center; gap: 4px; cursor: default; font-size: 11px; color: #30272A; white-space: nowrap; }
+.maps-port { display: flex; align-items: center; gap: 4px; cursor: default; font-size: 11px; color: #1b3a4b; white-space: nowrap; }
 .maps-port b { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border-radius: 10px;
-  background: #681429; color: #fff; border: 3px solid #2e9d57; font-size: 10px; box-sizing: content-box; }
+  background: #0b5a7a; color: #fff; border: 2px solid #fff; font-size: 10px; box-sizing: content-box; }
 .maps-port span { background: rgba(255,255,255,.85); padding: 0 3px; border-radius: 2px; }
 .maps-filters { background: var(--band); border: 1px solid var(--grid-border); border-bottom: 0; }
 .maps-filters select { width: auto; min-width: 160px; }
-.maps-port i { display: inline-block; width: 8px; height: 8px; margin: 0 5px 0 7px; border-radius: 50%; background: #681429; border: 2px solid #fff; }
+.maps-port i { display: inline-block; width: 8px; height: 8px; margin: 0 5px 0 7px; border-radius: 50%; background: #0b5a7a; border: 2px solid #fff; }
 .maps-page { margin: 8px 0 10px; }
 .maps-title { color: var(--hdr); margin-right: 6px; }
 .maps-canvas { height: 420px; }

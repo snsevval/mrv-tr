@@ -9894,8 +9894,8 @@ const mapStyle = () => ({
   version: 8,
   sources: { land: { type: 'geojson', data: new URL('/maps/land.json', location.origin).href, attribution: 'Natural Earth' } },
   layers: [
-    { id: 'sea', type: 'background', paint: { 'background-color': '#EDE8E5' } },
-    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#FFFFFF', 'fill-outline-color': '#B9A5AA' } },
+    { id: 'sea', type: 'background', paint: { 'background-color': '#cfe3ee' } },
+    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#f4f1ea', 'fill-outline-color': '#a9a397' } },
   ],
 });
 let MAP_QUERY = new URLSearchParams();
@@ -9920,8 +9920,7 @@ async function mountFleetMap() {
         <span class="maps-summary" id="mapsSummary"></span>
       </form>
       <div class="maps-canvas" id="mapsCanvas" role="region" aria-label="Voyage map"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
-      <div class="maps-legend"><span><i class="red"></i>Missing data or returned by the verifier</span>
-        <span><i class="amber"></i>Waiting for the verifier</span><span><i class="green"></i>Complete</span>
+      <div class="maps-legend">
         <span class="maps-hint">Hover over a line for details; click it to show only that ship.</span>
         <span class="maps-missing" id="mapsMissing" hidden></span></div>`;
   slot.replaceWith(MAPS_EL);
@@ -9939,7 +9938,7 @@ async function mountFleetMap() {
   } catch (e) { $('#mapsStatus', el).textContent = 'The map could not be loaded. Check your connection and try again.'; return; }
   if (MAPS_EL !== el) return;   // bu arada sayfadan çıkıldı
   box.innerHTML = '';
-  const map = MAPS_MAP = new maplibregl.Map({ container: box, style: mapStyle(), center: [15, 45], zoom: 3, attributionControl: { compact: false } });
+  const map = MAPS_MAP = new maplibregl.Map({ container: box, style: mapStyle(), center: [15, 45], zoom: 3, minZoom: 1, renderWorldCopies: false, attributionControl: { compact: false } });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
   map.on('error', () => {
     if (!$('#mapsTileError', el)) box.insertAdjacentHTML('beforeend', '<p class="maps-note maps-error" id="mapsTileError">The map background could not be loaded.</p>');
@@ -9961,9 +9960,6 @@ async function mountFleetMap() {
   if (MAPS_MAP === map) redraw();
 }
 
-// Seferin rengi (yalnız sistemin bugün bildiğiyle): kırmızı = yakıt miktarı henüz bilinmiyor ya da geminin o dönem raporu
-// doğrulayıcıdan geri döndü; turuncu = rapor doğrulayıcıda bekliyor; yeşil = eksik yok
-const MAPS_COLOR = { red: '#d0342c', amber: '#e8a317', green: '#2e9d57' };
 // UN/LOCODE verisinde koordinatı boş olan büyük limanlar (enlem, boylam; liman alanının yaklaşık merkezi). Kalıcı çözüm liman
 // sözlüğünün sunucuda doldurulması; o zamana kadar harita bu tablodan çizer
 const MAP_PORT_FALLBACK = {
@@ -9971,13 +9967,6 @@ const MAP_PORT_FALLBACK = {
   GBFXT: [51.95, 1.33], GBSOU: [50.90, -1.40], IEDUB: [53.35, -6.21], ITTRS: [45.64, 13.76], LTKLJ: [55.71, 21.12], LVRIX: [56.96, 24.10],
   MAPTM: [35.89, -5.50], PLGDN: [54.40, 18.67], SIKOP: [45.55, 13.73], TRALI: [38.80, 26.97], TRDRC: [40.75, 29.83], TRYAR: [40.76, 29.75],
 };
-function mapsVoyageStatus(v, ship) {
-  if (v.complete === false) return { color: 'red', why: 'Fuel amount not known yet' };
-  const r = (ship?._ers || []).concat(ship?._feus || []).filter(x => +x.period === v.year);
-  if (r.some(x => ['DuzeltmeIstendi', 'OlumsuzSonuclandi'].includes(x.status))) return { color: 'red', why: 'Report returned by the verifier' };
-  if (r.some(x => ['Gonderildi', 'Dogrulamada'].includes(x.status))) return { color: 'amber', why: 'Report waiting for the verifier' };
-  return { color: 'green', why: 'Complete' };
-}
 // Şirketin gemilerinin seferleri (mevcut uçlar) ve limanların koordinatı (liman sözlüğü)
 async function mapsVoyageData() {
   const ships = SHIPS.filter(s => s._imo);
@@ -9987,79 +9976,67 @@ async function mapsVoyageData() {
   const ports = new Map((await Promise.all(codes.map(c => api.port(c).catch(() => null)))).filter(Boolean).map(p => [p.locode, p]));
   return { voyages, ports };
 }
+// Her sefer kendi renginde ayrı çizgi (birbirine karışmasın); aynı hattaki seferler hafif farklı yaylarla ayrılır
+const MAPS_VOYAGE_COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#0fa3b1', '#f032e6', '#9a6324', '#469990',
+  '#800000', '#808000', '#000075', '#e6ab02', '#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e'];
 function drawMapsVoyages(map, data, period, imo) {
-  const shown = data.voyages.filter(v => (period === 'all' || String(v.year) === String(period)) && (!imo || v.ship._imo === imo));
+  const shown = data.voyages.filter(v => (period === 'all' || String(v.year) === String(period)) && (!imo || v.ship._imo === imo))
+    .sort((x, y) => String(x.departureDate).localeCompare(String(y.departureDate)));
   const at = code => {
     const p = data.ports.get(code);
     if (p && p.latitude != null && p.longitude != null) return [+p.longitude, +p.latitude];
     const f = MAP_PORT_FALLBACK[code];
     return p && f ? [f[1], f[0]] : null;
   };
-  const lines = [], calls = new Map(), missing = new Set(), pairs = new Map();
-  // iki liman arasında yay: aynı hattaki seferler (gidiş-dönüş dahil) ayrı yaylar olur, üst üste binmez
   const arc = (a, b, k) => {
     const [x1, y1] = a, [x2, y2] = b, mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
-    const bend = 0.12 + 0.1 * k, cx = mx - dy * bend, cy = my + dx * bend, pts = [];
+    const bend = (k % 2 ? -1 : 1) * (0.06 + 0.05 * Math.floor(k / 2)), cx = mx - dy * bend, cy = my + dx * bend, pts = [];
     for (let t = 0; t <= 1.0001; t += 1 / 24) pts.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2]);
     return pts;
   };
   const day = d => d ? `${String(d).slice(8, 10)}.${String(d).slice(5, 7)}.${String(d).slice(0, 4)}` : '';
-  for (const v of shown) {
-    const st = mapsVoyageStatus(v, v.ship);
+  const nameOf = c => data.ports.get(c)?.name || c;
+  const lines = [], calls = new Map(), missing = new Set(), pairs = new Map();
+  shown.forEach((v, i) => {
     const a = at(v.departurePort), b = at(v.arrivalPort);
     if (!a) missing.add(v.departurePort); if (!b) missing.add(v.arrivalPort);
-    // liman ziyareti: varış limanı; liman emisyonu kaydı (aynı liman) çizgi değil yalnız ziyaret
-    const c = calls.get(v.arrivalPort) || { n: 0, worst: 'green' };
-    c.n += 1; if (st.color === 'red' || (st.color === 'amber' && c.worst === 'green')) c.worst = st.color;
-    calls.set(v.arrivalPort, c);
-    // kalkış limanı da işaretlenir (ziyaret sayısına girmez)
-    if (v.departurePort && !calls.has(v.departurePort)) calls.set(v.departurePort, { n: 0, worst: 'green' });
-    // aynı iki liman arasındaki seferler tek hat: kalınlık sefer sayısı, renk hattaki en kötü durum
-    if (a && b && v.departurePort !== v.arrivalPort) {
-      const key = [v.departurePort, v.arrivalPort].sort().join('-');
-      const g = pairs.get(key) || { a: key.startsWith(v.departurePort) ? a : b, b: key.startsWith(v.departurePort) ? b : a, ends: key.split('-'), items: [], worst: 'green' };
-      g.items.push({ v, st });
-      if (st.color === 'red' || (st.color === 'amber' && g.worst === 'green')) g.worst = st.color;
-      pairs.set(key, g);
-    }
-  }
+    calls.set(v.arrivalPort, (calls.get(v.arrivalPort) || 0) + 1);
+    if (v.departurePort && !calls.has(v.departurePort)) calls.set(v.departurePort, 0);   // kalkış limanı da işaretli
+    if (!a || !b || v.departurePort === v.arrivalPort) return;   // liman kalışı çizgi değil
+    const key = [v.departurePort, v.arrivalPort].sort().join('-'), k = pairs.get(key) || 0;
+    pairs.set(key, k + 1);
+    const color = MAPS_VOYAGE_COLORS[i % MAPS_VOYAGE_COLORS.length];
+    lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: arc(a, b, k) },
+      properties: { color, imo: v.ship._imo,
+        info: `<span style="color:${color}">━</span> <b>${esc(v.ship.name)}</b><br>${esc(nameOf(v.departurePort))} → ${esc(nameOf(v.arrivalPort))}<br>${esc(day(v.departureDate))} – ${esc(day(v.arrivalDate))}` } });
+  });
   MAPS_MARKERS.forEach(m => m.remove()); MAPS_MARKERS = [];
   if (map.getLayer('voyages')) map.removeLayer('voyages');
   if (map.getSource('voyages')) map.removeSource('voyages');
-  const nameOf = c => data.ports.get(c)?.name || c;
-  for (const g of pairs.values()) {
-    const items = g.items.sort((x, y) => String(y.v.departureDate).localeCompare(String(x.v.departureDate)));
-    const ships = [...new Set(items.map(x => x.v.ship._imo))];
-    const rows = items.slice(0, 6).map(({ v, st }) => `<span style="color:${MAPS_COLOR[st.color]}">●</span> ${esc(v.ship.name)} · ${esc(nameOf(v.departurePort))} → ${esc(nameOf(v.arrivalPort))} · ${esc(day(v.departureDate))}${st.color === 'green' ? '' : ` · ${esc(i18n(st.why))}`}`);
-    if (items.length > 6) rows.push(esc(i18n('More voyages: {n}').replace('{n}', items.length - 6)));
-    lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: arc(g.a, g.b, 0) },
-      properties: { color: MAPS_COLOR[g.worst], width: Math.min(7, 2 + Math.log2(items.length) * 1.4), imo: ships.length === 1 ? ships[0] : '',
-        info: `<b>${esc(nameOf(g.ends[0]))} ⇄ ${esc(nameOf(g.ends[1]))}</b> · ${items.length} ${esc(i18n(items.length === 1 ? 'voyage' : 'voyages'))}<br>${rows.join('<br>')}` } });
-  }
   map.addSource('voyages', { type: 'geojson', data: { type: 'FeatureCollection', features: lines } });
   map.addLayer({ id: 'voyages', type: 'line', source: 'voyages', layout: { 'line-cap': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-opacity': 0.85 } });
-  // üzerine gelince seferin bilgisi; tıklayınca yalnız o geminin seferleri (gemi süzgeci)
+    paint: { 'line-color': ['get', 'color'], 'line-width': 2.4, 'line-opacity': 0.9 } });
+  // üzerine gelince seferin bilgisi; tıklayınca yalnız o geminin seferleri (gemi süzgeci), tekrar tıklayınca hepsi
   if (!map._mapsBound) {
     map._mapsBound = true;
     const tipBox = new MAPLIBRE.Popup({ closeButton: false, closeOnClick: false, className: 'maps-tip', offset: 8, maxWidth: '460px' });
     map.on('mousemove', 'voyages', e => { map.getCanvas().style.cursor = 'pointer'; tipBox.setLngLat(e.lngLat).setHTML(e.features[0].properties.info).addTo(map); });
     map.on('mouseleave', 'voyages', () => { map.getCanvas().style.cursor = ''; tipBox.remove(); });
     map.on('click', 'voyages', e => {
-      const sel = $('#mapsShip'); if (!sel || !e.features[0].properties.imo && !sel.value) return;   // birden çok geminin hattı: ipucu yeter
+      const sel = $('#mapsShip'); if (!sel) return;
       sel.value = sel.value === e.features[0].properties.imo ? '' : e.features[0].properties.imo;
       tipBox.remove(); sel.onchange();
     });
   }
-  // limanlar: ad ve ziyaret sayısı (HTML işaret; yazı tipi gerekmez); halka limandaki en kötü durumun rengi
+  // limanlar: ad ve ziyaret sayısı (HTML işaret; yazı tipi gerekmez)
   const bounds = [];
-  for (const [code, c] of calls) {
+  for (const [code, n] of calls) {
     const pos = at(code); if (!pos) continue;
     const p = data.ports.get(code);
     const el = document.createElement('div');
     el.className = 'maps-port';
-    el.innerHTML = c.n ? `<b style="border-color:${MAPS_COLOR[c.worst]}">${c.n}</b><span>${esc(p.name)}</span>` : `<i></i><span>${esc(p.name)}</span>`;
-    el.title = `${p.name} (${code}): ${c.n} port call(s)`;
+    el.innerHTML = n ? `<b>${n}</b><span>${esc(p.name)}</span>` : `<i></i><span>${esc(p.name)}</span>`;
+    el.title = `${p.name} (${code})`;
     MAPS_MARKERS.push(new MAPLIBRE.Marker({ element: el, anchor: 'left', offset: [-11, 0] }).setLngLat(pos).addTo(map));
     bounds.push(pos);
   }
