@@ -32,6 +32,8 @@ export const TR_PATTERNS = [
   // kural profilleri
   [/^There is no approved rule version for (MRV|ETS|DCS) on ([\d.]+); no calculation was made\.$/, (r, d) => `${d} tarihi için onaylı ${r} kural sürümü yok; hesap yapılmadı.`],
   [/^Rule versions: (.+)$/, v => `Kural sürümleri: ${v}`],
+  [/^(\d+) voyage\(s\) · (\d+) ship\(s\) · (\d+) port\(s\)$/, (v, s, p) => `${v} sefer · ${s} gemi · ${p} liman`],
+  [/^Not on the map \(no coordinates\): (.+)$/, a => `Haritada yok (koordinatı bilinmiyor): ${a}`],
   [/^The company is preparing revision (\d+) of this report\. The revisions submitted to you are kept in Data history; the new revision will be visible when it is submitted to you\.$/,
     n => `Şirket bu raporun ${n}. revizyonunu hazırlıyor. Size sunulmuş revizyonlar Veri geçmişinde; yeni revizyon size sunulduğunda görünür.`],
   [/^The fleet could not be loaded: (.+)$/, (m, tx) => `Filo yüklenemedi: ${tx(m)}`],

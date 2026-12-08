@@ -976,6 +976,10 @@ export const api = {
     )
   },
   // Geminin kayıtlı seferleri + kalıcı izlenebilir hesap kayıtları
+  /** Tek liman (UN/LOCODE): ad, ülke, AEA, enlem / boylam — harita için */
+  async port(locode: string): Promise<PortEntry> {
+    return ok(await fetch(`/api/ports/${encodeURIComponent(locode)}`, opts))
+  },
   async shipVoyages(imo: string): Promise<VoyagesResponse> {
     return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
   },

@@ -9898,6 +9898,7 @@ const mapStyle = () => ({
 });
 let MAP_QUERY = new URLSearchParams();
 let MAPS_MAP = null;
+let MAPLIBRE = null;   // yüklenen harita kütüphanesi (işaretler için)
 function closeMaps() { if (MAPS_MAP) { MAPS_MAP.remove(); MAPS_MAP = null; } }
 async function renderMaps() {
   if (CURRENT_ME?.workspace !== 'Sirket') {
@@ -9906,7 +9907,15 @@ async function renderMaps() {
   }
   $('#view').innerHTML = `<section class="detail maps-page">
       <div class="tabs maps-tabs"><button type="button" class="active">Voyage map</button></div>
+      <form class="maps-filters" id="mapsFilters">
+        <label for="mapsPeriod">Reporting period</label><select id="mapsPeriod"></select>
+        <label for="mapsShip">Ship Name</label><select id="mapsShip"><option value="">All</option></select>
+        <span class="maps-summary" id="mapsSummary"></span>
+      </form>
       <div class="maps-canvas" id="mapsCanvas" role="region" aria-label="Voyage map"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
+      <div class="maps-legend"><span><i class="red"></i>Missing data or returned by the verifier</span>
+        <span><i class="amber"></i>Waiting for the verifier</span><span><i class="green"></i>Complete</span></div>
+      <p class="maps-note" id="mapsMissing" hidden></p>
     </section>`;
   const box = $('#mapsCanvas');
   // WebGL yoksa harita çizilemez: açıkça söylenir
@@ -9917,7 +9926,8 @@ async function renderMaps() {
     let workerUrl;
     [maplibregl, workerUrl] = await Promise.all([import('maplibre-gl').then(m => m.default || m),
       import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url').then(m => m.default), import('maplibre-gl/dist/maplibre-gl.css')]);
-    maplibregl.setWorkerUrl(workerUrl);   // paketlenmiş worker (yoksa kütüphane olmayan bir dosyayı arar)
+    maplibregl.setWorkerUrl(workerUrl);
+    MAPLIBRE = maplibregl;   // paketlenmiş worker (yoksa kütüphane olmayan bir dosyayı arar)
   } catch (e) { $('#mapsStatus').textContent = 'The map could not be loaded. Check your connection and try again.'; return; }
   if (!box.isConnected) return;   // bu arada başka sayfaya geçildi
   box.innerHTML = '';
@@ -9926,6 +9936,86 @@ async function renderMaps() {
   MAPS_MAP.on('error', () => {
     if (!$('#mapsTileError')) box.insertAdjacentHTML('beforeend', '<p class="maps-note maps-error" id="mapsTileError">The map background could not be loaded.</p>');
   });
+  const map = MAPS_MAP;
+  let data;
+  try { data = await mapsVoyageData(); }
+  catch (e) { $('#mapsStatus')?.remove(); box.insertAdjacentHTML('beforeend', `<p class="maps-note maps-error">${esc((e && e.message) || 'The voyages could not be loaded.')}</p>`); return; }
+  if (MAPS_MAP !== map) return;
+  const loaded = new Promise(resolve => map.loaded() ? resolve() : map.once('load', resolve));
+  // süzgeçler adreste (?period=2026&imo=...): geri tuşu ve yenileme aynı görünümü açar
+  const years = [...new Set(data.voyages.map(x => x.year))].sort((a, b) => b - a);
+  const period = MAP_QUERY.get('period') || String(years[0] || new Date().getFullYear());
+  const imo = MAP_QUERY.get('imo') || '';
+  $('#mapsPeriod').innerHTML = (years.length ? years : [period]).map(y => `<option${String(y) === period ? ' selected' : ''}>${y}</option>`).join('');
+  $('#mapsShip').innerHTML = '<option value="">All</option>' + SHIPS.filter(s => s._imo)
+    .map(s => `<option value="${esc(s._imo)}"${s._imo === imo ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+  const go = () => { const q = new URLSearchParams(); q.set('period', $('#mapsPeriod').value); if ($('#mapsShip').value) q.set('imo', $('#mapsShip').value); location.hash = `#private/maps?${q}`; };
+  $('#mapsPeriod').onchange = go; $('#mapsShip').onchange = go;
+  await loaded;
+  if (MAPS_MAP !== map) return;
+  drawMapsVoyages(map, data, period, imo);
+}
+
+// Seferin rengi (yalnız sistemin bugün bildiğiyle): kırmızı = yakıt miktarı henüz bilinmiyor ya da geminin o dönem raporu
+// doğrulayıcıdan geri döndü; turuncu = rapor doğrulayıcıda bekliyor; yeşil = eksik yok
+const MAPS_COLOR = { red: '#d0342c', amber: '#e8a317', green: '#2e9d57' };
+function mapsVoyageStatus(v, ship) {
+  if (v.complete === false) return { color: 'red', why: 'Fuel amount not known yet' };
+  const r = (ship?._ers || []).concat(ship?._feus || []).filter(x => +x.period === v.year);
+  if (r.some(x => ['DuzeltmeIstendi', 'OlumsuzSonuclandi'].includes(x.status))) return { color: 'red', why: 'Report returned by the verifier' };
+  if (r.some(x => ['Gonderildi', 'Dogrulamada'].includes(x.status))) return { color: 'amber', why: 'Report waiting for the verifier' };
+  return { color: 'green', why: 'Complete' };
+}
+// Şirketin gemilerinin seferleri (mevcut uçlar) ve limanların koordinatı (liman sözlüğü)
+async function mapsVoyageData() {
+  const ships = SHIPS.filter(s => s._imo);
+  const lists = await Promise.all(ships.map(s => api.shipVoyages(s._imo).then(r => (r.voyages || []).map(v => ({ ...v, ship: s })))));
+  const voyages = lists.flat().map(v => ({ ...v, year: +String(v.arrivalDate || v.departureDate).slice(0, 4) }));
+  const codes = [...new Set(voyages.flatMap(v => [v.departurePort, v.arrivalPort]).filter(Boolean))];
+  const ports = new Map((await Promise.all(codes.map(c => api.port(c).catch(() => null)))).filter(Boolean).map(p => [p.locode, p]));
+  return { voyages, ports };
+}
+function drawMapsVoyages(map, data, period, imo) {
+  const shown = data.voyages.filter(v => String(v.year) === String(period) && (!imo || v.ship._imo === imo));
+  const at = code => { const p = data.ports.get(code); return p && p.latitude != null && p.longitude != null ? [+p.longitude, +p.latitude] : null; };
+  const lines = [], calls = new Map(), missing = new Set();
+  for (const v of shown) {
+    const st = mapsVoyageStatus(v, v.ship);
+    const a = at(v.departurePort), b = at(v.arrivalPort);
+    if (!a) missing.add(v.departurePort); if (!b) missing.add(v.arrivalPort);
+    // liman ziyareti: varış limanı; liman emisyonu kaydı (aynı liman) çizgi değil yalnız ziyaret
+    const c = calls.get(v.arrivalPort) || { n: 0, worst: 'green' };
+    c.n += 1; if (st.color === 'red' || (st.color === 'amber' && c.worst === 'green')) c.worst = st.color;
+    calls.set(v.arrivalPort, c);
+    // kalkış limanı da işaretlenir (ziyaret sayısına girmez)
+    if (v.departurePort && !calls.has(v.departurePort)) calls.set(v.departurePort, { n: 0, worst: 'green' });
+    if (a && b && v.departurePort !== v.arrivalPort)
+      lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [a, b] }, properties: { color: MAPS_COLOR[st.color] } });
+  }
+  map.addSource('voyages', { type: 'geojson', data: { type: 'FeatureCollection', features: lines } });
+  map.addLayer({ id: 'voyages', type: 'line', source: 'voyages', paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.85 } });
+  // limanlar: ad ve ziyaret sayısı (HTML işaret; yazı tipi gerekmez); halka limandaki en kötü durumun rengi
+  const bounds = [];
+  for (const [code, c] of calls) {
+    const pos = at(code); if (!pos) continue;
+    const p = data.ports.get(code);
+    const el = document.createElement('div');
+    el.className = 'maps-port';
+    el.innerHTML = c.n ? `<b style="border-color:${MAPS_COLOR[c.worst]}">${c.n}</b><span>${esc(p.name)}</span>` : `<i></i><span>${esc(p.name)}</span>`;
+    el.title = `${p.name} (${code}): ${c.n} port call(s)`;
+    new MAPLIBRE.Marker({ element: el, anchor: 'left', offset: [-11, 0] }).setLngLat(pos).addTo(map);
+    bounds.push(pos);
+  }
+  for (const f of lines) bounds.push(...f.geometry.coordinates);
+  if (bounds.length) {
+    const lon = bounds.map(x => x[0]), lat = bounds.map(x => x[1]);
+    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: 60, maxZoom: 6, duration: 0 });
+  }
+  const ships = new Set(shown.map(v => v.ship._imo)).size;
+  $('#mapsSummary').textContent = `${shown.length} voyage(s) · ${ships} ship(s) · ${[...calls.keys()].filter(c => at(c)).length} port(s)`;
+  const miss = [...missing].filter(Boolean);
+  const note = $('#mapsMissing');
+  if (note) { note.hidden = !miss.length; note.textContent = miss.length ? `Not on the map (no coordinates): ${miss.join(', ')}` : ''; }
 }
 
 const ROLE_RENDER = { maps: renderMaps, ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
