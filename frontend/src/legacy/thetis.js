@@ -9947,8 +9947,11 @@ async function mountFleetMap() {
   catch (e) { box.insertAdjacentHTML('beforeend', `<p class="maps-note maps-error">${esc((e && e.message) || 'The voyages could not be loaded.')}</p>`); return; }
   if (MAPS_MAP !== map) return;
   const years = [...new Set(MAPS_DATA.voyages.map(x => x.year))].sort((x, y) => y - x);
-  MAPS_STATE.period ||= String(years[0] || new Date().getFullYear());
-  $('#mapsPeriod', el).innerHTML = (years.length ? years : [MAPS_STATE.period]).map(y => `<option${String(y) === MAPS_STATE.period ? ' selected' : ''}>${y}</option>`).join('');
+  // açılışta bu yıl (verisi varsa), yoksa en son yıl; "Tüm yıllar" da seçilebilir
+  const thisYear = String(new Date().getFullYear());
+  MAPS_STATE.period ||= years.map(String).includes(thisYear) ? thisYear : String(years[0] || thisYear);
+  $('#mapsPeriod', el).innerHTML = `<option value="all"${MAPS_STATE.period === 'all' ? ' selected' : ''}>All years</option>`
+    + (years.length ? years : [thisYear]).map(y => `<option${String(y) === MAPS_STATE.period ? ' selected' : ''}>${y}</option>`).join('');
   $('#mapsShip', el).innerHTML = '<option value="">All</option>' + SHIPS.filter(s => s._imo)
     .map(s => `<option value="${esc(s._imo)}"${s._imo === MAPS_STATE.imo ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
   const redraw = () => { MAPS_STATE.period = $('#mapsPeriod', el).value; MAPS_STATE.imo = $('#mapsShip', el).value; drawMapsVoyages(map, MAPS_DATA, MAPS_STATE.period, MAPS_STATE.imo); };
@@ -9960,6 +9963,13 @@ async function mountFleetMap() {
 // Seferin rengi (yalnız sistemin bugün bildiğiyle): kırmızı = yakıt miktarı henüz bilinmiyor ya da geminin o dönem raporu
 // doğrulayıcıdan geri döndü; turuncu = rapor doğrulayıcıda bekliyor; yeşil = eksik yok
 const MAPS_COLOR = { red: '#d0342c', amber: '#e8a317', green: '#2e9d57' };
+// UN/LOCODE verisinde koordinatı boş olan büyük limanlar (enlem, boylam; liman alanının yaklaşık merkezi). Kalıcı çözüm liman
+// sözlüğünün sunucuda doldurulması; o zamana kadar harita bu tablodan çizer
+const MAP_PORT_FALLBACK = {
+  BGVAR: [43.19, 27.92], EGPSD: [31.26, 32.30], ESALG: [36.13, -5.44], ESBCN: [41.35, 2.16], ESVLC: [39.44, -0.32], FIHEL: [60.16, 24.95],
+  GBFXT: [51.95, 1.33], GBSOU: [50.90, -1.40], IEDUB: [53.35, -6.21], ITTRS: [45.64, 13.76], LTKLJ: [55.71, 21.12], LVRIX: [56.96, 24.10],
+  MAPTM: [35.89, -5.50], PLGDN: [54.40, 18.67], SIKOP: [45.55, 13.73], TRALI: [38.80, 26.97], TRDRC: [40.75, 29.83], TRYAR: [40.76, 29.75],
+};
 function mapsVoyageStatus(v, ship) {
   if (v.complete === false) return { color: 'red', why: 'Fuel amount not known yet' };
   const r = (ship?._ers || []).concat(ship?._feus || []).filter(x => +x.period === v.year);
@@ -9977,8 +9987,13 @@ async function mapsVoyageData() {
   return { voyages, ports };
 }
 function drawMapsVoyages(map, data, period, imo) {
-  const shown = data.voyages.filter(v => String(v.year) === String(period) && (!imo || v.ship._imo === imo));
-  const at = code => { const p = data.ports.get(code); return p && p.latitude != null && p.longitude != null ? [+p.longitude, +p.latitude] : null; };
+  const shown = data.voyages.filter(v => (period === 'all' || String(v.year) === String(period)) && (!imo || v.ship._imo === imo));
+  const at = code => {
+    const p = data.ports.get(code);
+    if (p && p.latitude != null && p.longitude != null) return [+p.longitude, +p.latitude];
+    const f = MAP_PORT_FALLBACK[code];
+    return p && f ? [f[1], f[0]] : null;
+  };
   const lines = [], calls = new Map(), missing = new Set();
   for (const v of shown) {
     const st = mapsVoyageStatus(v, v.ship);
