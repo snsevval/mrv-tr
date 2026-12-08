@@ -5653,7 +5653,7 @@ const mpxBusy = (dialogEl, text) => {
 };
 const mpxCounts = (r, done) => `<div class="mpx-sum">
     <p>${r.shipsFound} Ships found in My Fleet list</p><p>${r.shipsNotFound} Ships not found in My Fleet list</p>
-    <p class="gap">${r.warnings} Warnings were found</p><p>${r.errors} Errors were found</p>
+    <p class="gap">${r.warnings} ${r.warnings === 1 ? 'Warning was' : 'Warnings were'} found</p><p>${r.errors} ${r.errors === 1 ? 'Error was' : 'Errors were'} found</p>
     <p class="gap">${r.newReady} New MP ${done ? 'added' : 'ready to be added'}</p><p>${r.discardedNew ?? r.discarded} New MP ${done ? 'discarded' : 'will be discarded'}</p>
     <p>${r.existingReady} Existing MP ${done ? 'updated' : 'ready to be updated'}</p>${r.discardedExisting
       ? `<p>${r.discardedExisting} Existing MP ${done ? 'discarded' : 'will be discarded'}</p>` : ''}

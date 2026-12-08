@@ -127,6 +127,17 @@ export const TR_PATTERNS = [
   [/^Please confirm that this Emission Report refers to the Reporting period (\d{4})\.$/, y => `Bu emisyon raporunun ${y} raporlama dönemine ait olduğunu onaylayın.`],
   [/^(\d+) (?:ships?|Ships) found in My Fleet list$/, n => `Filom listesinde bulunan gemi: ${n}`],
   [/^(\d+) Ships not found in My Fleet list$/, n => `Filom listesinde bulunamayan gemi: ${n}`],
+  // H65: izleme planı XML doğrulama sayaçları (Türkçe ekranda İngilizce kalmasın)
+  [/^(\d+) (?:Warnings were|Warning was) found$/, n => `Bulunan uyarı: ${n}`],
+  [/^(\d+) (?:Errors were|Error was) found$/, n => `Bulunan hata: ${n}`],
+  [/^(\d+) New MP ready to be added$/, n => `Eklenmeye hazır yeni izleme planı: ${n}`],
+  [/^(\d+) New MP added$/, n => `Eklenen yeni izleme planı: ${n}`],
+  [/^(\d+) New MP will be discarded$/, n => `Alınmayacak yeni izleme planı: ${n}`],
+  [/^(\d+) New MP discarded$/, n => `Alınmayan yeni izleme planı: ${n}`],
+  [/^(\d+) Existing MP ready to be updated$/, n => `Güncellenmeye hazır mevcut izleme planı: ${n}`],
+  [/^(\d+) Existing MP updated$/, n => `Güncellenen mevcut izleme planı: ${n}`],
+  [/^(\d+) Existing MP will be discarded$/, n => `Güncellenmeyecek mevcut izleme planı: ${n}`],
+  [/^(\d+) Existing MP discarded$/, n => `Güncellenmeyen mevcut izleme planı: ${n}`],
   // sayaç ve bilgi mesajları
   [/^Filter "(.+)" applied$/, a => `"${a}" filtresi uygulandı`],
   [/^Filter "(.+)" saved$/, a => `"${a}" filtresi kaydedildi`],
