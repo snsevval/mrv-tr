@@ -3844,7 +3844,7 @@ function emissionsDraftHtml(emissions, totals, mode = 'voyage') {
     return `<tr>
       <td>${action}</td>
       <td><span class="voyage-draft-report" title="${esc(row.report)}">${esc(row.report)}</span></td>
-      <td>${esc(row.fuelLabel || EF_TABLE[row.fuelKey]?.label || row.fuelKey)}</td>
+      <td>${esc(row.fuelLabel || FUEL_TYPES[row.fuelKey]?.label || row.fuelKey)}</td>
       <td><span class="voyage-draft-source" title="${esc(source)}">${esc(source)}</span></td>
       <td class="voyage-draft-number">${num(row.amount)}</td>${activityColumn ? `<td>${esc(activity)}</td>` : ''}
       <td>${esc(row.diff)}</td><td>${esc(row.ef)}</td>
@@ -3950,7 +3950,7 @@ const VOLUME_UNIT = 'm³';
 
 // Save adds a draft row. The voyage is persisted from the enclosing form.
 function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing = null) {
-  const defaults = Object.entries(EF_TABLE).map(([key, factor]) => [key, { label: factor.label, fuelKey: key }]);
+  const defaults = Object.entries(FUEL_TYPES).map(([key, factor]) => [key, { label: factor.label, fuelKey: key }]);
   const preferred = new Map(VOYAGE_EMISSION_FUELS.map(([key, label, fuelKey = key]) => [key, { label, fuelKey }]));
   const fuels = new Map([...preferred, ...defaults.filter(([key]) => !preferred.has(key))]);
   const fuelOpts = [...fuels].map(([key, choice]) => `<option value="${esc(key)}"${choice.fuelKey ? '' : ' disabled'}>${esc(choice.label)}</option>`).join('');
@@ -3980,7 +3980,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
       `<select id="emAmtUnit" class="voyage-emission-unit-select" aria-label="Amount unit"><option>${amountUnit}</option><option>${VOLUME_UNIT}</option></select>`],
     ['emDens', 'Density *', '<input id="emDens" type="number" min="0" step="any" aria-describedby="emDensUnit">', 'm tonnes/m³'],
     ...(portMode ? [['', 'Port activity *', activity]] : []),
-    ...(annualMode ? [['emAnnualActivity', 'Activity *', `<select id="emAnnualActivity">${options(Object.keys(CAT_FACTOR))}</select>`],
+    ...(annualMode ? [['emAnnualActivity', 'Activity *', `<select id="emAnnualActivity">${options(SCOPE_CATEGORIES)}</select>`],
       ['emAnnualPortActivity', 'Port activity', '<select id="emAnnualPortActivity"><option value=""></option><option>At berth</option><option>Movement</option></select>']] : []),
     ['emLcv', 'LCV', '<input id="emLcv" type="number" step="any" aria-describedby="emLcvUnit">', 'MJ/g'],
     [annualMode ? 'emDiff' : '', 'Differentiating criteria', criteria],
@@ -4013,7 +4013,7 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   const activityValue = () => activities.find(input => input.checked)?.value;
   const criteriaValue = () => criteriaChecks.filter(input => input.checked).map(input => input.value).join(', ');
   const selectedFuel = () => fuels.get(fuelInput.value);
-  const allowedClasses = () => EF_TABLE[selectedFuel()?.fuelKey]?.methane
+  const allowedClasses = () => FUEL_TYPES[selectedFuel()?.fuelKey]?.methane
     ? VOYAGE_EMISSION_CLASSES.filter(([label]) => label !== 'Boilers') : VOYAGE_EMISSION_CLASSES;
   function calculate() {
     // seferin kategorisi sunucudan (liman sözlüğü); liman kalışı "Within port"
@@ -4027,12 +4027,44 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
     const match = classes.find(([label]) => sameText(label, enteredClass)) || classes.find(([, key]) => sameText(key, enteredClass));
     const invalidClass = enteredClass && !match;
     const mach = match?.[1] || 'Not applicable';
-    const em = fuel && !invalidClass ? calcEmissions(fuel, mass, mach) : { co2: 0, ch4: 0, n2o: 0, co2e: 0 };
-    const ets = category ? calcEts(em, { fuel, machine: mach, mass, category, redII: false }, year, false) : 0;
-    return { fuel, mass, mach, em, ets, category, invalidClass, fuelLabel: choice?.label, sourceClassLabel: match?.[0] };
+    return { fuel, mass, mach, category, invalidClass, fuelLabel: choice?.label, sourceClassLabel: match?.[0] };
   }
+  // önizleme SUNUCUDAN: faaliyet tarihinde yürürlükteki kural sürümünün değerleriyle (kayıttaki hesapla aynı); ekran hesap yapmaz
+  const previewDate = () => (VF && (VF.ataDate || VF.atdDate)) || `${year}-12-31`;
+  let preview = null, previewFor = '', previewSeq = 0, previewTimer = 0;
+  const previewIce = () => Boolean(!annualMode && VF && VF.ice);   // seferin buz sınıfı ETS'de (kayıtta da aynı)
+  const previewKey = c => JSON.stringify([c.fuel, c.mass, c.mach, c.category, previewDate(), previewIce()]);
+  const zero = { co2: 0, ch4: 0, n2o: 0, co2e: 0 };
+  function drawPreview(line) {
+    const mrv = line?.mrv || zero, ets = line?.ets || zero, dcs = line?.dcs || 0;
+    control('emCalc').innerHTML = `<table class="voyage-emission-grid">
+        <thead><tr><th scope="col">GHG</th><th scope="col">MRV<span>[m tonnes]</span></th><th scope="col">ETS<span>[m tonnes]</span></th><th scope="col">DCS<span>[m tonnes]</span></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">CH₄</th><td>${num(mrv.ch4, mrv.ch4 ? 3 : 2)}</td><td>${num(ets.ch4, ets.ch4 ? 3 : 2)}</td><td>—</td></tr>
+          <tr><th scope="row">CO₂</th><td>${num(mrv.co2)}</td><td>${num(ets.co2)}</td><td>${num(dcs)}</td></tr>
+          <tr><th scope="row">N₂O</th><td>${num(mrv.n2o, mrv.n2o ? 3 : 2)}</td><td>${num(ets.n2o, ets.n2o ? 3 : 2)}</td><td>—</td></tr>
+        </tbody><tfoot><tr><th scope="row">Total CO₂eq<br>(GWP100)</th><td>${num(mrv.co2e)}</td><td>${num(ets.co2e)}</td><td>${num(dcs)}</td></tr></tfoot>
+    </table>${line?.ruleVersions ? `<p class="voyage-emission-rule">Rule versions: ${esc(line.ruleVersions.mrv)} · ${esc(line.ruleVersions.ets)} · ${esc(line.ruleVersions.dcs)}</p>` : ''}`;
+  }
+  function refreshPreview(c) {
+    clearTimeout(previewTimer);
+    const key = previewKey(c);
+    if (!c.fuel || !(c.mass > 0) || !c.category || c.invalidClass) { preview = null; previewFor = ''; drawPreview(null); return; }
+    if (key === previewFor && preview) { drawPreview(preview); return; }
+    previewTimer = setTimeout(async () => {
+      const mine = ++previewSeq;
+      try {
+        const r = await api.computeEmissions([{ fuelKey: c.fuel, mass: c.mass, machine: c.mach, category: c.category, redII: false }], year, previewIce(), previewDate());
+        if (mine !== previewSeq) return;
+        preview = { ...r.lines[0], ruleVersions: r.ruleVersions }; previewFor = key;
+        drawPreview(preview); save.disabled = !canSave(calculate());
+      } catch (e) { if (mine === previewSeq) { preview = null; previewFor = ''; drawPreview(null); toast(e?.message || 'The emissions could not be calculated.'); } }
+    }, 200);
+  }
+  const canSave = c => Boolean(c.fuel && c.mass > 0 && c.category && !(portMode && !activityValue()) && preview && previewFor === previewKey(c));
   function recompute() {
-    const { fuel, mass, em, ets, category, invalidClass } = calculate();
+    const current = calculate();
+    const { fuel, mass, category, invalidClass } = current;
     fuelFields.forEach(field => { field.disabled = !fuel; });
     if (annualPortActivity) annualPortActivity.parentElement.hidden = category !== 'Within port';
     densInput.parentElement.hidden = !byVolume();
@@ -4041,15 +4073,8 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
       if (!fuel) criteriaMenu.open = false;
     }
     classInput.setCustomValidity(invalidClass ? i18n('Select an emission source class available for this fuel.') : '');
-    save.disabled = !fuel || !(mass > 0) || !category || (portMode && !activityValue());
-    control('emCalc').innerHTML = `<table class="voyage-emission-grid">
-        <thead><tr><th scope="col">GHG</th><th scope="col">MRV<span>[m tonnes]</span></th><th scope="col">ETS<span>[m tonnes]</span></th><th scope="col">DCS<span>[m tonnes]</span></th></tr></thead>
-        <tbody>
-          <tr><th scope="row">CH₄</th><td>${num(em.ch4, em.ch4 ? 3 : 2)}</td><td>${num(em.ch4, em.ch4 ? 3 : 2)}</td><td>—</td></tr>
-          <tr><th scope="row">CO₂</th><td>${num(em.co2)}</td><td>${num(em.co2)}</td><td>${num(em.co2)}</td></tr>
-          <tr><th scope="row">N₂O</th><td>${num(em.n2o, em.n2o ? 3 : 2)}</td><td>${num(em.n2o, em.n2o ? 3 : 2)}</td><td>—</td></tr>
-        </tbody><tfoot><tr><th scope="row">Total CO₂eq<br>(GWP100)</th><td>${num(em.co2e)}</td><td>${num(ets)}</td><td>${num(em.co2)}</td></tr></tfoot>
-    </table>`;
+    save.disabled = !canSave(current);
+    refreshPreview(current);
   }
   // Varsayılan yoğunluk yakıta göre gelir; kullanıcı değiştirdiyse korunur
   const defaultDensity = () => { const c = selectedFuel(); return FUEL_DENSITY[fuelInput.value] ?? FUEL_DENSITY[c?.fuelKey] ?? 0.9; };
@@ -4096,23 +4121,22 @@ function openAddEmission(VF, year, onAdd, portMode, annualMode = false, editing 
   fuelInput.focus();
   control('emClose').onclick = m2.close;
   save.onclick = () => {
-    const { fuel, mass, mach, em, ets, category, fuelLabel, sourceClassLabel } = calculate();
+    const current = calculate();
+    const { fuel, mass, mach, category, fuelLabel, sourceClassLabel } = current;
     const portActivity = activityValue();
     if (!fuel || !category || (portMode && !portActivity)) return;
+    if (!canSave(current)) return;   // sunucunun hesabı gelmeden kaydedilmez
+    const em = preview.mrv, ets = preview.ets.co2e;
     if (!classInput.reportValidity()) return;
     if (!(mass > 0)) { toast(byVolume() ? 'Amount and density must be > 0' : 'Amount must be greater than 0.'); return; }
     const rep = (m2.el.querySelector('input[name="emRep"]:checked') || {}).value || 'Fuel Consumption';
     const annualPort = category === 'Within port' ? annualPortActivity?.value || 'Port call' : 'Voyage';
     const row = { report: rep, fuelKey: fuel, fuelLabel, sourceType: toOriginal(control('emType').value.trim(), srcTypes) || (annualMode ? '' : srcTypes[0]), sourceClass: mach, sourceClassLabel, sourceName: control('emName').value, amount: mass, unit: amountUnit,
-      ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: em.co2 };
+      ...(byVolume() ? { volume: +control('emAmt').value, density: +densInput.value } : {}), category, activity: annualMode ? annualPort : category, portActivity, lcv: control('emLcv').value, diff: annualMode ? control('emDiff').value : criteriaValue(), ef: 'Default', co2: em.co2, ch4: em.ch4, n2o: em.n2o, co2e: em.co2e, mrv: em.co2e, ets, dcs: preview.dcs };
     if (annualMode) {
-      const line = { fuel, machine: mach, mass, category, redII: false };
+      // gaz kırılımı sunucunun hesabından (MRV ve ETS ayrı)
       row.mrvGas = { co2: em.co2, ch4: em.ch4, n2o: em.n2o };
-      row.etsGas = {
-        co2: calcEts({ co2: em.co2, ch4: 0, n2o: 0 }, line, year, false),
-        ch4: calcEts({ co2: 0, ch4: em.ch4, n2o: 0 }, line, year, false) / GWP.ch4,
-        n2o: calcEts({ co2: 0, ch4: 0, n2o: em.n2o }, line, year, false) / GWP.n2o,
-      };
+      row.etsGas = { co2: preview.ets.co2, ch4: preview.ets.ch4, n2o: preview.ets.n2o };
     }
     if (!annualMode) VF.emissions.push(row);
     m2.close(); onAdd(row);
@@ -4141,7 +4165,11 @@ function annualActivityLabel(row) {
   return activity ? `In Port - ${activity}` : 'In Port';
 }
 
-function annualRegimeTotals(rows, regime, overrides = {}) {
+// Elle düzeltilen gaz miktarlarından CO₂e: kaydın hesaplandığı kural sürümünün GWP'siyle (sunucu kayda yazar; GWP'si yazılmamış
+// eski kayıtlarda sunucu gibi AR5)
+const LEGACY_GWP = { ch4: 28, n2o: 265 };
+const annualGwp = (source, regime) => { const g = source?.[regime === 'ets' ? 'etsGwp' : 'mrvGwp']; return g ? { ch4: +g.ch4, n2o: +g.n2o } : LEGACY_GWP; };
+function annualRegimeTotals(rows, regime, overrides = {}, gwp = LEGACY_GWP) {
   const scopes = [...ANNUAL_SCOPES];
   if (regime === 'mrv') {
     scopes.splice(3, 0, ['At berth', 'Occurred within ports under a MS jurisdiction at berth']);
@@ -4159,7 +4187,7 @@ function annualRegimeTotals(rows, regime, overrides = {}) {
       return [name, changed[name] ?? (values.some(value => value == null) ? null : values.reduce((sum, value) => sum + value, 0))];
     }));
     const co2e = ANNUAL_GASES.some(([name]) => changed[name] != null)
-      ? (Object.values(gas).every(value => value != null) ? gas.co2 + gas.ch4 * GWP.ch4 + gas.n2o * GWP.n2o : null)
+      ? (Object.values(gas).every(value => value != null) ? gas.co2 + gas.ch4 * gwp.ch4 + gas.n2o * gwp.n2o : null)
       : covered.reduce((sum, row) => sum + row[regime], 0);
     return { key, label, ...gas, co2e };
   });
@@ -4171,17 +4199,17 @@ function annualRegimeTotals(rows, regime, overrides = {}) {
   return { total, groups };
 }
 
-function annualTotals(rows, overrides = {}) {
+function annualTotals(rows, overrides = {}, source = null) {
   const sum = (key, list = rows) => list.reduce((total, row) => total + row[key], 0);
   // H59: kapsam dışı satırlar MRV ve ETS toplamına girmez (DCS küresel kapsamlıdır, tüm satırları sayar)
   const inScope = rows.filter(row => row.category !== 'Out of scope');
-  const mrv = overrides.mrv ? annualRegimeTotals(rows, 'mrv', overrides.mrv).total.co2e : sum('mrv', inScope);
-  const ets = overrides.ets ? annualRegimeTotals(rows, 'ets', overrides.ets).total.co2e : sum('ets', inScope);
+  const mrv = overrides.mrv ? annualRegimeTotals(rows, 'mrv', overrides.mrv, annualGwp(source, 'mrv')).total.co2e : sum('mrv', inScope);
+  const ets = overrides.ets ? annualRegimeTotals(rows, 'ets', overrides.ets, annualGwp(source, 'ets')).total.co2e : sum('ets', inScope);
   return { cons: sum('amount'), mrv, ets, dcs: sum('dcs') };
 }
 
-function annualTotalsHtml(rows, regime, overrides, consumption) {
-  const { total, groups } = annualRegimeTotals(rows, regime, overrides[regime]);
+function annualTotalsHtml(rows, regime, overrides, consumption, source = null) {
+  const { total, groups } = annualRegimeTotals(rows, regime, overrides[regime], annualGwp(source, regime));
   const wrap = (label, html) => `<div class="annual-totals-table-wrap" role="region" aria-label="${label}" tabindex="0">${html}</div>`;
   const numeric = (key, field, label, value) => `<input type="number" min="0" step="any" aria-label="${esc(label)}"
     data-af-override="${esc(key)}" data-af-value="${field}" value="${annualInputNumber(value)}">`;
@@ -4342,7 +4370,7 @@ async function renderAnnualEmissions(imo, box, company) {
         const { distance, hours } = annualMeasurements(item.measurements || {}, item, item.discriminateIce);
         return { period: item.period, dateRange: `(${dayMonth(item.fromDate)} - ${dayMonth(item.toDate)})`,
           filling: (item.automaticFill ?? Boolean(item.sourceIds?.length)) ? 'Automatic' : 'Manual', distance, hours,
-          co2e: annualTotals(item.rows, item.totalsOverrides || {}).mrv, status: item.emissionReportStatus || '',
+          co2e: annualTotals(item.rows, item.totalsOverrides || {}, item).mrv, status: item.emissionReportStatus || '',
           company: item.company || company, readOnly: Boolean(item.readOnly) };
       });
     pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -4711,6 +4739,22 @@ function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSa
     annual.excluded = new Set(saved?.excludedSourceKeys || []);
     annual.measurements = { ...saved?.measurements };
     annual.overrides = structuredClone(saved?.totalsOverrides || {});
+    loadPeriodGwp();
+  }
+  // Elle düzeltilen toplamların CO₂e'si: kayıt / önizleme kendi kural sürümünün GWP'sini taşır (GWP'si yazılmamış eski kayıtta sunucu gibi
+  // AR5); henüz kaydı ve önizlemesi olmayan dönemde dönemin sonunda yürürlükteki MRV ve ETS sürümlerinin GWP'si sunucudan
+  function gwpSource() { return annual.source || annual.periodGwp; }
+  async function loadPeriodGwp() {
+    annual.periodGwp = null;
+    const period = annual.period;
+    if (!period || annual.source) return;
+    try {
+      const at = lastDay();
+      const [mrv, ets] = await Promise.all([api.ruleProfileInForce('Mrv', at), api.ruleProfileInForce('Ets', at)]);
+      if (annual.period !== period || annual.source) return;
+      annual.periodGwp = { mrvGwp: { ch4: mrv.gwpCh4, n2o: mrv.gwpN2o }, etsGwp: { ch4: ets.gwpCh4, n2o: ets.gwpN2o } };
+      if (dialog.el.isConnected) render();
+    } catch (e) { /* kural sürümü yoksa sunucu kayıtta açık hata verir */ }
   }
   selectPeriod(initialPeriod);
 
@@ -4725,7 +4769,7 @@ function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSa
   const matchingSource = () => annual.source?.fromDate === annual.fromDate && annual.source?.toDate === annual.toDate ? annual.source : undefined;
   const automaticRows = () => (matchingSource()?.rows || []).filter(row => !row.manual && !annual.excluded.has(row.sourceKey));
   const currentRows = () => [...automaticRows(), ...annual.manual];
-  const currentTotals = () => annualTotals(currentRows(), annual.overrides);
+  const currentTotals = () => annualTotals(currentRows(), annual.overrides, gwpSource());
   const validRange = () => Boolean(annual.period && annual.fromDate && annual.toDate &&
     annual.fromDate >= firstDay() && annual.fromDate <= annual.toDate && annual.toDate <= lastDay());
   function showError(message = '') {
@@ -4763,7 +4807,7 @@ function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSa
     const source = matchingSource();
     const sourceRows = automaticRows();
     const rows = [...sourceRows, ...annual.manual];
-    const totals = annualTotals(rows, annual.overrides);
+    const totals = annualTotals(rows, annual.overrides, gwpSource());
     const measured = annualMeasurements(annual.measurements, source, annual.discriminateIce);
     const fields = items => `<dl class="annual-data-fields">${items.map(([label, value, unit]) =>
       `<div><dt>${label}</dt><dd>${value == null ? '—' : `${num(value)} ${unit}`}</dd></div>`).join('')}</dl>`;
@@ -4771,7 +4815,7 @@ function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSa
     let panel;
     switch (annual.tab) {
       case 'co2': panel = emissionsDraftHtml(rows, totals, 'annual'); break;
-      case 'totals': panel = annualTotalsHtml(rows, annual.regime, annual.overrides, totals.cons); break;
+      case 'totals': panel = annualTotalsHtml(rows, annual.regime, annual.overrides, totals.cons, gwpSource()); break;
       case 'distance': panel = annualDistanceHtml(annual.measurements, measured, annual.discriminateIce); break;
       case 'efficiency': panel = fields([
         ['Fuel consumption per nautical mile', measured.distance > 0 ? totals.cons / measured.distance : null, 't/n mile'],
@@ -4877,7 +4921,7 @@ function openAnnualEmissions(imo, records, availablePeriods, initialPeriod, onSa
           const group = overrides[key] ??= {};
           if (target.value) group[field] = target.valueAsNumber;
           else delete group[field];
-          const breakdown = annualRegimeTotals(rows, annual.regime, annual.overrides[annual.regime]);
+          const breakdown = annualRegimeTotals(rows, annual.regime, annual.overrides[annual.regime], annualGwp(gwpSource(), annual.regime));
           const outputs = new Map(breakdown.groups.map(group => [group.key, group]));
           outputs.set('total', breakdown.total);
           dialog.el.querySelectorAll('[data-af-output]').forEach(output => {
@@ -7214,7 +7258,6 @@ const NAV_SVG = {
   verification: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 7.8-7 9-4-1.2-7-4.4-7-9V6z"/><path d="M8.5 12l2.2 2.2L15.5 9.5"/></svg>',
   flagfleet: '<svg viewBox="0 0 24 24"><path d="M6 3v18M6 4h12l-2.5 3.5L18 11H6"/></svg>',
   oversight: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>',
-  calculator: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4"/></svg>',
   quality: '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 7.8-7 9-4-1.2-7-4.4-7-9V6z"/><path d="M8.7 12l2.2 2.2 4.4-4.6"/></svg>',
   mplans: '<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9.5 13l1.8 1.8 3.4-3.6"/></svg>',
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
@@ -7222,7 +7265,7 @@ const NAV_SVG = {
 const NAV_LABEL = {
   accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', ruleprofiles: 'Rule profiles', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
-  calculator: 'Calculator', quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
+  quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
 };
 const ROLES = {
   company:   { who: 'Arkas Denizcilik ve Nakliyat A.S.', sub: 'Company, Config Administrator, ver 12.1.2',
@@ -7409,244 +7452,39 @@ function bindWorklist(kind, rows) {
   });
 }
 
-/* ===================== Emission calculator (EK-2 workbook: A/B/C/D, CO2/CH4/N2O, MRV + ETS) ===================== */
-// Applied Tank-to-Wake emission factors (2023/2776 Ek I A.2; TBM/N/A already resolved). methane = slip applies.
-const GWP = { ch4: 28, n2o: 265 };
-const EF_TABLE = {
-  HFO: { label: 'HFO (ISO 8217 RME–RMK)', co2: 3.114, ch4: 0.00005, n2o: 0.00018, methane: false },
-  LFO: { label: 'LFO (ISO 8217 RMA–RMD)', co2: 3.151, ch4: 0.00005, n2o: 0.00018, methane: false },
-  MDO: { label: 'MDO/MGO (ISO 8217 DMX–DMB)', co2: 3.206, ch4: 0.00005, n2o: 0.00018, methane: false },
-  LNG: { label: 'LNG', co2: 2.750, ch4: 0, n2o: 0.00011, methane: true },
-  LPGb: { label: 'LPG (Butane)', co2: 3.030, ch4: 0.00005, n2o: 0.00018, methane: false },
-  LPGp: { label: 'LPG (Propane)', co2: 3.000, ch4: 0.00005, n2o: 0.00018, methane: false },
-  Methanol: { label: 'Methanol (fossil)', co2: 1.375, ch4: 0.00005, n2o: 0.00018, methane: false },
-  HVO: { label: 'HVO', co2: 3.115, ch4: 0.00005, n2o: 0.00018, methane: false },
-  BioLNG: { label: 'Bio-LNG', co2: 2.750, ch4: 0, n2o: 0.00011, methane: true },
-  Biodiesel: { label: 'Biodiesel', co2: 2.834, ch4: 0.00005, n2o: 0.00018, methane: false },
-  eLNG: { label: 'e-LNG', co2: 2.750, ch4: 0, n2o: 0.00011, methane: true },
-  ediesel: { label: 'e-diesel', co2: 3.206, ch4: 0.00005, n2o: 0.00018, methane: false },
+/* ===================== Yakıt türleri (ekran sözlüğü) ===================== */
+// Yalnız ad ve metan yakıtı bilgisi: emisyon faktörleri, metan kayması, kapsam / geçiş oranları ve GWP kural profilindedir ve hesap
+// SUNUCUDA, faaliyet tarihinde yürürlükteki kural sürümüyle yapılır (sefer kaydı, önizleme, rapor). Ekran katsayı tablosu tutmaz.
+const FUEL_TYPES = {
+  HFO: { label: 'HFO (ISO 8217 RME–RMK)', methane: false },
+  LFO: { label: 'LFO (ISO 8217 RMA–RMD)', methane: false },
+  MDO: { label: 'MDO/MGO (ISO 8217 DMX–DMB)', methane: false },
+  LNG: { label: 'LNG', methane: true },
+  LPGb: { label: 'LPG (Butane)', methane: false },
+  LPGp: { label: 'LPG (Propane)', methane: false },
+  Methanol: { label: 'Methanol (fossil)', methane: false },
+  HVO: { label: 'HVO', methane: false },
+  BioLNG: { label: 'Bio-LNG', methane: true },
+  Biodiesel: { label: 'Biodiesel', methane: false },
+  eLNG: { label: 'e-LNG', methane: true },
+  ediesel: { label: 'e-diesel', methane: false },
 };
-// Methane slip Cj (% of fuel mass, at 50% engine load) — only for methane-based fuels.
-const CALC_MACHINES = { 'Not applicable': 0, 'LNG Otto (dual-fuel, medium-speed)': 3.1, 'LNG Otto (dual-fuel, slow-speed)': 1.7, 'LNG Diesel (dual-fuel, slow-speed)': 0.2, 'LBSI': 2.6 };
-const CAT_FACTOR = { 'EU–EU': 1, 'EU→non-EU': 0.5, 'non-EU→EU': 0.5, 'Within port': 1, 'Out of scope': 0 };
+// Sefer kategorileri (AB MRV / ETS kapsamı); oranları kural profilinde
+const SCOPE_CATEGORIES = ['EU–EU', 'EU→non-EU', 'non-EU→EU', 'Within port', 'Out of scope'];
 
-// Core MRV emission formula (2023/2776 Ek I A.1) for one fuel line.
-function calcEmissions(fuelKey, mass, machine) {
-  const ef = EF_TABLE[fuelKey];
-  const cj = ef.methane ? (CALC_MACHINES[machine] || 0) : 0;
-  const m = +mass || 0;
-  const mNC = m * cj / 100;                       // slipped (unburned) mass — CH4 slip source
-  const co2 = (m - mNC) * ef.co2;
-  const ch4 = (m - mNC) * ef.ch4 + mNC;           // + CH4_S (= M_i,NC)
-  const n2o = (m - mNC) * ef.n2o;
-  return { co2, ch4, n2o, co2e: co2 + ch4 * GWP.ch4 + n2o * GWP.n2o };
-}
-// ETS reduction steps 1.1–1.7 for one line.
-function calcEts(em, line, year, ice) {
-  const co2 = line.redII ? 0 : em.co2;                                  // 1.2 RED II biomass CO2 × 0
-  const gas = co2 + (year >= 2026 ? em.ch4 * GWP.ch4 + em.n2o * GWP.n2o : 0);  // 1.1 CH4/N2O from 2026
-  const phase = year < 2024 ? 0 : year === 2024 ? 0.40 : year === 2025 ? 0.70 : 1;         // 1.7 phase-in
-  return gas * (CAT_FACTOR[line.category] ?? 1) * (ice ? 0.95 : 1) * phase;    // 1.3 category, 1.6 ice
-}
-
-function newCalc() {
-  // Seeded with the GD No.1 §4.7 Example 2 fuels → MRV total 2,017.43 t CO2e.
-  return { year: 2026, ice: false, lines: [
-    { fuel: 'HFO', machine: 'Not applicable', mass: 100, category: 'EU–EU', redII: false },
-    { fuel: 'HVO', machine: 'Not applicable', mass: 200, category: 'EU–EU', redII: false },
-    { fuel: 'LNG', machine: 'LNG Otto (dual-fuel, medium-speed)', mass: 300, category: 'EU–EU', redII: false },
-  ] };
-}
-
-function renderCalculator() {
-  const C = state.calc ||= newCalc();
-  const fuelOpts = v => Object.entries(EF_TABLE).map(([k, e]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(e.label)}</option>`).join('');
-  const machOpts = v => Object.keys(CALC_MACHINES).map(m => `<option${m === v ? ' selected' : ''}>${esc(m)}</option>`).join('');
-  const catOpts = v => Object.keys(CAT_FACTOR).map(c => `<option${c === v ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  const yrOpts = ['2024', '2025', '2026', '2027', '2028'].map(y => `<option${+y === C.year ? ' selected' : ''}>${y}</option>`).join('');
-
-  let tCo2 = 0, tCh4 = 0, tN2o = 0, tCo2e = 0, tEts = 0;
-  const rows = C.lines.map((ln, i) => {
-    const em = calcEmissions(ln.fuel, ln.mass, ln.machine);
-    const ets = calcEts(em, ln, C.year, C.ice);
-    tCo2 += em.co2; tCh4 += em.ch4; tN2o += em.n2o; tCo2e += em.co2e; tEts += ets;
-    const methane = EF_TABLE[ln.fuel].methane;
-    return `<tr>
-      <td class="l"><select data-c="fuel" data-i="${i}">${fuelOpts(ln.fuel)}</select></td>
-      <td class="l"><select data-c="machine" data-i="${i}"${methane ? '' : ' disabled'}>${machOpts(ln.machine)}</select></td>
-      <td><input class="mass" type="number" min="0" step="any" data-c="mass" data-i="${i}" value="${esc(ln.mass)}"></td>
-      <td class="l"><select data-c="category" data-i="${i}">${catOpts(ln.category)}</select></td>
-      <td><input type="checkbox" data-c="redII" data-i="${i}"${ln.redII ? ' checked' : ''} aria-label="RED II biomass"></td>
-      <td>${num(em.co2)}</td><td>${num(em.ch4, 3)}</td><td>${num(em.n2o, 3)}</td><td>${num(em.co2e)}</td><td>${num(ets)}</td>
-      <td class="rm"><button data-c="remove" data-i="${i}" title="Remove">×</button></td></tr>`;
-  }).join('');
-
-  const v1 = calcEmissions('MDO', 200, 'Not applicable').co2e;
-  const v2 = ['HFO:100:Not applicable', 'HVO:200:Not applicable', 'LNG:300:LNG Otto (dual-fuel, medium-speed)']
-    .reduce((s, x) => { const [f, m, mc] = x.split(':'); return s + calcEmissions(f, +m, mc).co2e; }, 0);
-  const row = (name, got, exp) => { const ok = Math.abs(Math.round(got * 100) / 100 - exp) < 0.005;
-    return `<tr><td class="l">${name}</td><td>${num(got)}</td><td>${num(exp)}</td><td class="l"><span class="${ok ? 'ok' : 'bad'}">${ok ? '✓ match' : '✗ differs'}</span></td></tr>`; };
-
-  $('#view').innerHTML = messageBoardHtml('calculator') + `
-    <section class="calc-wrap">
-      <h2 class="wsec-title" style="margin-top:14px">Emission calculator</h2>
-      <p class="wsec-sub">MRV CO₂/CH₄/N₂O and EU ETS calculation per the EK-2 workbook (2023/2776 Ek I; Directive 2003/87/EC Ek II C). Edit the fuel lines; totals and the EUA to surrender update live.</p>
-      <div class="calc-params">
-        <label>Reporting year<select data-c="year">${yrOpts}</select></label>
-        <label class="chk"><input type="checkbox" data-c="ice"${C.ice ? ' checked' : ''}> Ice class IA / IA Super (−5% ETS, until 2030)</label>
-      </div>
-      <div class="tablewrap"><table class="calc">
-        <thead><tr>
-          <th class="l">Fuel type</th><th class="l">Machine type (Cj)</th><th>Mass [t]</th><th class="l">Category</th><th>RED II</th>
-          <th>CO₂ [t]</th><th>CH₄ [t]</th><th>N₂O [t]</th><th>CO₂e [t]</th><th>ETS CO₂e [t]</th><th></th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-        <tfoot><tr><td class="l" colspan="5">Total (MRV scope)</td><td>${num(tCo2)}</td><td>${num(tCh4, 3)}</td><td>${num(tN2o, 3)}</td><td>${num(tCo2e)}</td><td>${num(tEts)}</td><td></td></tr></tfoot>
-      </table></div>
-      <div class="calc-btns" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" data-c="add">Add fuel line</button>
-        <button class="btn" data-c="reset">Reset to example</button>
-      </div>
-      <div class="calc-eua"><div class="n">${int(Math.round(tEts))} EUA</div><div class="l">Allowances to surrender (whole tonnes CO₂e, 30 Sept Y+1)</div></div>
-      <div class="card" style="margin:14px 0;padding:14px;border:1px solid var(--input-border);background:#f7fafb">
-        <div style="font-weight:600;color:var(--hdr);margin-bottom:8px">MRV-TR sunucusu — gerçek hesap motoru (rapor Böl.4): MRV · ETS · DCS</div>
-        <div id="calcServer" class="l">hesaplanıyor…</div>
-      </div>
-      ${voyagePanelHtml()}
-      <div class="valid">
-        <h3 class="wsec-title">Formula validation — guidance examples (GD No.1 §4.7)</h3>
-        <p class="wsec-sub">The engine must reproduce the guidance benchmarks exactly.</p>
-        <table class="valid-t"><thead><tr><th class="l">Example</th><th>Computed [t CO₂e]</th><th>Guidance [t CO₂e]</th><th class="l">Result</th></tr></thead>
-          <tbody>${row('Example 1 — 200 t MDO/MGO', v1, 651.02)}${row('Example 2 — HFO 100 + HVO 200 + LNG 300 (Otto)', v2, 2017.43)}</tbody></table>
-      </div>
-    </section>`;
-  bindMessageBoard('calculator');
-
-  const update = (i, key, val) => { if (key === 'remove') C.lines.splice(i, 1); else C.lines[i][key] = val; renderCalculator(); };
-  $('#view').querySelectorAll('[data-c][data-i]').forEach(el => {
-    const i = +el.dataset.i, key = el.dataset.c;
-    const ev = el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'change' : 'click';
-    if (key === 'remove') el.onclick = () => update(i, 'remove');
-    else el[el.tagName === 'SELECT' ? 'onchange' : el.type === 'checkbox' ? 'onchange' : 'onchange'] =
-      () => update(i, key, key === 'redII' ? el.checked : key === 'mass' ? el.value : el.value);
-  });
-  $('[data-c="year"]').onchange = e => { C.year = +e.target.value; renderCalculator(); };
-  $('[data-c="ice"]').onchange = e => { C.ice = e.target.checked; renderCalculator(); };
-  $('[data-c="add"]').onclick = () => { C.lines.push({ fuel: 'MDO', machine: 'Not applicable', mass: 0, category: 'EU–EU', redII: false }); renderCalculator(); };
-  $('[data-c="reset"]').onclick = () => { state.calc = newCalc(); renderCalculator(); };
-
-  // Aynı yakıt satırlarını GERÇEK backend hesap motoruna gönder (MRV/ETS/DCS)
-  (async function serverCompute() {
-    const box = document.getElementById('calcServer');
-    if (!box) return;
-    const fuels = C.lines.map(ln => ({ fuelKey: ln.fuel, mass: +ln.mass || 0, machine: ln.machine, category: ln.category, redII: !!ln.redII }));
-    try {
-      const r = await api.computeEmissions(fuels, C.year, C.ice);
-      box.innerHTML = `<div style="display:flex;gap:32px;flex-wrap:wrap">
-        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.mrv)}</div><div class="l">MRV CO₂e [t]</div></div>
-        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.ets)}</div><div class="l">ETS CO₂e [t] (${C.year}${C.ice ? ', buz' : ''})</div></div>
-        <div><div style="font-size:22px;font-weight:700;color:var(--hdr)">${num(r.dcs)}</div><div class="l">DCS CO₂ [t]</div></div>
-      </div>`;
-    } catch (e) {
-      box.textContent = 'Sunucu hesabı başarısız: ' + ((e && e.message) || e);
-    }
-  })();
-
-  bindVoyagePanel();
-}
-
-/* ---- M3: Calculator → "sefer olarak kaydet" (ortak faaliyet kaydı + izlenebilir hesap) ---- */
-// Yalnız Şirket çalışma alanında ve filosunda gemi varsa görünür (sefer POST şirket + sorumluluk ister).
-function voyageEligible() {
-  return !!(CURRENT_ME && CURRENT_ME.workspace === 'Sirket' && SHIPS.length);
-}
-function voyagePanelHtml() {
-  if (!voyageEligible()) return '';
-  const V = state.calcVoyage ||= { imo: '', dep: '', arr: '', depDate: '', arrDate: '', dist: '' };
-  if (!V.imo || !SHIPS.some(s => s._imo === V.imo)) V.imo = SHIPS[0]._imo;
-  const shipOpts = SHIPS.map(s => `<option value="${esc(s._imo)}"${s._imo === V.imo ? ' selected' : ''}>${esc(s.name)} — IMO ${esc(s._imo)}</option>`).join('');
-  const fld = (k, label, type, ph) => `<label class="vf">${label}<input data-v="${k}" type="${type}" value="${esc(V[k] || '')}"${ph ? ` placeholder="${ph}"` : ''}></label>`;
-  return `
-    <div class="card" style="margin:14px 0;padding:14px;border:1px solid var(--input-border)">
-      <div style="font-weight:600;color:var(--hdr);margin-bottom:4px">Seferi kaydet — ortak faaliyet kaydı (YG-028/029)</div>
-      <p class="wsec-sub" style="margin:0 0 10px">Yukarıdaki yakıt satırları + yıl/buz, seçili gemiye <b>sefer</b> olarak kaydedilir. Sunucu üç rejimde (MRV/ETS/DCS) <b>değişmez</b> hesaplama kaydı ve SHA-256 girdi anlık görüntüsü üretir (YG-041/042).</p>
-      <div class="voyage-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <label class="vf" style="min-width:220px">Gemi<select data-v="imo">${shipOpts}</select></label>
-        ${fld('dep', 'Kalkış limanı', 'text', 'BRSSZ')}
-        ${fld('arr', 'Varış limanı', 'text', 'NLRTM')}
-        ${fld('depDate', 'Kalkış tarihi', 'date')}
-        ${fld('arrDate', 'Varış tarihi', 'date')}
-        ${fld('dist', 'Mesafe (nm)', 'number')}
-        <button class="btn dark" data-v="save">Sefer olarak kaydet</button>
-      </div>
-      <div id="voySaveMsg" class="l" style="margin-top:8px;min-height:16px"></div>
-      <div id="voyList" style="margin-top:10px">kayıtlı seferler yükleniyor…</div>
-    </div>`;
-}
-function voyRecTable(records) {
-  if (!records || !records.length) return '<div class="l">(bu sefer için kayıt yok)</div>';
-  const short = h => (h || '').slice(0, 10) + '…';
-  const rows = records.map(r => `<tr>
-    <td class="l">${esc(REGIME_LABEL[r.regime] || r.regime)}</td><td>${num(r.total)}</td>
-    <td class="l">${esc(r.ruleVersion || '')}</td>
-    <td class="l" title="${esc(r.factorSource || '')}">${esc(r.methodVersion || '')}</td>
-    <td class="l mono" title="${esc(r.inputHash || '')}">${esc(short(r.inputHash))}</td></tr>`).join('');
-  const oneHash = new Set(records.map(r => r.inputHash)).size === 1;
-  return `<table class="calc" style="margin-top:4px"><thead><tr>
-      <th class="l">Rejim</th><th>Sonuç [t]</th><th class="l">Kural sürümü</th><th class="l">Yöntem</th><th class="l">Girdi özeti (SHA-256)</th>
-    </tr></thead><tbody>${rows}</tbody></table>
-    <div class="l" style="margin-top:4px">${oneHash ? '✓ üç rejim tek değişmez girdi anlık görüntüsünü paylaşıyor (YG-042)' : ''}</div>`;
-}
-async function loadVoyages(imo) {
-  const box = document.getElementById('voyList');
-  if (!box) return;
-  if (!imo) { box.innerHTML = ''; return; }
-  box.innerHTML = '<span class="l">kayıtlı seferler yükleniyor…</span>';
-  try {
-    const r = await api.shipVoyages(imo);
-    if (!r.voyages.length) { box.innerHTML = '<div class="l">Bu gemi için henüz kayıtlı sefer yok.</div>'; return; }
-    box.innerHTML = `<div style="font-weight:600;color:var(--hdr);margin:4px 0 6px">Kayıtlı seferler (${r.count}) — izlenebilir hesap kayıtları</div>` +
-      r.voyages.map(v => `<div class="card" style="padding:10px;margin-bottom:8px;background:#f7fafb">
-        <div class="l" style="margin-bottom:2px"><b>${esc(v.departurePort || '—')} → ${esc(v.arrivalPort || '—')}</b> · ${esc(v.departureDate)}–${esc(v.arrivalDate)}${v.distanceNm ? ' · ' + num(v.distanceNm) + ' nm' : ''}</div>
-        ${voyRecTable(v.records)}</div>`).join('');
-  } catch (e) {
-    box.innerHTML = '<div class="l">Seferler yüklenemedi: ' + esc((e && e.message) || e) + '</div>';
-  }
-}
-function bindVoyagePanel() {
-  if (!voyageEligible()) return;
-  const V = state.calcVoyage;
-  // Form alanları state'te saklanır → yakıt ızgarası düzenlenince (yeniden render) değerler kaybolmaz.
-  document.querySelectorAll('[data-v]').forEach(el => {
-    const k = el.dataset.v;
-    if (k === 'save') return;
-    el.oninput = el.onchange = () => { V[k] = el.value; if (k === 'imo') loadVoyages(V.imo); };
-  });
-  const btn = document.querySelector('[data-v="save"]');
-  if (btn) btn.onclick = async () => {
-    const msg = document.getElementById('voySaveMsg');
-    const C = state.calc;
-    if (!V.depDate || !V.arrDate) { msg.textContent = 'Kalkış ve varış tarihi gerekli.'; return; }
-    const fuels = C.lines.filter(ln => +ln.mass > 0)
-      .map(ln => ({ fuelKey: ln.fuel, mass: +ln.mass, machine: ln.machine, category: ln.category, redII: !!ln.redII }));
-    if (!fuels.length) { msg.textContent = 'En az bir yakıt satırı (kütle > 0) gerekli.'; return; }
-    btn.disabled = true; msg.textContent = 'kaydediliyor…';
-    try {
-      const r = await api.recordVoyage(V.imo, {
-        departurePort: V.dep || undefined, arrivalPort: V.arr || undefined,
-        departureDate: V.depDate, arrivalDate: V.arrDate,
-        distanceNm: V.dist ? +V.dist : undefined,
-        etsYear: C.year, iceClass: C.ice, fuels,
-      });
-      const got = Object.fromEntries(r.records.map(x => [x.regime, num(x.total)]));
-      msg.innerHTML = `<span class="ok">✓ sefer kaydedildi</span> — MRV ${got.Mrv || '—'} · ETS ${got.Ets || '—'} · DCS ${got.Dcs || '—'} [t] · girdi özeti ${esc((r.snapshotHash || '').slice(0, 10))}…`;
-      toast('Sefer kaydedildi — üç rejimde izlenebilir hesap üretildi');
-      await loadVoyages(V.imo);
-    } catch (e) {
-      msg.innerHTML = '<span class="bad">✗ kaydedilemedi</span> — ' + esc((e && e.message) || e);
-    } finally { btn.disabled = false; }
-  };
-  loadVoyages(V.imo);
+// Seferlerin yakıt satırları SUNUCUDA, her seferin (varış) tarihinde yürürlükteki kural sürümüyle hesaplanır — sefer kaydıyla aynı hesap.
+// Satırın kullandığı MRV sürümünün değerleri (yakıt faktörleri, metan kayması) yalnız gösterim için gelir.
+async function serverFuelLines(voyages, period) {
+  const src = voyages.flatMap(voyage => (voyage.fuels || []).map(fuel => ({ voyage, fuel, date: String(voyage.arrivalDate || voyage.departureDate).slice(0, 10) })));
+  if (!src.length) return [];
+  const r = await api.computeEmissions(src.map(({ voyage, fuel, date }) => ({ fuelKey: fuel.fuelKey, mass: +fuel.mass || 0, machine: fuel.machine,
+    category: fuel.category, redII: Boolean(fuel.redII), date, iceClass: Boolean(voyage.iceClass) })), +period, false);
+  const params = {};
+  await Promise.all([...new Set(r.lines.map(line => line.ruleVersions.mrv))].map(async version => {
+    const at = src[r.lines.findIndex(line => line.ruleVersions.mrv === version)].date;
+    params[version] = (await api.ruleProfileInForce('Mrv', at)).parameters;
+  }));
+  return src.map((x, i) => ({ ...x, result: r.lines[i], version: r.lines[i].ruleVersions.mrv, factors: params[r.lines[i].ruleVersions.mrv] }));
 }
 
 /* ===================== M4: İzleme Planları — durum makinesi (rapor Tablo 26, YG-021…027) ===================== */
@@ -8175,16 +8013,18 @@ const FEU_EF = {
 const FEU_BIO_E = 14.9;                 // biyoyakıt varsayılan WtW (gCO2eq/MJ)
 const FEU_GWP = { ch4: 25, n2o: 298 };  // FuelEU GWP100
 const FEU_SCOPE = { 'EU–EU': 1, 'EU→non-EU': 0.5, 'non-EU→EU': 0.5, 'Within port': 1, 'Out of scope': 0 };
-const feuFactor = key => {
-  const b = EF_TABLE[key] || {}, f = FEU_EF[key] || {};
+// TtW faktörleri satırın hesaplandığı kural sürümünden (sunucu); LCV ve WtT FuelEU Ek II değerleri
+const feuFactor = (key, factors) => {
+  const b = factors?.fuels?.[key] || {}, f = FEU_EF[key] || {};
   const lcv = f.lcv || 0.0427;
-  return { label: f.label || b.label || key, lcv, co2: b.co2 || 0, ch4: b.ch4 || 0, n2o: b.n2o || 0, methane: Boolean(b.methane), rfnbo: Boolean(f.rfnbo),
-    wtt: +(f.bio ? FEU_BIO_E - (b.co2 || 0) / lcv : f.wtt ?? 14.4).toFixed(2) };
+  return { label: f.label || b.label || FUEL_TYPES[key]?.label || key, lcv, co2: b.co2 ?? '', ch4: b.ch4 ?? '', n2o: b.n2o ?? '', rfnbo: Boolean(f.rfnbo),
+    wtt: +(f.bio ? FEU_BIO_E - (+b.co2 || 0) / lcv : f.wtt ?? 14.4).toFixed(2) };
 };
 const feuShort = label => String(label).replace(/\s*\([^)]*\)$/, '');
 const feuTarget = y => 91.16 * (1 - (y >= 2050 ? 0.8 : y >= 2045 ? 0.62 : y >= 2040 ? 0.31 : y >= 2035 ? 0.145 : y >= 2030 ? 0.06 : 0.02));
 const feuFwind = r => r >= 0.15 ? 0.95 : r >= 0.1 ? 0.97 : r >= 0.05 ? 0.99 : 1;   // Ek I rüzgâr ödül faktörü (Pwind/Pprop)
-const feuSlip = machine => CALC_MACHINES[machine] ?? CALC_MACHINES[(VOYAGE_EMISSION_CLASSES.find(([a]) => a === machine) || [])[1]] ?? 0;
+// Metan kayması (% yakıt kütlesi): dönemin kural sürümünden; sürüm yüklenemediyse boş
+const feuSlip = (machine, params) => { const s = params?.methaneSlip; if (!s) return ''; return s[machine] ?? s[(VOYAGE_EMISSION_CLASSES.find(([a]) => a === machine) || [])[1]] ?? 0; };
 const feuNum = (v, d = 2) => v == null || v === '' || !isFinite(v) ? '' : String(+(+v).toFixed(d));
 const feuDT = (date, time) => date ? `${String(date).slice(8, 10)}-${String(date).slice(5, 7)}-${String(date).slice(0, 4)}<br>${esc(String(time || '00:00').slice(0, 5))}` : '';
 const feuStamp = (date, time) => date ? new Date(`${String(date).slice(0, 10)}T${String(time || '00:00').slice(0, 5)}:00`) : null;
@@ -8216,15 +8056,16 @@ const FEU_TOT_ROWS = [
   ['iceCond', 'Additional energy due to ice conditions', ['energyC']], ['iceClass', 'Additional energy due to ice class', ['energyC']],
 ];
 
-// Dönemin sefer + liman kayıtlarından FuelEU yakıt satırları (AEA dışı "Out of scope" hariç)
-function feuLines(voyages) {
-  return voyages.flatMap(v => (v.fuels || []).filter(f => f.category !== 'Out of scope').map(f => {
-    const F = feuFactor(f.fuelKey), mass = +f.mass || 0, cs = F.methane ? feuSlip(f.machine) / 100 : 0;
-    const ttwG = (1 - cs) * (F.co2 + F.ch4 * FEU_GWP.ch4 + F.n2o * FEU_GWP.n2o) + cs * FEU_GWP.ch4;   // gCO2eq / g yakıt
+// Dönemin sefer + liman kayıtlarından FuelEU yakıt satırları (AEA dışı "Out of scope" hariç). Satırın CO₂ / CH₄ (metan kayması dahil) / N₂O
+// miktarları sunucunun hesabından (serverFuelLines); TtW = bu gazların FuelEU GWP'leriyle CO₂e'si / yakıt kütlesi.
+function feuLines(calc) {
+  return calc.filter(x => x.fuel.category !== 'Out of scope').map(({ voyage: v, fuel: f, result, factors, version }) => {
+    const F = feuFactor(f.fuelKey, factors), mass = +f.mass || 0, g = result.mrv;
+    const ttwG = mass > 0 ? (g.co2 + g.ch4 * FEU_GWP.ch4 + g.n2o * FEU_GWP.n2o) / mass : 0;   // gCO2eq / g yakıt
     const gj = mass * F.lcv * 1000;
-    return { voyage: v, key: f.fuelKey, F, mass, gj, gjScope: gj * (FEU_SCOPE[f.category] ?? 1), category: f.category, machine: f.machine || '',
+    return { voyage: v, key: f.fuelKey, version, F, mass, gj, gjScope: gj * (FEU_SCOPE[f.category] ?? 1), category: f.category, machine: f.machine || '',
       ice: Boolean(v.iceClass), ttw: ttwG / F.lcv, wtw: F.wtt + ttwG / F.lcv, port: f.category === 'Within port', portActivity: f.portActivity || v.portActivity || '' };
-  }));
+  });
 }
 // THETIS FuelEU hesabı: kapsam içi enerji − buz muafiyetleri kadar enerji, GHG yoğunluğu en düşük yakıttan başlanarak "considered" sayılır
 function feuCalc(lines, content, period) {
@@ -8248,7 +8089,7 @@ function feuCalc(lines, content, period) {
   // Annual Energy Consumption satırları: yakıt × kaynak × faaliyet × buz
   const groups = new Map();
   for (const l of lines) {
-    const k = [l.key, l.machine, l.category, l.ice].join('|');
+    const k = [l.key, l.version, l.machine, l.category, l.ice].join('|');
     const g = groups.get(k) || { key: l.key, F: l.F, machine: l.machine, category: l.category, activity: FEU_ACTIVITY[l.category] || l.category, ice: l.ice, mass: 0, gj: 0, gjScope: 0, ttwSum: 0 };
     g.mass += l.mass; g.gj += l.gj; g.gjScope += l.gjScope; g.ttwSum += l.ttw * l.gj;
     groups.set(k, g);
@@ -8371,7 +8212,7 @@ function feuConsumersHtml(items, canEdit) {
       <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table></div>
     <div class="er-res"><button type="button" class="btn" data-feu-load${canEdit ? '' : ' disabled'}>Load table from FEU MP</button></div>`;
 }
-function openFeuConsumerView(r) {
+function openFeuConsumerView(r, params) {
   const fuels = String(r.fuelTypes || '').split('\n').map(x => x.split('|')[0].trim()).filter(Boolean)
     .map(x => esc(feuShort(x))).join('<br>');
   const unc = [r.uncertaintyBasis, r.uncertainty !== '' && r.uncertainty != null ? `+/- ${r.uncertainty}%` : ''].filter(Boolean).join(' ');
@@ -8388,7 +8229,7 @@ function openFeuConsumerView(r) {
     '<span></span><button type="button" class="btn" data-feu-close>Close</button>', { className: 'mp-xml-dialog feu-view-dialog' });
   $('[data-feu-close]', w.el).onclick = w.close;
   $('[data-feu-slip]', w.el).onclick = () => {
-    const slip = feuSlip(r.sourceClass);
+    const slip = feuSlip(r.sourceClass, params);
     const list = String(r.fuelTypes || '').split('\n').map(x => x.split('|')[0].trim()).filter(Boolean);
     const s = modal('Slippage', `<table class="grid compact"><thead><tr><th class="nosort">Fuel type</th><th class="nosort">C<sub>slip</sub> [% of fuel mass]</th></tr></thead>
         <tbody>${list.map(x => `<tr><td>${esc(feuShort(x))}</td><td>${/LNG|natural gas/i.test(x) ? slip : ''}</td></tr>`).join('') || '<tr><td colspan="2" class="none">No records found!</td></tr>'}</tbody></table>`,
@@ -8427,13 +8268,13 @@ function feuResultsHtml(ctx) {
           <td>${esc(v.portActivity || v.fuels?.[0]?.portActivity || 'At berth')} - ${feuNum(feuHours(v))}</td>
           <td>${fuelList(v)}</td><td></td><td></td></tr>`).join('') || none(7)}</tbody></table>${pager(rows.length)}</div>`;
   } else if (sub === 'factors') {
+    // yakıt × kural sürümü (dönem içinde sürüm değiştiyse iki satır grubu, sürümüyle)
     const byFuel = new Map();
-    L.forEach(l => byFuel.set(l.key, (byFuel.get(l.key) || 0) + l.mass));
-    const rows = [...byFuel].sort((a, b) => feuFactor(a[0]).label.localeCompare(feuFactor(b[0]).label)).flatMap(([k, m]) => {
-      const F = feuFactor(k);
-      return [['TTW CH<sub>4</sub>', F.ch4], ['TTW CO<sub>2</sub>', F.co2], ['TTW N<sub>2</sub>O', F.n2o], ['WTT', F.wtt]]
-        .map(([t, v]) => `<tr><td>${esc(F.label)}</td><td>${feuNum(m)}</td><td>${F.lcv}</td><td>${t}</td><td>Default</td><td>${v}</td></tr>`);
-    }).join('');
+    L.forEach(l => { const k = `${l.key}|${l.version}`, g = byFuel.get(k) || { F: l.F, version: l.version, mass: 0 }; g.mass += l.mass; byFuel.set(k, g); });
+    const many = new Set(L.map(l => l.version)).size > 1;
+    const rows = [...byFuel.values()].sort((a, b) => a.F.label.localeCompare(b.F.label) || a.version.localeCompare(b.version)).flatMap(({ F, mass: m, version }) =>
+      [['TTW CH<sub>4</sub>', F.ch4], ['TTW CO<sub>2</sub>', F.co2], ['TTW N<sub>2</sub>O', F.n2o], ['WTT', F.wtt]]
+        .map(([t, v]) => `<tr><td>${esc(F.label)}</td><td>${feuNum(m)}</td><td>${F.lcv}</td><td>${t}</td><td>Default${many ? ` (${esc(version)})` : ''}</td><td>${v}</td></tr>`)).join('');
     body = `<div class="er-res"><table class="grid compact feu-tbl">
         <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Fuel amount<br>[m tonnes]</th><th class="nosort">LCV [MJ/g]</th><th class="nosort">EF Type</th><th class="nosort">Emission factors</th><th class="nosort">EF Value [gGHG/gFuel]</th></tr></thead>
         <tbody>${rows || none(6)}</tbody></table></div>`;
@@ -8682,22 +8523,27 @@ async function renderEmissionReportDetail(id, tab) {
   if (!detail.isConnected) return;
 
   // Annual monitoring results → Emissions: raporun dönemindeki sefer yakıt satırları (backend değişmeden)
-  let erFuelRows = [], erVoyages = [], feuVerifiers = [];
-  try {
-    const vs = (await api.shipVoyages(report.imo)).voyages || [];
+  // Sefer yakıt satırlarının emisyonu sunucunun hesabı (her seferin tarihindeki kural sürümü); ekran katsayı tablosu tutmaz
+  let erFuelRows = [], erVoyages = [], feuVerifiers = [], erFeuCalc = [], erCalcError = '', feuParams = null;
+  let vs = null;
+  try { vs = (await api.shipVoyages(report.imo)).voyages || []; } catch (e) { /* yalnız şirket shipVoyages görebilir; diğer roller için boş kalır */ }
+  if (vs) {
     // FuelEU: dönemin (kısmi ise From–To aralığının) sefer ve liman kayıtları
     erVoyages = vs.filter(v => {
       const d = String(v.departureDate || v.arrivalDate || '').slice(0, 10);
       return +d.slice(0, 4) === +report.period && (!report.partialFrom || (d >= report.partialFrom && d <= report.partialTo));
     });
-    erFuelRows = vs.filter(v => +(v.departureDate || '').slice(0, 4) === +report.period)
-      .flatMap(v => (v.fuels || []).map(f => {
-        const em = calcEmissions(f.fuelKey, f.mass, f.machine);
-        return { report: 'Fuel consumption', fuelKey: f.fuelKey, source: f.machine, amount: f.mass,
-          activity: f.category === 'Within port' ? 'In Port - At berth' : 'Voyage', ef: 'Default',
-          category: f.category, ch4: em.ch4, co2: em.co2, n2o: em.n2o, co2e: em.co2e };
-      }));
-  } catch (e) { /* yalnız şirket shipVoyages görebilir; diğer roller için boş kalır */ }
+    try {
+      if (report.regime === 'FuelEu') erFeuCalc = await serverFuelLines(erVoyages, report.period);
+      else erFuelRows = (await serverFuelLines(vs.filter(v => +(v.departureDate || '').slice(0, 4) === +report.period), report.period))
+        .map(({ fuel: f, result, factors, version }) => ({ report: 'Fuel consumption', fuelKey: f.fuelKey, label: factors?.fuels?.[f.fuelKey]?.label || FUEL_TYPES[f.fuelKey]?.label || f.fuelKey,
+          source: f.machine, amount: f.mass, activity: f.category === 'Within port' ? 'In Port - At berth' : 'Voyage', ef: 'Default',
+          category: f.category, version, factors, mrv: result.mrv, ets: result.ets, co2: result.mrv.co2, co2e: result.mrv.co2e }));
+    } catch (e) { erCalcError = (e && e.message) || 'The emissions could not be calculated.'; }
+  }
+  if (report.regime === 'FuelEu') {
+    try { feuParams = (await api.ruleProfileInForce('Mrv', report.partialTo || `${report.period}-12-31`)).parameters; } catch (e) { /* kayma değerleri boş gösterilir */ }
+  }
   // THETIS (şirket değişimi): tam rapor dönemin TÜM yıllık kayıtlarını toplar — MRV iki şirketi, ETS yalnız raporu veren şirketi kapsar
   let erAnnual = [];
   try { erAnnual = ((await api.shipAnnualEmissions(report.imo)).items || []).filter(a => +a.period === +report.period); }
@@ -8731,7 +8577,7 @@ async function renderEmissionReportDetail(id, tab) {
   const feuContent = () => report.content || {};
   const feuSnap = () => { const b = feuFromShip(ship, report), c = feuContent(); return { ship: c.ship || b.ship, owner: c.owner || b.owner, company: c.company || b.company, contact: c.contact || b.contact }; };
   const feuCanEdit = () => Boolean(canWrite && report.canEditEquipment);
-  const feuRes = () => feuCalc(feuLines(erVoyages), feuContent(), +report.period);
+  const feuRes = () => feuCalc(feuLines(erFeuCalc), feuContent(), +report.period);
   const feuSave = async patch => { const r = await api.saveReportContent(id, { ...feuContent(), ...patch }); report.content = r.content; if (detail.isConnected) draw(); };
   const status = () => erDetailStatus(report.status);
   const flagMarkup = flag(report.flag || ship?.flag);
@@ -8757,7 +8603,7 @@ async function renderEmissionReportDetail(id, tab) {
       </div>`;
       if (tab === 'ship') return feuShipTabHtml(feuSnap(), feuVerifiers.find(v => v.name === verifier) || (verifier ? { name: verifier } : null), feuCanEdit());
       if (tab === 'consumers') return feuConsumersHtml(report.sources || [], feuCanEdit());
-      if (tab === 'results') return feuResultsHtml({ voyages: erVoyages, lines: feuLines(erVoyages), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period, company });
+      if (tab === 'results') return (erCalcError ? `<p role="alert" class="er-calc-error">${esc(erCalcError)}</p>` : '') + feuResultsHtml({ voyages: erVoyages, lines: feuLines(erFeuCalc), res: feuRes(), content: feuContent(), canEdit: feuCanEdit(), period: +report.period, company });
       if (tab === 'ghg') return '<div class="feu-icb" data-feu-icb><p role="status">Loading…</p></div>';
       if (tab === 'docs') return feuDocsHtml(feuContent().docs || [], feuCanEdit());
       if (tab === 'noncompliant') return `<div class="er-res"><table class="grid compact feu-tbl">
@@ -8775,20 +8621,22 @@ async function renderEmissionReportDetail(id, tab) {
         let content;
         if (sub === 'emissions') {
           const rows = erFuelRows.map(r => `<tr>
-            <td>${esc(r.report)}</td><td>${esc(EF_TABLE[r.fuelKey] ? EF_TABLE[r.fuelKey].label : r.fuelKey)}</td>
+            <td>${esc(r.report)}</td><td>${esc(r.label)}</td>
             <td title="${esc(r.source)}">${esc(r.source)}</td><td>${num(r.amount)}</td><td>${esc(r.activity)}</td>
             <td></td><td>${esc(r.ef)}</td><td>${num(r.co2e)}</td></tr>`).join('');
           content = `<div class="er-res tablewrap"><table class="grid">
             <thead><tr><th class="nosort">Report</th><th class="nosort">Fuel Type</th><th class="nosort">Emission source</th><th class="nosort">Amount<br>[m tonnes]</th><th class="nosort">Activity</th><th class="nosort">Differentiating<br>criteria</th><th class="nosort">Emission factors</th><th class="nosort">CO<sub>2eq</sub><br>[m tonnes]</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="8" class="none">No records found!</td></tr>'}</tbody></table></div>`;
+            <tbody>${rows || `<tr><td colspan="8" class="none">${erCalcError ? esc(erCalcError) : 'No records found!'}</td></tr>`}</tbody></table></div>`;
         } else if (sub === 'factors') {
           const plain = v => String(+(+v).toFixed(4));
-          const byFuel = {};
-          erFuelRows.forEach(r => { byFuel[r.fuelKey] = (byFuel[r.fuelKey] || 0) + (+r.amount || 0); });
+          // faktörler satırın hesaplandığı kural sürümünden (dönem içinde sürüm değiştiyse sürümüyle ayrı satır)
+          const byFuel = new Map();
+          erFuelRows.forEach(r => { const k = `${r.fuelKey}|${r.version}`, g = byFuel.get(k) || { ...r, amount: 0 }; g.amount += +r.amount || 0; byFuel.set(k, g); });
+          const many = new Set(erFuelRows.map(r => r.version)).size > 1;
           const gases = [['ch4', 'CH<sub>4</sub>'], ['co2', 'CO<sub>2</sub>'], ['n2o', 'N<sub>2</sub>O']];
-          const rows = Object.entries(byFuel).flatMap(([fk, amt]) => gases.map(([gk, gl]) => {
-            const ef = EF_TABLE[fk] || {};
-            return `<tr><td>${esc(ef.label || fk)}</td><td>${plain(amt)}</td><td>${gl}</td><td>Default</td><td>${ef[gk] ?? ''}</td></tr>`;
+          const rows = [...byFuel.values()].flatMap(g => gases.map(([gk, gl]) => {
+            const ef = g.factors?.fuels?.[g.fuelKey] || {};
+            return `<tr><td>${esc(g.label)}</td><td>${plain(g.amount)}</td><td>${gl}</td><td>Default${many ? ` (${esc(g.version)})` : ''}</td><td>${ef[gk] ?? ''}</td></tr>`;
           })).join('');
           content = `<div class="er-res"><table class="grid compact cells">
               <thead><tr><th class="nosort">Fuel Type</th><th class="nosort">Amount<br>[m tonnes]</th><th class="nosort">GHG</th><th class="nosort">Emission factors</th><th class="nosort">EF Value [gGHG/gFuel]</th></tr></thead>
@@ -8802,16 +8650,9 @@ async function renderEmissionReportDetail(id, tab) {
             mrv: { ch4: +x.mrvGas?.ch4 || 0, co2: +x.mrvGas?.co2 || 0, n2o: +x.mrvGas?.n2o || 0, co2e: +x.mrv || 0 },
             ets: { ch4: +x.etsGas?.ch4 || 0, co2: +x.etsGas?.co2 || 0, n2o: +x.etsGas?.n2o || 0, co2e: +x.ets || 0 } })));
           const fromAnnual = annualRows.length > 0;
-          const yr = +report.period;
-          const phase = yr < 2024 ? 0 : yr === 2024 ? 0.40 : yr === 2025 ? 0.70 : 1;
-          const nonCo2 = yr >= 2026 ? 1 : 0;
-          const gas = r => {
-            if (reg === 'mrv') return { ch4: r.ch4, co2: r.co2, n2o: r.n2o, co2e: r.co2e };
-            const f = (CAT_FACTOR[r.category] ?? 1) * phase;
-            return { ch4: r.ch4 * f * nonCo2, co2: r.co2 * f, n2o: r.n2o * f * nonCo2, co2e: (r.co2 + nonCo2 * (r.ch4 * GWP.ch4 + r.n2o * GWP.n2o)) * f };
-          };
+          // sefer satırlarında da MRV / ETS gazları sunucunun hesabı (kapsam, geçiş oranı, CH₄–N₂O yılı, buz: kural sürümünden)
           const base = fromAnnual ? annualRows.filter(r => reg === 'mrv' || r.own) : erFuelRows;
-          const val = fromAnnual ? r => r[reg] : gas;
+          const val = r => r[reg];
           const sum = rows => rows.reduce((a, r) => { const v = val(r); a.ch4 += v.ch4; a.co2 += v.co2; a.n2o += v.n2o; a.co2e += v.co2e; return a; }, { ch4: 0, co2: 0, n2o: 0, co2e: 0 });
           const by = cat => sum(base.filter(r => r.category === cat));
           const line = (label, t) => `<tr><td class="k">${label}</td><td>${num(t.ch4)}</td><td>${num(t.co2)}</td><td>${num(t.n2o)}</td><td>${num(t.co2e)}</td></tr>`;
@@ -9046,7 +8887,7 @@ async function renderEmissionReportDetail(id, tab) {
     }
     if (d.feuCons) {
       event.stopPropagation();
-      popup(button, '<div class="item" data-go="view">View</div>', () => { const r = (report.sources || []).find(x => x.id === d.feuCons); if (r) openFeuConsumerView(r); });
+      popup(button, '<div class="item" data-go="view">View</div>', () => { const r = (report.sources || []).find(x => x.id === d.feuCons); if (r) openFeuConsumerView(r, feuParams); });
       return true;
     }
     if ('feuLoad' in d) {
@@ -9933,7 +9774,7 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');

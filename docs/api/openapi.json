@@ -14296,6 +14296,87 @@
         ]
       }
     },
+    "/api/regime-profiles/in-force": {
+      "get": {
+        "tags": [
+          "RegimeProfiles"
+        ],
+        "parameters": [
+          {
+            "name": "regime",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Regime"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimeProfileDetail"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimeProfileDetail"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegimeProfileDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Oturum yok ya da süresi doldu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bu işlem için yetkiniz yok.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Beklenmeyen hata; yanıttaki requestId ile destek ekibine bildirin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ]
+      }
+    },
     "/api/regime-profiles/{id}": {
       "get": {
         "tags": [
@@ -17128,6 +17209,19 @@
           },
           "redII": {
             "type": "boolean"
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "iceClass": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -17416,7 +17510,8 @@
         "required": [
           "mrv",
           "ets",
-          "dcs"
+          "dcs",
+          "ruleVersions"
         ],
         "type": "object",
         "properties": {
@@ -17433,6 +17528,9 @@
               "string"
             ],
             "format": "double"
+          },
+          "ruleVersions": {
+            "$ref": "#/components/schemas/RuleVersions"
           }
         }
       },
@@ -19601,6 +19699,10 @@
               "null",
               "string"
             ]
+          },
+          "redII": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

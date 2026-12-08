@@ -29,7 +29,7 @@ public sealed record VoyageView(
     bool IceClass, IReadOnlyList<VoyageFuelView> Fuels, IReadOnlyList<VoyageRecordView> Records,
     string? DeparturePortName = null, string? ArrivalPortName = null);
 
-public sealed record VoyageFuelView(string FuelKey, decimal Mass, string Category, string Machine, string? PortActivity);
+public sealed record VoyageFuelView(string FuelKey, decimal Mass, string Category, string Machine, string? PortActivity, bool RedII = false);
 
 /// <summary>Seferin bir rejimdeki hesap kaydı: kullanılan kural / yöntem sürümü ve girdinin SHA-256 özeti (KK-010).</summary>
 public sealed record VoyageRecordView(

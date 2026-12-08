@@ -309,7 +309,7 @@ public sealed partial class FleetService
             automaticRows.Concat(manualDetails).ToArray(), manualRows,
             sources.Any(voyage => voyage.DistanceNm.HasValue) ? sources.Sum(voyage => voyage.DistanceNm) : null,
             sources.Any(voyage => voyage.SeaHours.HasValue) ? sources.Sum(voyage => voyage.SeaHours) : null,
-            MrvGwp: rules.Mrv.Gwp);
+            MrvGwp: rules.Mrv.Gwp, EtsGwp: rules.Ets.Gwp);
     }
 
     private async Task<HashSet<Guid>> FindAnnualIceSourcesAsync(Guid[] sourceIds, CancellationToken token)

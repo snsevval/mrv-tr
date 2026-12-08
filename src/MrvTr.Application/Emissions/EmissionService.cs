@@ -14,7 +14,9 @@ namespace MrvTr.Application.Emissions;
 /// </summary>
 public sealed class EmissionService(MrvTrDbContext db)
 {
-    public record FuelLineRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII);
+    /// <param name="Date">Satırın faaliyet tarihi (verilirse o tarihin profili ve ETS yılı; ör. rapor ekranında her seferin kendi tarihi).</param>
+    /// <param name="IceClass">Satırın seferi buz sınıfında mı (verilmezse isteğin buz sınıfı).</param>
+    public record FuelLineRequest(string FuelKey, decimal Mass, string? Machine, string? Category, bool RedII, DateOnly? Date = null, bool? IceClass = null);
     /// <param name="Date">Faaliyetin tarihi (profil seçimi); verilmezse ETS yılının son günü, o da yoksa bugün.</param>
     public record ComputeRequest(List<FuelLineRequest> Fuels, int EtsYear, bool IceClass, DateOnly? Date = null);
 
@@ -22,8 +24,12 @@ public sealed class EmissionService(MrvTrDbContext db)
     {
         public static GasView From(LineEmission e) => new(e.Co2, e.Ch4, e.N2o, e.Co2e);
     }
-    public sealed record LineResult(GasView Mrv, GasView Ets, decimal Dcs);
-    public sealed record RuleVersions(string Mrv, string Ets, string Dcs);
+    /// <param name="RuleVersions">Satırın hesaplandığı kural sürümleri (satırların tarihleri farklıysa farklı olabilir).</param>
+    public sealed record LineResult(GasView Mrv, GasView Ets, decimal Dcs, RuleVersions RuleVersions);
+    public sealed record RuleVersions(string Mrv, string Ets, string Dcs)
+    {
+        public static RuleVersions Of(Dictionary<Regime, RegimeProfile> p) => new(p[Regime.Mrv].RuleVersion, p[Regime.Ets].RuleVersion, p[Regime.Dcs].RuleVersion);
+    }
     public sealed record ComputeResult(decimal Mrv, decimal Ets, decimal Dcs, IReadOnlyList<LineResult> Lines, RuleVersions RuleVersions);
 
     public async Task<Result<ComputeResult>> Compute(ComputeRequest req, CancellationToken token = default)
@@ -34,33 +40,43 @@ public sealed class EmissionService(MrvTrDbContext db)
         var at = req.Date ?? (req.EtsYear != 0 ? new DateOnly(req.EtsYear, 12, 31) : TurkeyTime.Today);
 
         var approved = await db.RegimeProfiles.AsNoTracking().Where(p => p.Approved).ToListAsync(token);
-        var profiles = new Dictionary<Regime, RegimeProfile>();
-        foreach (var regime in new[] { Regime.Mrv, Regime.Ets, Regime.Dcs })
+        // tarih → üç rejimin profili (satırların tarihleri farklı olabilir)
+        var cache = new Dictionary<DateOnly, Dictionary<Regime, RegimeProfile>>();
+        Result<Dictionary<Regime, RegimeProfile>> ProfilesAt(DateOnly date)
         {
-            if (FleetService.RegimeProfileAt(approved, regime, at) is not { } profile) return FleetService.RuleVersionMissing(regime, at);
-            profiles[regime] = profile;
+            if (cache.TryGetValue(date, out var found)) return found;
+            var set = new Dictionary<Regime, RegimeProfile>();
+            foreach (var regime in new[] { Regime.Mrv, Regime.Ets, Regime.Dcs })
+            {
+                if (FleetService.RegimeProfileAt(approved, regime, date) is not { } profile) return FleetService.RuleVersionMissing(regime, date);
+                set[regime] = profile;
+            }
+            return cache[date] = set;
         }
-        var (mrvRules, etsRules, dcsRules) = (profiles[Regime.Mrv].Rules(), profiles[Regime.Ets].Rules(), profiles[Regime.Dcs].Rules());
+        var main = ProfilesAt(at);
+        if (!main.IsSuccess) return main.Error!;
 
+        var results = new List<LineResult>();
+        decimal mrv = 0, ets = 0, dcs = 0;
         foreach (var f in req.Fuels)
-            if (!mrvRules.Fuels.ContainsKey(f.FuelKey))
-                return Error.Invalid($"Unknown fuel type: {f.FuelKey}");
-
-        var lines = req.Fuels.Select(f => new FuelLine(
-            f.FuelKey, f.Mass,
-            string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
-            string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!,
-            f.RedII)).ToList();
-
-        var results = lines.Select(l => new LineResult(
-            GasView.From(EmissionCalculator.Mrv(l, mrvRules)),
-            GasView.From(EmissionCalculator.EtsBreakdown(EmissionCalculator.Mrv(l, etsRules), l, year, req.IceClass, etsRules)),
-            EmissionCalculator.Mrv(l, dcsRules).Co2)).ToList();
-        return new ComputeResult(
-            EmissionCalculator.MrvTotalCo2e(lines, mrvRules),                     // tüm gazlar, CO₂e
-            EmissionCalculator.EtsTotalCo2(lines, year, req.IceClass, etsRules),  // kapsam + kademe + buz
-            EmissionCalculator.DcsTotalCo2(lines, dcsRules),                      // yalnız CO₂
-            results,
-            new RuleVersions(profiles[Regime.Mrv].RuleVersion, profiles[Regime.Ets].RuleVersion, profiles[Regime.Dcs].RuleVersion));
+        {
+            var profiles = f.Date is { } d ? ProfilesAt(d) : main;
+            if (!profiles.IsSuccess) return profiles.Error!;
+            var (mrvRules, etsRules, dcsRules) = (profiles.Value[Regime.Mrv].Rules(), profiles.Value[Regime.Ets].Rules(), profiles.Value[Regime.Dcs].Rules());
+            if (!mrvRules.Fuels.ContainsKey(f.FuelKey)) return Error.Invalid($"Unknown fuel type: {f.FuelKey}");
+            var line = new FuelLine(f.FuelKey, f.Mass, string.IsNullOrWhiteSpace(f.Machine) ? "Not applicable" : f.Machine!,
+                string.IsNullOrWhiteSpace(f.Category) ? "EU–EU" : f.Category!, f.RedII);
+            var lineYear = f.Date?.Year ?? year;
+            var result = new LineResult(
+                GasView.From(EmissionCalculator.Mrv(line, mrvRules)),
+                GasView.From(EmissionCalculator.EtsBreakdown(EmissionCalculator.Mrv(line, etsRules), line, lineYear, f.IceClass ?? req.IceClass, etsRules)),
+                EmissionCalculator.Mrv(line, dcsRules).Co2,
+                RuleVersions.Of(profiles.Value));
+            results.Add(result);
+            mrv += result.Mrv.Co2e;      // tüm gazlar, CO₂e
+            ets += result.Ets.Co2e;      // kapsam + kademe + buz
+            dcs += result.Dcs;           // yalnız CO₂
+        }
+        return new ComputeResult(mrv, ets, dcs, results, RuleVersions.Of(main.Value));
     }
 }

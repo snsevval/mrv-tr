@@ -31,6 +31,7 @@ export const TR_PATTERNS = [
   [/^Port emissions are reported only for ports in the EEA; (.+) is outside the EEA\.$/, a => `Liman emisyonu yalnız AEA limanları için raporlanır; ${a} AEA dışında.`],
   // kural profilleri
   [/^There is no approved rule version for (MRV|ETS|DCS) on ([\d.]+); no calculation was made\.$/, (r, d) => `${d} tarihi için onaylı ${r} kural sürümü yok; hesap yapılmadı.`],
+  [/^Rule versions: (.+)$/, v => `Kural sürümleri: ${v}`],
   [/^The rule version name (.+) is already used\.$/, a => `${a} kural sürümü adı zaten kullanılıyor.`],
   [/^Another approved (MRV|ETS|DCS) rule version is valid from ([\d.]+); only one version can be in force on a date\.$/, (r, d) => `${d} tarihinden geçerli başka bir onaylı ${r} kural sürümü var; bir tarihte yalnız bir sürüm yürürlükte olabilir.`],
   [/^(\w+): emission factors must be between 0 and 10 t per t of fuel \(CH₄ and N₂O at most 1\)\.$/, a => `${a}: emisyon faktörleri 0 ile 10 t / t yakıt arasında olmalıdır (CH₄ ve N₂O en çok 1).`],

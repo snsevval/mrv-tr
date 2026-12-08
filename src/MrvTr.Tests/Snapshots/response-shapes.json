@@ -296,6 +296,9 @@
     "items[].discriminateIce": "boolean",
     "items[].distanceNm": "number",
     "items[].emissionReportStatus": "string",
+    "items[].etsGwp": "object",
+    "items[].etsGwp.ch4": "number",
+    "items[].etsGwp.n2o": "number",
     "items[].excludedSourceKeys": "array",
     "items[].fromDate": "string",
     "items[].id": "string",
@@ -370,6 +373,7 @@
     "voyages[].fuels[].machine": "string",
     "voyages[].fuels[].mass": "number",
     "voyages[].fuels[].portActivity": "null",
+    "voyages[].fuels[].redII": "boolean",
     "voyages[].iceClass": "boolean",
     "voyages[].id": "string",
     "voyages[].portActivity": "null",
@@ -575,6 +579,9 @@
     "profiles[].validFrom": "string",
     "profiles[].validTo": "null",
     "profiles[].version": "number"
+  },
+  "dogrulayici GET api/regime-profiles/in-force": {
+    "(status)": "422"
   },
   "dogrulayici GET api/regime-profiles/{id}": {
     "(root)": "object",
@@ -932,6 +939,9 @@
     "profiles[].validFrom": "string",
     "profiles[].validTo": "null",
     "profiles[].version": "number"
+  },
+  "idare GET api/regime-profiles/in-force": {
+    "(status)": "422"
   },
   "idare GET api/regime-profiles/{id}": {
     "(root)": "object",
@@ -1391,6 +1401,9 @@
     "items[].discriminateIce": "boolean",
     "items[].distanceNm": "number",
     "items[].emissionReportStatus": "string",
+    "items[].etsGwp": "object",
+    "items[].etsGwp.ch4": "number",
+    "items[].etsGwp.n2o": "number",
     "items[].excludedSourceKeys": "array",
     "items[].fromDate": "string",
     "items[].id": "string",
@@ -1465,6 +1478,7 @@
     "voyages[].fuels[].machine": "string",
     "voyages[].fuels[].mass": "number",
     "voyages[].fuels[].portActivity": "null",
+    "voyages[].fuels[].redII": "boolean",
     "voyages[].iceClass": "boolean",
     "voyages[].id": "string",
     "voyages[].portActivity": "null",
@@ -1669,6 +1683,9 @@
     "profiles[].validFrom": "string",
     "profiles[].validTo": "null",
     "profiles[].version": "number"
+  },
+  "sirket GET api/regime-profiles/in-force": {
+    "(status)": "422"
   },
   "sirket GET api/regime-profiles/{id}": {
     "(root)": "object",
@@ -2592,6 +2609,9 @@
     "profiles[].validFrom": "string",
     "profiles[].validTo": "null",
     "profiles[].version": "number"
+  },
+  "sistem GET api/regime-profiles/in-force": {
+    "(status)": "422"
   },
   "sistem GET api/regime-profiles/{id}": {
     "(root)": "object",

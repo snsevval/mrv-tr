@@ -159,6 +159,22 @@ public class RegimeProfileTests(PostgresApiFactory factory) : IClassFixture<Post
         Assert.Equal("ETS-2030.1", body.GetProperty("ruleVersions").GetProperty("ets").GetString());
         Assert.Equal(EmissionCalculator.Mrv(line).Co2, body.GetProperty("lines")[0].GetProperty("mrv").GetProperty("co2").GetDecimal());
 
+        // rapor ekranı: her satır kendi tarihinin sürümüyle ve kendi seferinin buz sınıfıyla hesaplanır; satırın sürümü yanıtta
+        var mixed = System.Text.Json.JsonDocument.Parse(await (await client.PostAsJsonAsync("/api/emissions/compute", new
+        {
+            fuels = new object[]
+            {
+                new { fuelKey = "HFO", mass = 100m, category = "non-EU→EU", date = "2029-05-01" },
+                new { fuelKey = "HFO", mass = 100m, category = "non-EU→EU", date = "2030-05-01" },
+                new { fuelKey = "HFO", mass = 100m, category = "non-EU→EU", date = "2030-05-01", iceClass = true },
+            },
+            etsYear = 2030, iceClass = false,
+        })).Content.ReadAsStringAsync()).RootElement.GetProperty("lines");
+        Assert.NotEqual("ETS-2030.1", mixed[0].GetProperty("ruleVersions").GetProperty("ets").GetString());
+        Assert.Equal("ETS-2030.1", mixed[1].GetProperty("ruleVersions").GetProperty("ets").GetString());
+        Assert.Equal(previewBefore, mixed[0].GetProperty("ets").GetProperty("co2e").GetDecimal());
+        Assert.Equal(EmissionCalculator.EtsTotalCo2([line], 2030, true) * 2, mixed[2].GetProperty("ets").GetProperty("co2e").GetDecimal());
+
         // kural sürümü olmayan tarih (AB MRV 2018'de başladı): hesap yapılmaz, sefer kaydedilmez
         var old = await client.PostAsJsonAsync("/api/fleet/ships/9308182/voyages", Voyage("2017-06-01"));
         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, old.StatusCode);

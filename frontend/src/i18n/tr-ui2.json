@@ -122,5 +122,6 @@
   "New": "Yeni",
   "The rule profiles could not be loaded.": "Kural profilleri yüklenemedi.",
   "The draft could not be created.": "Taslak oluşturulamadı.",
-  "The action could not be completed.": "İşlem tamamlanamadı."
+  "The action could not be completed.": "İşlem tamamlanamadı.",
+  "The emissions could not be calculated.": "Emisyonlar hesaplanamadı."
 }

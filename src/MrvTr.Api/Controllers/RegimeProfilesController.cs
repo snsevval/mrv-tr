@@ -19,6 +19,11 @@ public class RegimeProfilesController(ActorResolver actors, RegimeProfileService
     public Task<ActionResult<RegimeProfileList>> List(Regime? regime, CancellationToken token) =>
         this.Typed(actors, a => service.ListAsync(a, regime, token));
 
+    /// <summary>Bir tarihte yürürlükteki sürüm ve değerleri (ekranların hesap değerleri buradan; tarih verilmezse bugün).</summary>
+    [HttpGet("api/regime-profiles/in-force")]
+    public Task<ActionResult<RegimeProfileDetail>> InForce(Regime regime, DateOnly? date, CancellationToken token) =>
+        this.Typed(actors, a => service.InForceAsync(a, regime, date, token));
+
     [HttpGet("api/regime-profiles/{id:guid}")]
     public Task<ActionResult<RegimeProfileDetail>> Get(Guid id, CancellationToken token) =>
         this.Typed(actors, a => service.GetAsync(a, id, token));

@@ -924,7 +924,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             records.Where(c => c.VoyageId == v.Id).OrderByDescending(c => c.ComputedAt)
                 .Select(c => c.InputSnapshot.Payload).FirstOrDefault() is { } payload
                 && JsonSerializer.Deserialize<AnnualSourceInput>(payload, AnnualJson)?.IceClass == true,
-            [.. v.FuelEntries.Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity))],
+            [.. v.FuelEntries.Select(f => new VoyageFuelView(f.FuelKey, f.Mass, f.Category, f.Machine, f.PortActivity ?? v.PortActivity, f.RedII))],
             [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
                 c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
                 c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))],

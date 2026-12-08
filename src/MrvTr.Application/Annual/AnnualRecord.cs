@@ -48,7 +48,7 @@ public record AnnualDetails(
     AnnualMeasurements? Measurements = null, string[]? ExcludedSourceKeys = null,
     AnnualTotalsOverrides? TotalsOverrides = null, bool? AutomaticFill = null,
     string? EmissionReportStatus = null, string? Company = null, bool ReadOnly = false,
-    EmissionCalculator.Gwp? MrvGwp = null);
+    EmissionCalculator.Gwp? MrvGwp = null, EmissionCalculator.Gwp? EtsGwp = null);
 
 /// <summary>Raporun yıllık kayıttan aldığı göstergeler.</summary>
 public record AnnualReportFigures(decimal? Total, decimal? DistanceNm, decimal? SeaHours, decimal FuelConsumption, int SourceVoyages);

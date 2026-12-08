@@ -905,11 +905,18 @@ export const api = {
 
   // Durumsuz emisyon hesabı (MRV/ETS/DCS) — rapor Böl.4
   async computeEmissions(
-    fuels: VoyageFuel[],
+    fuels: (VoyageFuel & { date?: string; iceClass?: boolean })[],
     etsYear: number,
     iceClass: boolean,
+    date?: string,
   ): Promise<EmissionResult> {
-    return ok<EmissionResult>(await fetch('/api/emissions/compute', jsonPost({ fuels, etsYear, iceClass })))
+    return ok<EmissionResult>(await fetch('/api/emissions/compute', jsonPost({ fuels, etsYear, iceClass, date })))
+  },
+  /** Bir tarihte yürürlükteki kural sürümü ve değerleri (ekran katsayı tablosu tutmaz) */
+  async ruleProfileInForce(regime: string, date?: string): Promise<RegimeProfileDetail> {
+    const p = new URLSearchParams({ regime })
+    if (date) p.set('date', date)
+    return ok(await fetch(`/api/regime-profiles/in-force?${p}`, opts))
   },
 
   // Liman sözlüğü: koda ya da ada göre arama (en çok 30), ülkeler
@@ -1108,10 +1115,15 @@ export const api = {
   },
 }
 
+export interface GasResult { co2: number; ch4: number; n2o: number; co2e: number }
+export interface RuleVersions { mrv: string; ets: string; dcs: string }
+/** Sunucunun hesabı: faaliyet tarihinde yürürlükteki kural sürümünün değerleriyle (satır satır gaz kırılımı) */
 export interface EmissionResult {
   mrv: number
   ets: number
   dcs: number
+  lines: { mrv: GasResult; ets: GasResult; dcs: number; ruleVersions: RuleVersions }[]
+  ruleVersions: RuleVersions
 }
 
 export const WORKSPACE_TR: Record<Workspace, string> = {

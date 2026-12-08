@@ -68,7 +68,7 @@ public class AnnualRecordFormatTests
 
         string[] expectedTop = ["period", "fromDate", "toDate", "partial", "discriminateIce", "sourceIds", "rows", "manualRows",
             "distanceNm", "seaHours", "id", "recordedAt", "measurements", "excludedSourceKeys", "totalsOverrides", "automaticFill",
-            "emissionReportStatus", "company", "readOnly", "mrvGwp"];   // mrvGwp: kaydın hesaplandığı MRV profilinin GWP'si (eklendi)
+            "emissionReportStatus", "company", "readOnly", "mrvGwp", "etsGwp"];   // mrvGwp: kaydın hesaplandığı MRV profilinin GWP'si (eklendi)
         string[] expectedRow = ["fuelKey", "amount", "sourceClass", "category", "activity", "report", "sourceType", "sourceName",
             "diff", "ef", "mrv", "ets", "dcs", "manual", "mrvGas", "etsGas", "sourceKey"];
         Assert.True(top.SetEquals(expectedTop), "Kayıt alanları değişti: " + string.Join(", ", top.Except(expectedTop).Concat(expectedTop.Except(top))));

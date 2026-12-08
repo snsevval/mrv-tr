@@ -80,6 +80,15 @@ public sealed class RegimeProfileService(MrvTrDbContext db)
             Admin(actor) && p.Status == ProfileStatus.PendingApproval && !mine);
     }
 
+    /// <summary>Bir tarihte yürürlükteki onaylı sürüm (ekranlar hesap değerlerini buradan alır; kendi katsayı tablosu tutmaz).</summary>
+    public async Task<Result<RegimeProfileDetail>> InForceAsync(Actor actor, Regime regime, DateOnly? date, CancellationToken token)
+    {
+        var at = date ?? TurkeyTime.Today;
+        var approved = await db.RegimeProfiles.AsNoTracking().Where(p => p.Approved).ToListAsync(token);
+        if (Fleet.FleetService.RegimeProfileAt(approved, regime, at) is not { } p) return Fleet.FleetService.RuleVersionMissing(regime, at);
+        return await GetAsync(actor, p.Id, token);
+    }
+
     /// <summary>Yeni taslak: bugün yürürlükteki sürümün kopyası (değerler, GWP, kaynak); sürüm numarası bir artar.</summary>
     public async Task<Result<RegimeProfileDetail>> CreateDraftAsync(Actor actor, CreateProfileRequest req, CancellationToken token)
     {
