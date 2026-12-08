@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* index.html THETIS-MRV prototipinden BİREBİR taşındı. Görsel/davranış 1:1. */
-import { api } from '../api'
+import { api, OFFLINE_MESSAGE } from '../api'
 import { pdfTable, pdfFromHtml, pdfFromElement } from './pdf.js'
 import { t as i18n, originalText, sameText, toOriginal } from './i18n.js'
 
@@ -1525,7 +1525,8 @@ const cfgPayload = c => ({ ref: c.id, nature: c.nature, number: c.number, name: 
 async function loadCfgCompanies() {
   if (CURRENT_ME?.workspace !== 'Sirket') { CFG_COMPANIES = []; CFG_CAN_WRITE = false; return; }
   const fetchAll = async () => { const r = await api.configCompanies(); CFG_COMPANIES = r.companies || []; CFG_CAN_WRITE = !!r.canWrite; };
-  try { await fetchAll(); } catch (e) { CFG_COMPANIES = []; return; }
+  try { await fetchAll(); dataWarning('companies', null); }
+  catch (e) { CFG_COMPANIES = []; dataWarning('companies', `The companies could not be loaded: ${(e && e.message) || e}`); return; }
   let local = []; try { local = JSON.parse(localStorage.getItem(cfgKey()) || '[]'); } catch (e) { local = []; }
   if (local.length && CFG_CAN_WRITE) {
     try {
@@ -9999,8 +10000,42 @@ async function loadRealShips(me) {
     SHIPS.length = 0;
     list.forEach(x => SHIPS.push(x));
     if (me.workspace === 'Sirket' || me.workspace === 'Dogrulayici') await applyReportStatuses();
-  } catch (e) { /* backend erişilemezse prototip verisi kalsın */ }
+    SHIPS_FROM_SERVER = true;
+    dataWarning('ships', null);
+  } catch (e) {
+    // gerçek oturumda prototip gemiler gösterilmez: sunucudan hiç yüklenemediyse liste boş kalır; daha önce yüklenmişse son
+    // gerçek veri kalır. Her iki durumda neden yüklenemediği her ekranda söylenir
+    if (!SHIPS_FROM_SERVER) { SHIPS.length = 0; FORMER_SHIPS = []; }
+    dataWarning('ships', `The fleet could not be loaded: ${(e && e.message) || e}`);
+  }
 }
+let SHIPS_FROM_SERVER = false;   // SHIPS bu oturumda sunucudan en az bir kez yüklendi mi (yüklenmediyse prototip değil boş)
+
+// Veri uyarısı bandı: sunucuya ulaşılamıyor ya da bir liste yüklenemedi — ekran sessizce eski / prototip veriyle devam etmez.
+// "Try again" verileri sunucudan yeniden yükler; sunucu yanıt verince ulaşılamama uyarısı kendiliğinden kalkar.
+const DATA_WARNINGS = new Map();
+function dataWarning(key, message) {
+  if (message) DATA_WARNINGS.set(key, message); else DATA_WARNINGS.delete(key);
+  let band = document.getElementById('dataWarnBand');
+  if (!DATA_WARNINGS.size) { band?.remove(); return; }
+  if (!band) {
+    band = document.createElement('div');
+    band.id = 'dataWarnBand';
+    band.className = 'data-warn-band';
+    band.setAttribute('role', 'alert');
+    document.body.prepend(band);
+  }
+  const texts = DATA_WARNINGS.has('offline') ? [DATA_WARNINGS.get('offline')] : [...DATA_WARNINGS.values()];
+  band.innerHTML = `<b>⚠ Warning!</b> <span>${texts.map(esc).join(' ')}</span> <button type="button" class="btn" data-warn-retry>Try again</button>`;
+  $('[data-warn-retry]', band).onclick = async () => {
+    const button = $('[data-warn-retry]', band);
+    button.disabled = true;
+    try { if (CURRENT_ME) { await loadCfgCompanies(); await loadRealShips(CURRENT_ME); } route(); }
+    finally { if (button.isConnected) button.disabled = false; }
+  };
+}
+window.addEventListener('mrv:offline', () => dataWarning('offline', OFFLINE_MESSAGE));
+window.addEventListener('mrv:online', () => dataWarning('offline', null));
 
 // Filodan çıkarılmış gemiler: işlenmiş veriler "In Fleet = No" filtresiyle görüntülenir (THETIS)
 let FORMER_SHIPS = [];

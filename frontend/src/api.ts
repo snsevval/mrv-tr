@@ -3,8 +3,25 @@
 // Modül içindeki tüm çağrılar bu sarmalayıcıdan geçer: oturum düşünce (401) arayüze haber verilir (H77).
 // Giriş, oturum sorgusu, kayıt ve parola kurtarma uçları hariç (orada 401 beklenen bir yanıttır).
 const PUBLIC_API = /\/api\/(auth\/(me|login|logout|forgot-password|forgot-username|reset-password)|registration)/
+// Sunucuya ulaşılamıyor (ağ hatası ya da önündeki vekil sunucunun 502/503/504'ü): arayüz sessizce eski / prototip veriyle devam
+// etmez, her ekranda uyarı gösterir (mrv:offline); ilk başarılı yanıtta uyarı kalkar (mrv:online).
+export const OFFLINE_MESSAGE = 'The server could not be reached. Check your connection and try again; the data on the screen may be out of date.'
+let offline = false
+function setOffline(value: boolean) {
+  if (offline === value) return
+  offline = value
+  window.dispatchEvent(new Event(value ? 'mrv:offline' : 'mrv:online'))
+}
 async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const r = await window.fetch(input, init)
+  let r: Response
+  try {
+    r = await window.fetch(input, init)
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw e
+    setOffline(true)
+    throw Object.assign(new Error(OFFLINE_MESSAGE), { status: 0, offline: true })
+  }
+  setOffline([502, 503, 504].includes(r.status))
   if (r.status === 401) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (!PUBLIC_API.test(url)) window.dispatchEvent(new Event('mrv:unauthorized'))

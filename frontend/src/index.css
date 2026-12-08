@@ -2419,3 +2419,7 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .voyage-correction-dialog .voyage-form-field input { width: 100%; }
 .voyage-correction-note { color: #555; font-size: 12px; margin: 8px 0 0; }
 .voyage-amount-unknown { color: #a15c00; font-style: italic; }
+/* Sunucuya ulaşılamıyor / liste yüklenemedi: her ekranda görünen uyarı (sessizce eski ya da prototip veri gösterilmez) */
+.data-warn-band { position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+  background: #fff4e0; border-bottom: 2px solid #e0a030; color: #5a3b00; font-size: 13px; }
+.data-warn-band span { flex: 1; }

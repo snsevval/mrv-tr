@@ -146,5 +146,7 @@
   "You are a preparer: you can prepare the data and the drafts. Submitting and the other binding steps are taken by an approver or the administrator of your organisation.": "Hazırlayıcısınız: verileri ve taslakları hazırlayabilirsiniz. Gönderme ve diğer bağlayıcı adımları onaylayıcı ya da kurumunuzun yöneticisi atar.",
   "Only an approver or the administrator of your organisation can take this step. Preparers can prepare the data and the drafts.": "Bu adımı yalnız onaylayıcı ya da kurumunuzun yöneticisi atabilir. Hazırlayıcılar verileri ve taslakları hazırlar.",
   "Only the administrator of your organisation can change the role of another user.": "Başka bir kullanıcının rolünü yalnız kurumunuzun yöneticisi değiştirebilir.",
-  "Choose the role Preparer, Approver or Read only.": "Rol olarak Hazırlayıcı, Onaylayıcı ya da Salt okuyucu seçin."
+  "Choose the role Preparer, Approver or Read only.": "Rol olarak Hazırlayıcı, Onaylayıcı ya da Salt okuyucu seçin.",
+  "The server could not be reached. Check your connection and try again; the data on the screen may be out of date.": "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip yeniden deneyin; ekrandaki veriler güncel olmayabilir.",
+  "Try again": "Yeniden dene"
 }
