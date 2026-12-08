@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<AccreditationService>();
         services.AddScoped<PartnershipService>();
         services.AddScoped<AdminUserService>();
+        services.AddScoped<RegimeProfileService>();
         services.AddScoped<FlagStateService>();
         services.AddScoped<MessageService>();
         services.AddScoped<EmissionService>();

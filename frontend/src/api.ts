@@ -299,6 +299,18 @@ export interface VoyageInput {
   iceClass: boolean
   fuels: VoyageFuel[]
 }
+/** Kural profili sürümü */
+export interface RegimeProfileSummary {
+  id: string; regime: string; version: number; ruleVersion: string
+  state: 'Draft' | 'PendingApproval' | 'Rejected' | 'Scheduled' | 'InForce' | 'Superseded'
+  validFrom: string; validTo: string | null; preparedBy: string | null; preparedAt: string | null; approvedBy: string | null; approvedAt: string | null
+  rejectReason: string | null; legalBasis: string | null; factorSource: string; methodVersion: string
+}
+export interface RegimeProfileParameters {
+  fuels: Record<string, { label: string; co2: number; ch4: number; n2o: number; methane: boolean }>
+  methaneSlip: Record<string, number>; coverage: Record<string, number>; phaseIn: Record<string, number>; nonCo2FromYear: number; iceFactor: number
+}
+export interface RegimeProfileDetail { profile: RegimeProfileSummary; gwpCh4: number; gwpN2o: number; parameters: RegimeProfileParameters; canEdit: boolean; canApprove: boolean }
 /** Liman sözlüğü (UN/LOCODE) */
 export interface PortEntry { locode: string; name: string; countryCode: string; country: string; isEea: boolean; latitude: number | null; longitude: number | null }
 export interface PortCountry { code: string; name: string; isEea: boolean }
@@ -670,6 +682,29 @@ export const api = {
   },
   async announce(body: { text: string, level: string, audience: string }): Promise<{ id: string, recipients: number }> {
     return ok(await fetch('/api/admin/announcements', jsonPost(body)))
+  },
+  // Kural profilleri (rejim profili sürümleri): okuma herkese, taslak / onay sistem yönetimine
+  async regimeProfiles(regime?: string): Promise<{ profiles: RegimeProfileSummary[] }> {
+    return ok(await fetch(`/api/regime-profiles${regime ? `?regime=${encodeURIComponent(regime)}` : ''}`, opts))
+  },
+  async regimeProfile(id: string): Promise<RegimeProfileDetail> {
+    return ok(await fetch(`/api/regime-profiles/${encodeURIComponent(id)}`, opts))
+  },
+  async createRegimeProfile(regime: string): Promise<RegimeProfileDetail> {
+    return ok(await fetch('/api/admin/regime-profiles', jsonPost({ regime })))
+  },
+  async updateRegimeProfile(id: string, body: Record<string, unknown>): Promise<RegimeProfileDetail> {
+    return ok(await fetch(`/api/admin/regime-profiles/${encodeURIComponent(id)}`, { ...jsonPost(body), method: 'PUT' }))
+  },
+  async regimeProfileAction(id: string, action: 'submit' | 'approve' | 'reject', reason?: string): Promise<RegimeProfileDetail> {
+    return ok(await fetch(`/api/admin/regime-profiles/${encodeURIComponent(id)}/${action}`, jsonPost(action === 'reject' ? { reason } : {})))
+  },
+  async regimeProfileDiff(id: string): Promise<{ baseId: string | null; baseRuleVersion: string | null; changes: { parameter: string; old: string | null; new: string | null }[] }> {
+    return ok(await fetch(`/api/admin/regime-profiles/${encodeURIComponent(id)}/diff`, opts))
+  },
+  async regimeProfileImpact(id: string): Promise<{ voyages: number; draftReports: number; lockedReports: number;
+    reports: { id: string; ship: string; period: number; regime: string; status: string; locked: boolean }[] }> {
+    return ok(await fetch(`/api/admin/regime-profiles/${encodeURIComponent(id)}/impact`, opts))
   },
   async adminAccreditations(): Promise<{ accreditations: AdminAccreditation[] }> {
     return ok<{ accreditations: AdminAccreditation[] }>(await fetch('/api/admin/accreditations', opts))

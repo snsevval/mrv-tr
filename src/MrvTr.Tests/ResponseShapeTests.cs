@@ -90,13 +90,14 @@ public partial class ResponseShapeTests(PostgresApiFactory factory) : IClassFixt
         });
         var events = J(await sirket.GetStringAsync($"/api/emission-reports/{reportId}")).GetProperty("events");
         var adminUserId = J(await (await LoginAsync("sistem")).GetStringAsync("/api/admin/users")).GetProperty("users")[0].GetProperty("id").GetString()!;
+        var ruleProfileId = J(await (await LoginAsync("sistem")).GetStringAsync("/api/regime-profiles")).GetProperty("profiles")[0].GetProperty("id").GetString()!;
 
         return new()
         {
             ["reports"] = reportId, ["plans"] = plan.GetProperty("id").GetString()!, ["imo"] = "9308182",
             ["eventId"] = events[events.GetArrayLength() - 1].GetProperty("id").GetString()!,
             ["partnerships"] = partnership.GetProperty("id").GetString()!, ["verifierId"] = verifierId, ["users"] = adminUserId,
-            ["companyRef"] = company.GetProperty("id").GetString()!,
+            ["companyRef"] = company.GetProperty("id").GetString()!, ["ruleProfiles"] = ruleProfileId,
         };
     }
 
@@ -110,6 +111,7 @@ public partial class ResponseShapeTests(PostgresApiFactory factory) : IClassFixt
         (var r, "id") when r.StartsWith("api/monitoring-plans/") => data["plans"],
         (var r, "id") when r.StartsWith("api/partnerships/") => data["partnerships"],
         (var r, "id") when r.StartsWith("api/admin/users/") => data["users"],
+        (var r, "id") when r.StartsWith("api/admin/regime-profiles/") || r.StartsWith("api/regime-profiles/") => data["ruleProfiles"],
         _ => null,
     };
 

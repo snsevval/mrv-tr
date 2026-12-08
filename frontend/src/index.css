@@ -2389,3 +2389,28 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .lg-expired { margin: 0 0 10px; padding: 8px 12px; border-left: 4px solid #e0a800; background: #fff8e1; color: #5a4300; font-size: 13px; }
 .ses-warn p { margin: 6px 0; }
 .ses-left { font-size: 26px; font-weight: 700; color: #013f5e; letter-spacing: 1px; }
+
+/* Kural profilleri (sistem yönetimi) */
+.rp-page .rp-lead, .rp-page .rp-note { color: #555; max-width: 900px; }
+.rp-page .rp-new { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+.rp-page .rp-meta { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 8px 0 14px; }
+.rp-page .rp-meta dt { font-weight: 600; font-size: 12px; color: #555; }
+.rp-page .rp-meta dd { margin: 0; }
+.rp-page .rp-form { display: grid; grid-template-columns: 160px minmax(0, 420px); gap: 8px 12px; align-items: center; margin-bottom: 14px; }
+.rp-page .rp-tables { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.rp-page .rp-tables table, .rp-page .rp-fuels { width: auto; }
+.rp-page caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.rp-page table input[type=number] { width: 110px; }
+.rp-page .rp-actions { display: flex; gap: 8px; margin-top: 12px; }
+.rp-page .rp-diff td:last-child { color: #8a1c1c; }
+.rp-page .rp-state { white-space: nowrap; }
+.rp-page tr.rp-inforce .rp-state { font-weight: 600; color: #1d6b2f; }
+@media (max-width: 600px) { .rp-page .rp-form { grid-template-columns: 1fr; } }
+/* kural profili tabloları: içerik genişliğinde, sıkı satırlar */
+.rp-page .rp-tables .cfg-grid, .rp-page .rp-fuels, .rp-page .rp-diff { width: auto; table-layout: auto; margin-top: 0; }
+.rp-page .cfg-grid th, .rp-page .cfg-grid td { padding: 6px 12px; height: auto; white-space: nowrap; }
+.rp-page .cfg-grid th:first-child, .rp-page .cfg-grid td:first-child { width: auto; }
+.rp-page .rp-tables .cfg-grid tbody th { text-align: left; }
+.rp-page .rp-tables .cfg-grid td, .rp-page .rp-fuels td { text-align: right; }
+.rp-page .rp-diff { margin-bottom: 10px; }
+.rp-page h3 { margin: 16px 0 6px; font-size: 15px; }

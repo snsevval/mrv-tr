@@ -2566,6 +2566,120 @@ ${FS_ACT[act][0]}`)) return;
 }
 
 // ---- Sistem yöneticisi: akreditasyon onayı (NAB'a danışarak durum belirler) ----
+/* ---- Kural profilleri (sistem yönetimi): hesap değerlerinin sürümleri, iki kişili onay (rapor Ek A.5) ---- */
+const RP_STATE = { Draft: 'Draft', PendingApproval: 'Pending approval', Rejected: 'Rejected', Scheduled: 'Approved (not yet in force)', InForce: 'In force', Superseded: 'Superseded' };
+const RP_REGIME = { Mrv: 'MRV', Ets: 'ETS', Dcs: 'DCS' };
+const rpDate = d => d ? fmtDMY(String(d).slice(0, 10)) : '—';
+// karşılaştırmadaki parametre adı okunur biçimde ("coverage.non-EU→EU" → "Coverage rate: non-EU→EU")
+function rpParamLabel(key) {
+  const [group, ...rest] = key.split('.'), name = rest.join('.');
+  if (group === 'gwp') return `GWP ${name === 'CH4' ? 'CH₄' : 'N₂O'}`;
+  if (group === 'fuels') { const [fuel, part] = [rest[0], rest[1]]; return part === 'label' ? `Fuel name: ${fuel}` : `Emission factor: ${fuel} ${part.replace('2', '₂').replace('4', '₄')}`; }
+  if (group === 'coverage') return `Coverage rate: ${name}`;
+  if (group === 'methaneSlip') return `Methane slip: ${name}`;
+  if (group === 'phaseIn') return `ETS phase-in rate ${name}`;
+  return { nonCo2FromYear: 'CH₄ and N₂O included in ETS from', iceFactor: 'Ice class factor', validFrom: 'Valid from' }[key] || key;
+}
+async function renderRuleProfiles() {
+  $('#view').innerHTML = `<section class="detail cfg rp-page"><h2 class="pub-title">Rule profiles</h2>
+    <p class="rp-lead">The emission factors, coverage rates, ETS phase-in rates and GWP values used in the calculations. A new version is prepared from
+      the version in force, approved by a second system administrator and applies from its valid-from date; past calculations do not change.</p>
+    <div class="rp-new"><label for="rpRegime">Regime</label><select id="rpRegime"><option value="Mrv">MRV</option><option value="Ets">ETS</option><option value="Dcs">DCS</option></select>
+      <button type="button" class="btn" id="rpCreate">New draft</button></div>
+    <div id="rpList"><p role="status">Loading…</p></div></section>`;
+  $('#rpCreate').onclick = async () => {
+    try { const d = await api.createRegimeProfile($('#rpRegime').value); location.hash = `#private/ruleprofiles/${d.profile.id}`; }
+    catch (e) { toast(e?.message || 'The draft could not be created.'); }
+  };
+  let list;
+  try { list = (await api.regimeProfiles()).profiles; }
+  catch (e) { $('#rpList').innerHTML = `<p role="alert">${esc(e?.message || 'The rule profiles could not be loaded.')}</p>`; return; }
+  const box = $('#rpList'); if (!box) return;
+  box.innerHTML = `<table class="grid cfg-grid rp-grid"><thead><tr><th>Regime</th><th>Version</th><th>Rule version</th><th>Status</th><th>Valid from</th>
+      <th>Prepared by</th><th>Approved by</th><th></th></tr></thead>
+    <tbody>${list.length ? list.map(p => `<tr class="rp-${p.state.toLowerCase()}"><td>${esc(RP_REGIME[p.regime] || p.regime)}</td><td>${p.version}</td><td>${esc(p.ruleVersion)}</td>
+      <td><span class="rp-state">${esc(RP_STATE[p.state] || p.state)}</span></td><td>${rpDate(p.validFrom)}</td><td>${esc(p.preparedBy || '—')}</td><td>${esc(p.approvedBy || '—')}</td>
+      <td><a class="btn" href="#private/ruleprofiles/${esc(p.id)}">View</a></td></tr>`).join('') : '<tr><td colspan="8">No records found!</td></tr>'}</tbody></table>`;
+}
+async function renderRuleProfile(id) {
+  $('#view').innerHTML = '<section class="detail cfg rp-page"><p role="status">Loading…</p></section>';
+  let d;
+  try { d = await api.regimeProfile(id); }
+  catch (e) { $('#view').innerHTML = `<section class="detail cfg rp-page"><p role="alert">${esc(e?.message || 'The rule version was not found.')}</p><a class="btn" href="#private/ruleprofiles">Back</a></section>`; return; }
+  const p = d.profile, v = d.parameters, edit = d.canEdit;
+  const num = (name, value, step = 'any') => edit ? `<input type="number" step="${step}" min="0" data-rp="${esc(name)}" value="${esc(String(value))}" aria-label="${esc(name)}">` : esc(String(value));
+  const fuels = Object.entries(v.fuels).map(([k, f]) => `<tr><th scope="row">${esc(f.label)} <small>(${esc(k)})</small></th>
+    <td>${num(`fuels.${k}.co2`, f.co2)}</td><td>${num(`fuels.${k}.ch4`, f.ch4)}</td><td>${num(`fuels.${k}.n2o`, f.n2o)}</td></tr>`).join('');
+  const kv = (group, obj) => Object.entries(obj).map(([k, x]) => `<tr><th scope="row">${esc(k)}</th><td>${num(`${group}.${k}`, x)}</td></tr>`).join('');
+  const phase = Object.entries(v.phaseIn).map(([y, x]) => `<tr><th scope="row">${esc(y)}</th><td>${num(`phaseIn.${y}`, x)}</td></tr>`).join('');
+  $('#view').innerHTML = `<section class="detail cfg rp-page">
+    <p><a href="#private/ruleprofiles">‹ Rule profiles</a></p>
+    <h2 class="pub-title">${esc(RP_REGIME[p.regime] || p.regime)} · ${esc(p.ruleVersion)}</h2>
+    <dl class="rp-meta"><div><dt>Status</dt><dd>${esc(RP_STATE[p.state] || p.state)}</dd></div>
+      <div><dt>Prepared by</dt><dd>${esc(p.preparedBy || '—')}</dd></div><div><dt>Approved by</dt><dd>${esc(p.approvedBy || '—')}</dd></div>
+      ${p.rejectReason ? `<div><dt>Reason for rejection</dt><dd>${esc(p.rejectReason)}</dd></div>` : ''}</dl>
+    <div class="rp-form">
+      <label for="rpName">Rule version</label>${edit ? `<input id="rpName" maxlength="40" value="${esc(p.ruleVersion)}">` : `<span>${esc(p.ruleVersion)}</span>`}
+      <label for="rpFrom">Valid from</label>${edit ? `<input id="rpFrom" type="date" min="2018-01-01" value="${esc(p.validFrom)}">` : `<span>${rpDate(p.validFrom)}</span>`}
+      <label for="rpBasis">Legal basis</label>${edit ? `<input id="rpBasis" maxlength="500" value="${esc(p.legalBasis || '')}">` : `<span>${esc(p.legalBasis || '—')}</span>`}
+      <label for="rpSource">Factor source</label>${edit ? `<input id="rpSource" maxlength="120" value="${esc(p.factorSource || '')}">` : `<span>${esc(p.factorSource || '—')}</span>`}
+    </div>
+    <div class="rp-tables">
+      <table class="grid cfg-grid"><caption>GWP (100 years)</caption><tbody><tr><th scope="row">CH₄</th><td>${num('gwp.ch4', d.gwpCh4)}</td></tr><tr><th scope="row">N₂O</th><td>${num('gwp.n2o', d.gwpN2o)}</td></tr></tbody></table>
+      <table class="grid cfg-grid"><caption>Coverage rate by scope category</caption><tbody>${kv('coverage', v.coverage)}</tbody></table>
+      <table class="grid cfg-grid"><caption>ETS phase-in rate by year</caption><tbody>${phase}</tbody></table>
+      <table class="grid cfg-grid"><caption>Other</caption><tbody><tr><th scope="row">CH₄ and N₂O included in ETS from</th><td>${num('nonCo2FromYear', v.nonCo2FromYear, '1')}</td></tr>
+        <tr><th scope="row">Ice class factor</th><td>${num('iceFactor', v.iceFactor)}</td></tr></tbody></table>
+      <table class="grid cfg-grid"><caption>Methane slip [% of fuel]</caption><tbody>${kv('methaneSlip', v.methaneSlip)}</tbody></table>
+    </div>
+    <table class="grid cfg-grid rp-fuels"><caption>Emission factors [t per t of fuel]</caption><thead><tr><th>Fuel</th><th>CO₂</th><th>CH₄</th><th>N₂O</th></tr></thead><tbody>${fuels}</tbody></table>
+    <p class="rp-note">The fuel, machine and scope lists are defined by the software; a new fuel or method needs a software change.</p>
+    <div id="rpReview"></div>
+    <p class="er-create-error" id="rpErr" role="alert" hidden></p>
+    <div class="rp-actions">${edit ? '<button type="button" class="btn" id="rpSave">Save</button><button type="button" class="btn dark" id="rpSubmit">Submit for approval</button>' : ''}
+      ${d.canApprove ? '<button type="button" class="btn dark" id="rpApprove">Approve</button><button type="button" class="btn" id="rpReject">Reject</button>' : ''}</div>
+  </section>`;
+  const err = $('#rpErr');
+  const fail = e => { err.textContent = e?.message || 'The action could not be completed.'; err.hidden = false; };
+  const read = () => {
+    const parameters = JSON.parse(JSON.stringify(v));
+    let gwpCh4 = d.gwpCh4, gwpN2o = d.gwpN2o;
+    document.querySelectorAll('[data-rp]').forEach(input => {
+      const value = Number(input.value), path = input.dataset.rp.split('.');
+      if (path[0] === 'gwp') { if (path[1] === 'ch4') gwpCh4 = value; else gwpN2o = value; return; }
+      if (path[0] === 'fuels') parameters.fuels[path[1]][path[2]] = value;
+      else if (path.length === 1) parameters[path[0]] = value;
+      else parameters[path[0]][path.slice(1).join('.')] = value;
+    });
+    return { ruleVersion: $('#rpName').value, validFrom: $('#rpFrom').value, legalBasis: $('#rpBasis').value, factorSource: $('#rpSource').value, gwpCh4, gwpN2o, parameters };
+  };
+  if (edit) {
+    $('#rpSave').onclick = async () => { err.hidden = true; try { await api.updateRegimeProfile(id, read()); toast('Saved'); renderRuleProfile(id); } catch (e) { fail(e); } };
+    $('#rpSubmit').onclick = async () => {
+      err.hidden = true;
+      try { await api.updateRegimeProfile(id, read()); await api.regimeProfileAction(id, 'submit'); toast('Submitted for approval'); renderRuleProfile(id); } catch (e) { fail(e); }
+    };
+  }
+  if (d.canApprove) {
+    // onaylayan yalnız değişen değerleri ve etkilenecek kayıtları görür
+    try {
+      const [diff, impact] = await Promise.all([api.regimeProfileDiff(id), api.regimeProfileImpact(id)]);
+      $('#rpReview').innerHTML = `<h3>Changes compared with ${esc(diff.baseRuleVersion || 'the previous version')}</h3>
+        <table class="grid cfg-grid rp-diff"><thead><tr><th>Parameter</th><th>Previous</th><th>New</th></tr></thead><tbody>${diff.changes.length
+          ? diff.changes.map(c => `<tr><td>${esc(rpParamLabel(c.parameter))}</td><td>${esc(c.old ?? '—')}</td><td><b>${esc(c.new ?? '—')}</b></td></tr>`).join('')
+          : '<tr><td colspan="3">No changes</td></tr>'}</tbody></table>
+        <h3>Impact</h3><p>If approved, ${impact.voyages} recorded voyage(s) dated from ${rpDate(p.validFrom)} were calculated with another version; ${impact.draftReports} draft report(s)
+          would be recalculated by the company and ${impact.lockedReports} submitted report(s) would go through the revision route. No calculation changes by itself.</p>`;
+    } catch (e) { fail(e); }
+    $('#rpApprove').onclick = async () => { err.hidden = true; try { await api.regimeProfileAction(id, 'approve'); toast('Approved'); renderRuleProfile(id); } catch (e) { fail(e); } };
+    $('#rpReject').onclick = async () => {
+      const reason = window.prompt(i18n('Reason for rejection'));
+      if (reason === null) return;
+      err.hidden = true; try { await api.regimeProfileAction(id, 'reject', reason); toast('Rejected'); renderRuleProfile(id); } catch (e) { fail(e); }
+    };
+  }
+}
+
 async function renderAdminAccreditations() {
   // H47: yöneticinin bildirimleri (ör. onay bekleyen Bayrak Devleti başvurusu) bu ekranda da görünür
   $('#view').innerHTML = messageBoardHtml('accreditations') + '<section class="detail cfg"><h2 class="pub-title">Verifier accreditations</h2><div id="admAcc"><p role="status">Loading…</p></div></section>';
@@ -7087,6 +7201,7 @@ function renderVerifier(sub) {
 // Four user roles from the project document (Tablo 2.3 / 2.4): Company, Verifier, Flag State, Authority.
 const NAV_SVG = {
   accreditations: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21l4.5-2.5 4.5 2.5-1.5-7.5"/></svg>',
+  ruleprofiles: '<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   flagstates: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.8 3.2-6 6.5-6s5.9 2.2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .8 3.2 2.8 3.5 6"/></svg>',
   announcements: '<svg viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6L7 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
@@ -7105,7 +7220,7 @@ const NAV_SVG = {
   ereports: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
 };
 const NAV_LABEL = {
-  accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
+  accreditations: 'Accreditations', flagstates: 'Flag States', users: 'Users', ruleprofiles: 'Rule profiles', announcements: 'Announcements', myfleet: 'My Fleet', mycompanies: 'My Companies', compliance: 'Compliance Balances', config: 'Config',
   support: 'Support', verifier: 'Verifier', verification: 'Verification', flagfleet: 'Flag Fleet', oversight: 'Oversight',
   calculator: 'Calculator', quality: 'Data Quality', mplans: 'Monitoring Plans', ereports: 'Emission Reports',
 };
@@ -7116,7 +7231,7 @@ const ROLES = {
                nav: ['myfleet', 'mycompanies', 'config', 'support'], home: '#private/myfleet' },
   flagstate: { who: 'Republic of Türkiye', sub: 'Flag, Self register',
                nav: ['myfleet', 'config', 'support'], home: '#private/myfleet' },
-  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'users', 'announcements', 'support'], home: '#private/accreditations' },
+  sysadmin:  { who: 'System Administrator', sub: 'System admin', nav: ['accreditations', 'flagstates', 'users', 'ruleprofiles', 'announcements', 'support'], home: '#private/accreditations' },
   authority: { who: 'Administering Authority', sub: 'Authority / Administrator, ver 12.1.2',
                nav: ['oversight', 'config', 'support'], home: '#private/oversight' },
 };
@@ -9818,7 +9933,7 @@ function renderSupport() {
   });
   document.querySelectorAll('.support-page [data-info]').forEach(a => a.onclick = () => toast(a.dataset.info));
 }
-const ROLE_RENDER = { accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
+const ROLE_RENDER = { ruleprofiles: renderRuleProfiles, accreditations: renderAdminAccreditations, flagstates: renderAdminFlagStates, users: renderAdminUsers, announcements: renderAdminAnnouncements, support: renderSupport, config: renderConfig, verification: () => (CURRENT_ME ? renderEmissionReports() : renderVerification()), flagfleet: renderFlagFleet, oversight: renderOversight, calculator: renderCalculator, quality: renderQuality, mplans: renderMonitoringPlans, ereports: renderEmissionReports };
 function route() {
   closeMenu();
   tip.classList.remove('show');
@@ -9849,6 +9964,7 @@ function route() {
   else if (section === 'myfleet' && parts[2] === 'ship' && parts[4] === 'monitoring-plan') renderMonitoringPlan(parts[3], parts[5], parts[6]);
   else if (section === 'myfleet' && parts[2] === 'ship' && (parts[4] === 'mrv-mp' || parts[4] === 'feu-mp')) renderRealMonitoringPlan(decodeURIComponent(parts[3]), parts[5], parts[6]);
   else if (section === 'ereports' && parts[2]) renderEmissionReportDetail(parts[2], parts[3]);
+  else if (section === 'ruleprofiles' && parts[2]) renderRuleProfile(parts[2]);
   else if (section === 'verifier') renderVerifier(parts[2]);
   else if (section === 'myfleet' && state.role === 'flagstate') renderListPage('flagfleet');
   else if (ROLE_RENDER[section]) ROLE_RENDER[section]();
