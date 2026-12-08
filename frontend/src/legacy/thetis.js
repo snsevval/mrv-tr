@@ -9894,8 +9894,8 @@ const mapStyle = () => ({
   version: 8,
   sources: { land: { type: 'geojson', data: new URL('/maps/land.json', location.origin).href, attribution: 'Natural Earth' } },
   layers: [
-    { id: 'sea', type: 'background', paint: { 'background-color': '#cfe3ee' } },
-    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#f4f1ea', 'fill-outline-color': '#a9a397' } },
+    { id: 'sea', type: 'background', paint: { 'background-color': '#EDE8E5' } },
+    { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#FFFFFF', 'fill-outline-color': '#B9A5AA' } },
   ],
 });
 let MAP_QUERY = new URLSearchParams();
