@@ -245,7 +245,7 @@ const FAQ_ITEMS = () => [
        <p>Information related to the EU MRV regulatory framework can be found in the European Commission's official webpage:<br>${pub('Reducing emissions from the shipping sector - European Commission', 'https://climate.ec.europa.eu/eu-action/transport/reducing-emissions-shipping-sector_en')}</p>
        <p>Information related to the FuelEU regulatory framework can be found in the European Commission's official webpage:<br>${pub('Decarbonising maritime transport – FuelEU Maritime - European Commission', 'https://transport.ec.europa.eu/transport-modes/maritime/decarbonising-maritime-transport-fueleu-maritime_en')}</p>` },
   { q: 'Where can I get information on MRV-TR system?',
-    a: `<p>A step-by-step user guide is available inside the system: after logging in, use the Guide button at the bottom left of the screen.</p>
+    a: `<p>A step-by-step user guide is available inside the system: after logging in, use the Guide button in the bottom corner of the screen.</p>
        <p>Supporting material for building XML files to be uploaded in the system can be found ${BULK_MATERIAL}.<br>
        Please note that the system is not supporting web services. The XML files should be generated outside the system and uploaded through the system interface.</p>` },
   { q: 'To whom can I address questions on the EU MRV Regulation, EU ETS Directive, or Fuel EU Regulation?',
