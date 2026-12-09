@@ -1,182 +1,141 @@
-# MRV-TR sunucu kurulumu (Linux + Tailscale)
+# MRV-TR sunucu kurulumu
 
-Bu belge MRV-TR'yi kendi Linux sunucunuza kurmayı adım adım anlatır. Komutları sunucunun terminaline
-kopyalayıp yapıştırmanız yeterli. Her adımın sonunda ne görmeniz gerektiği yazıyor.
+Bu bilgisayara **iki ayrı sistem** kurulacak:
 
-**Nasıl çalışır?** MRV-TR iki parçadan oluşur: uygulama ve veritabanı. İkisi de sunucuda Docker içinde çalışır.
-Sistem internete açılmaz. Yalnız sizin Tailscale ağınıza bağlı cihazlar `https://<sunucu-adı>.<ağ-adı>.ts.net`
-adresinden girer. Güvenli bağlantı (https) sertifikasını Tailscale verir.
+- **main** → adresin sonu **:8443**
+- **harita** → adresin sonu **:10000**
 
-## 1. Gerekenler
+İkisi birbirine ve bilgisayardaki **başka projelere dokunmaz**. Kurulum dolu bir kapıya ya da başka bir projeye denk
+gelirse **hiçbir şeyi değiştirmeden durur** ve ekrana `DURDU:` yazar.
 
-- Ubuntu 22.04 / 24.04 ya da Debian 12 çalışan bir sunucu, en az 2 işlemci çekirdeği, 4 GB bellek, 20 GB boş disk
-- Sunucuda `sudo` yetkisi olan bir kullanıcı
-- Kurulum sırasında sunucunun internete çıkabilmesi (program parçaları indirilir)
-- Tailscale hesabında yönetici yetkisi (4. adımda bir ayarı açmak için)
+---
 
-## 2. Docker
+## Komut nasıl yapıştırılır
 
-Kurulu mu, bakın:
+1. **Terminal'i aç:** klavyede **Ctrl + Alt + T**.
+2. Bu sayfada komut kutusunun sağındaki **kopyala** simgesine tıkla.
+3. Terminal'e yapıştır: **Ctrl + Shift + V**. Sonra **Enter**.
+4. Parola sorarsa bilgisayarın **giriş parolasını** yaz. Yazarken ekranda bir şey görünmez, bu normal. **Enter**.
 
-```sh
-sudo docker compose version
-```
+---
 
-`Docker Compose version v2...` gibi bir satır görürseniz bu adımı atlayın. Hata alırsanız kurun:
-
-```sh
-sudo apt-get update && sudo apt-get install -y curl git
-curl -fsSL https://get.docker.com | sudo sh
-```
-
-Bitince yukarıdaki `sudo docker compose version` komutu sürüm numarası göstermelidir.
-
-## 3. Tailscale
-
-Sunucu zaten Tailscale'e bağlı mı, bakın:
-
-```sh
-tailscale status
-```
-
-İlk satırda sunucunun kendi adını ve `100.` ile başlayan bir adres görürseniz bu adımı atlayın. Değilse kurun:
-
-```sh
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up
-```
-
-`sudo tailscale up` bir bağlantı adresi yazar. O adresi kendi bilgisayarınızda açıp Tailscale hesabınızla giriş yapın.
-
-## 4. Tailscale'de https'i açın (bir kez)
-
-1. Tarayıcıda <https://login.tailscale.com/admin/dns> sayfasını açın.
-2. **MagicDNS** açık değilse **Enable MagicDNS** düğmesine basın.
-3. Aynı sayfada **HTTPS Certificates** bölümünde **Enable HTTPS** düğmesine basın ve onaylayın.
-
-Not: Tailscale bu sırada, makine adlarının herkese açık sertifika kayıtlarında görüneceğini söyler. Bu normaldir.
-Yalnız ad görünür. Sisteme yine yalnız sizin ağınızdaki cihazlar girebilir.
-
-## 5. MRV-TR'yi indirin
-
-```sh
-sudo git clone --branch v0.1 https://github.com/snsevval/mrv-tr.git /opt/mrv-tr
-```
-
-`v0.1` kurulacak sürümün adıdır. Sunucu GitHub'a erişemiyorsa kodu zip olarak getirip `/opt/mrv-tr` klasörüne açın.
-
-## 6. Kurun
-
-```sh
-cd /opt/mrv-tr/deploy
-sudo sh kur.sh
-```
-
-Betik sırayla şunları yapar:
-
-- Ayar dosyası `.env`'i oluşturur ve veritabanı parolasını rastgele üretir.
-- Sistemin adresini Tailscale'den bulur. Bulamazsa sizden ister.
-- Uygulamayı hazırlayıp başlatır. İlk seferde **5-15 dakika** sürer. Ekrana çok satır akması normaldir.
-- Uygulamanın açılmasını bekler ve Tailscale https yönlendirmesini kurar.
-
-Sonunda şunu görmelisiniz:
+## 1. Kontrol
 
 ```
-== MRV-TR çalışıyor: https://<sunucu-adı>.<ağ-adı>.ts.net
-Örnek hesaplar: sirket, digersirket, dogrulayici, idare, sistem  (parola: Deneme!123)
+docker --version; docker compose version; git --version; tailscale version
 ```
 
-## 7. Deneyin
+Dört ayrı satırda **sürüm numarası** görmelisin (ör. `Docker version 27...`, `git version 2...`, `1.76.1`).
 
-1. Tailscale'e bağlı bir bilgisayarda (Tailscale uygulaması açık olmalı) yukarıdaki adresi tarayıcıda açın.
-2. Giriş ekranında örneğin `sirket` / `Deneme!123` ile girin.
-3. Sağ üstteki TR / EN düğmeleriyle dili değiştirin ve sol alttaki **Rehber** düğmesini deneyin.
+- `git` için "command not found" yazarsa şunu çalıştır, sonra devam et:
+  ```
+  sudo apt-get install -y git curl
+  ```
+- `docker` ya da `tailscale` için "command not found" yazarsa: **dur**, fotoğraf çekip gönder.
 
-İlk açılışta tarayıcı birkaç saniye bekleyebilir, çünkü Tailscale o sırada sertifikayı alır. Hata görürseniz bir dakika sonra sayfayı yenileyin.
+---
 
-## 8. Her gece yedek
-
-Bir kez elle deneyin:
-
-```sh
-sudo sh /opt/mrv-tr/deploy/yedek-al.sh
-```
-
-`yedek alındı: /opt/mrv-tr/deploy/yedekler/mrvtr-....dump` satırını görmelisiniz. Sonra her gece 02:30'da
-otomatik yedek için:
-
-```sh
-sudo crontab -e
-```
-
-Açılan dosyanın en altına şu satırı ekleyip kaydedin. `nano` açıldıysa `Ctrl+O`, `Enter`, `Ctrl+X` ile kaydedip çıkın.
+## 2. İndir
 
 ```
-30 2 * * * sh /opt/mrv-tr/deploy/yedek-al.sh >> /opt/mrv-tr/deploy/yedekler/yedek.log 2>&1
+sudo git clone --branch arayuz-harita https://github.com/snsevval/mrv-tr.git /opt/mrvtr-harita
 ```
 
-Yedekler `/opt/mrv-tr/deploy/yedekler/` klasöründe tutulur ve 30 günden eskileri silinir. Sunucu bozulursa yedekler
-de gider. Bu yüzden ara sıra başka bir yere de kopyalayın. Yedekler kişisel veri içerir (KVKK), güvenli bir yerde saklayın.
+- Birkaç satır yazıp biter.
+- **"already exists"** yazarsa: bu adımı daha önce yaptıysan sorun yok, **3. adıma geç**.
 
-**Yedekten dönmek** için aşağıdaki komutu çalıştırın. Şu anki veriler silinir. Betik önce onay ister ve dönmeden önce bir yedek daha alır.
+---
 
-```sh
-sudo sh /opt/mrv-tr/deploy/yedekten-don.sh /opt/mrv-tr/deploy/yedekler/mrvtr-2026-12-08-023000.dump
+## 3. Kapılar boş mu? (hiçbir şeyi değiştirmez)
+
+```
+sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh durum
 ```
 
-Dosya adındaki sayılar yedeğin alındığı tarih ve saattir (yıl-ay-gün-saat dakika saniye). Var olan yedekleri
-`ls /opt/mrv-tr/deploy/yedekler/` ile görürsünüz.
+Ekranda **"Tailscale https yönlendirmeleri"** başlığının altına bak:
 
-## 9. Sık kullanılan komutlar
-
-Komutları `/opt/mrv-tr/deploy` klasöründe çalıştırın (`cd /opt/mrv-tr/deploy`).
-
-| Ne için | Komut |
+| Orada şu varsa | Anlamı |
 |---|---|
-| Çalışıyor mu? | `sudo docker compose ps` |
-| Son kayıtlar (hata ararken) | `sudo docker compose logs --tail 100 app` |
-| Yeniden başlat | `sudo docker compose restart app` |
-| Durdur / başlat | `sudo docker compose stop` / `sudo docker compose start` |
-| Ayar değiştirdikten sonra | `sudo nano .env` ile değiştirin, sonra `sudo sh kur.sh` |
-| Tailscale yönlendirmesi | `tailscale serve status` |
+| sonu **`:8443`** ile biten bir satır | main için 8443 **DOLU** → 4. adımda **DOLUYSA** komutunu kullan |
+| sonu **`:10000`** ile biten bir satır | harita için 10000 **DOLU** → 5. adımda **DOLUYSA** komutunu kullan |
+| ikisi de yok | ikisi de **BOŞ** → 4. ve 5. adımda **BOŞSA** komutlarını kullan |
 
-Sunucu yeniden başlarsa MRV-TR de kendiliğinden açılır. Bir şey yapmanız gerekmez.
+Uygulamanın kendi kapısı (8091, 8092...) için **hiçbir şey yapma**. Betik o bilgisayarda boş olanı kendisi seçer; dolu
+olanları (çalışan ya da durmuş başka projeler dahil) atlar.
 
-**Yeni sürüme geçmek** (örneğin `v0.2`):
+---
 
-```sh
-cd /opt/mrv-tr
-sudo sh deploy/yedek-al.sh
-sudo git fetch --tags
-sudo git checkout v0.2
-sudo sh deploy/kur.sh
+## 4. main'i kur
+
+**8443 BOŞSA:**
+```
+sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
 ```
 
-Veriler korunur. Veritabanında gereken değişiklikleri uygulama açılırken kendisi yapar.
+**8443 DOLUYSA** (adresin sonu :8444 olur):
+```
+sudo HTTPS_KAPI=8444 sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
+```
 
-## 10. E-posta (isteğe bağlı)
+- **5-15 dakika** sürer, ekrandan çok yazı akar. **Pencereyi kapatma, bekle.**
+- Bitince en altta şuna benzer bir satır çıkar. **Adresi not et:**
+  ```
+  == Hazır: https://bilgisayar-adi.xxxx.ts.net:8443
+  ```
 
-Yeni kullanıcı etkinleştirme ve parola sıfırlama e-postaları için bir SMTP hesabı gerekir. Bu bilgileri şirketinizin
-e-posta sağlayıcısından ya da Brevo gibi bir servisten alırsınız. `sudo nano .env` ile `SMTP_...` satırlarını ve
-`SUPPORT_EMAIL`'i doldurup `sudo sh kur.sh` çalıştırın. Parolada `$` işareti varsa değeri tek tırnak içine yazın,
-örneğin `SMTP_PASSWORD='ab$cd'`. E-posta ayarlanmazsa sistemin geri kalanı yine çalışır, yalnız e-posta gönderilmez.
+---
 
-## 11. Sorun çözme
+## 5. harita'yı kur
 
-| Belirti | Ne yapmalı |
+**10000 BOŞSA:**
+```
+sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
+```
+
+**10000 DOLUYSA** (adresin sonu :10001 olur):
+```
+sudo HTTPS_KAPI=10001 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
+```
+
+- Yine **5-15 dakika**. Bitince:
+  ```
+  == Hazır: https://bilgisayar-adi.xxxx.ts.net:10000
+  ```
+- **Bu adresi de not et.**
+
+---
+
+## 6. Tarayıcıda aç
+
+1. Tailscale'e bağlı bir bilgisayarda tarayıcıyı aç, not ettiğin adresi yaz.
+2. Kullanıcı: **sirket** — Parola: **Deneme!123**
+3. İkisini aynı anda açacaksan birini **gizli pencerede** aç (**Ctrl + Shift + N**). Yoksa birine girince öbüründen çıkar.
+
+---
+
+## Ekranda şu çıkarsa
+
+| Ekranda | Ne yapacaksın |
 |---|---|
-| `port is already allocated` | 8080'i başka bir program kullanıyor. `.env` içinde `APP_PORT=8081` yazıp `sudo sh kur.sh` çalıştırın. |
-| Adres tarayıcıda hiç açılmıyor | Bilgisayarınızda Tailscale bağlı mı, kontrol edin. Sunucuda `tailscale serve status` çalıştırın. 4. adımdaki https ayarı açık mı, bakın. |
-| `502 Bad Gateway` | Uygulama çalışmıyor demektir. `sudo docker compose ps` ve `sudo docker compose logs --tail 100 app` çıktılarına bakın. |
-| Giriş yapınca tekrar giriş ekranına dönüyor | Sistem yalnız `https://....ts.net` adresinden açılır. IP adresiyle girmeyin. |
-| Kurulum `Killed` ya da bellek hatasıyla durdu | Sunucunun belleği az. Takas alanı ekleyip tekrar deneyin: `sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile` |
-| `Uygulama 3 dakikada açılmadı` | Ekranda görünen kayıtlara bakın. `.env` içindeki `DB_PASSWORD` ilk kurulumdan sonra değiştirildiyse eski hâline döndürün. |
+| `DURDU: Tailscale'in 8443 kapısı ...` | 4. adımdaki **DOLUYSA** komutunu çalıştır. O da DURDU derse `8444` yerine `8445` yaz. |
+| `DURDU: Tailscale'in 10000 kapısı ...` | 5. adımdaki **DOLUYSA** komutunu çalıştır. O da DURDU derse `10001` yerine `10002` yaz. |
+| `DURDU:` ile başlayan **başka** bir şey | Hiçbir şey bozulmadı. **Fotoğraf çek, gönder.** |
+| `UYARI: Tailscale yönlendirmesi kurulamadı` | Sistem kuruldu ama adresten açılmıyor. **Fotoğraf çek, gönder.** |
+| `No such file` | Önce `sudo git -C /opt/mrvtr-harita pull` yaz, sonra aynı komutu tekrar çalıştır. |
+| Adres tarayıcıda açılmıyor | O bilgisayarda Tailscale uygulaması açık ve bağlı mı bak. Değilse **fotoğraf çek, gönder.** |
+| Kırmızı yazı, `error`, anlamadığın bir şey | **Fotoğraf çek, gönder.** |
 
-## Güvenlik notları
+---
 
-- Örnek hesapların parolası (`Deneme!123`) herkesçe bilinir. Bu yüzden sistemi yalnız Tailscale ağında kullanın.
-  **Tailscale Funnel** ile ya da başka bir yolla internete açmayın.
-- `.env` dosyası veritabanı ve e-posta parolalarını içerir. Kimseyle paylaşmayın.
-- Bu kurulum tanıtım içindir. Gerçek verilerle kullanıma geçiş ayrıca planlanır: örnek veriler olmadan, yalnız
-  size ait yönetici hesaplarıyla temiz bir kurulum yapılır. `DEMO_DATA=false` tek başına yetmez, çünkü o zaman giriş
-  yapacak hiçbir hesap oluşmaz.
+## Yapma
+
+- `kur.sh` **çalıştırma** (başka projenin adresini bozabilir).
+- `/opt/mrvtr-main` ve `/opt/mrvtr-harita` klasörlerini **silme**.
+- `docker compose down -v` **yazma** (veritabanını siler).
+
+---
+
+## Sonra güncellemek
+
+GitHub'a yeni bir şey gelince 4. ve 5. adımdaki komutun **aynısını** tekrar çalıştır. Adres ve veriler aynı kalır.
+(DOLUYSA komutuyla kurduysan güncellerken de onu kullan.)
