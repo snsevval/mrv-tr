@@ -16,6 +16,9 @@ public class Voyage
     public Guid CompanyId { get; set; }
     public Organization Company { get; set; } = null!;
 
+    /// <summary>Şirketin sefer numarası (ör. V024) — opsiyonel; sefer taslağından gelen kayıtta dolu.</summary>
+    public string? VoyageNo { get; set; }
+
     public string DeparturePort { get; set; } = "";   // ör. BRSSZ (Santos)
     public string ArrivalPort { get; set; } = "";      // ör. NLRTM (Rotterdam)
     public DateOnly DepartureDate { get; set; }

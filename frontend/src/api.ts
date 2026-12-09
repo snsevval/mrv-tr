@@ -143,7 +143,18 @@ export interface ReportFinding {
   reportedBy: string
   editedAt: string | null
   editedBy: string | null
+  /** İlgili sefer / liman kalışı kaydı (opsiyonel) ve kısa etiketi: "V031 · NLRTM · 10.03–11.03.2026" */
+  voyageId?: string | null
+  voyage?: string | null
+  /** Şirketten istenen ve son tarihi (opsiyonel) */
+  requestedAction?: string | null
+  dueDate?: string | null
+  /** Bulguyu kaydeden kurum: 'Dogrulayici' | 'Sirket' (eski kayıtlarda boş) */
+  reportedByType?: string | null
+  reportedByOrg?: string | null
 }
+/** Bir sefere bağlı bulgu ve raporu (harita kartı, sefer paneli) */
+export interface VoyageFinding { reportId: string; regime: string; period: number; reportStatus: string; finding: ReportFinding }
 export interface AccreditationEvent { at: string; user: string; entity: string; status: string | null }
 export interface Accreditation {
   id: string
@@ -377,6 +388,19 @@ export interface VoyageItem {
   updatedAt?: string | null
   /** false: en az bir yakıt miktarı henüz bilinmiyor — sefer hesaplanmadı, dönemin raporu gönderilemez */
   complete: boolean
+  /** Şirketin sefer numarası (ör. V024); taslaktan gelen kayıtta dolu */
+  voyageNo?: string | null
+}
+/** Tank ölçümü (ROB) ve yakıt ikmali — haritada beyan ile tank hesabının karşılaştırması */
+export interface TankSoundingItem { measuredAt: string; fuelKey: string; robTonnes: number; source: string; reference: string | null }
+export interface BunkerDeliveryItem { deliveredAt: string; port: string; portName: string | null; fuelKey: string; massTonnes: number; documentNo: string | null }
+export interface FuelStockResponse { soundings: TankSoundingItem[]; bunkers: BunkerDeliveryItem[] }
+/** Sefer taslağı (şirket sisteminden gelen veri): her alan kaynağı ve durumuyla */
+export interface VoyageDraftField { key: string; value: string | null; source: 'system' | 'file'; sourceDetail: string | null; status: 'auto' | 'unknown' | 'file' }
+export interface VoyageDraftItem {
+  id: string; imo: string; shipName: string; voyageNo: string; connection: string; simulated: boolean; receivedAt: string
+  status: 'Taslak' | 'Onaylandi'; preparedBy: string | null; approvedBy: string | null; approvedAt: string | null
+  ready: boolean; approveBlock: string | null; fields: VoyageDraftField[]; portNames: Record<string, string>
 }
 export interface VoyagesResponse {
   count: number
@@ -982,6 +1006,29 @@ export const api = {
   },
   async shipVoyages(imo: string): Promise<VoyagesResponse> {
     return ok<VoyagesResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyages`, opts))
+  },
+  /** Tank ölçümleri ve ikmaller (from / to: yyyy-MM-dd) */
+  async shipFuelStock(imo: string, from?: string, to?: string): Promise<FuelStockResponse> {
+    const q = new URLSearchParams(); if (from) q.set('from', from); if (to) q.set('to', to)
+    return ok<FuelStockResponse>(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/fuel-stock?${q}`, opts))
+  },
+  /** Geminin sefer / liman kalışı kayıtlarına bağlı rapor bulguları (ör. doğrulayıcının talebi) */
+  async shipVoyageFindings(imo: string): Promise<{ findings: VoyageFinding[] }> {
+    return ok(await fetch(`/api/fleet/ships/${encodeURIComponent(imo)}/voyage-findings`, opts))
+  },
+  async voyageDrafts(): Promise<{ count: number; drafts: VoyageDraftItem[] }> {
+    return ok(await fetch('/api/fleet/voyage-drafts', opts))
+  },
+  async voyageDraft(id: string): Promise<VoyageDraftItem> {
+    return ok<VoyageDraftItem>(await fetch(`/api/fleet/voyage-drafts/${encodeURIComponent(id)}`, opts))
+  },
+  /** Bilinmeyen yakıt alanını vardiya dosyasından tamamlar */
+  async completeDraftFieldFromFile(id: string, key: string, fileName: string, content: string): Promise<VoyageDraftItem> {
+    return ok<VoyageDraftItem>(await fetch(`/api/fleet/voyage-drafts/${encodeURIComponent(id)}/fields/${encodeURIComponent(key)}/from-file`,
+      jsonPost({ fileName, content })))
+  },
+  async approveVoyageDraft(id: string): Promise<VoyageDraftItem> {
+    return ok<VoyageDraftItem>(await fetch(`/api/fleet/voyage-drafts/${encodeURIComponent(id)}/approve`, jsonPost({})))
   },
 
   async shipAnnualEmissions(imo: string): Promise<AnnualEmissionsResponse> {

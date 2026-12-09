@@ -105,6 +105,8 @@ export const TR_PATTERNS = [
   // mesaj panosu (sunucu olayları)
   [/^Emission report (.+) \(IMO (\d+)\) (\d{4}): (.+?)\.(?: (.*))?$/, (s, i, y, w, n, tx) => `Emisyon raporu ${s} (IMO ${i}) ${y}: ${tx(w)}.${n ? ' ' + n : ''}`],
   [/^Monitoring plan (.+) \(IMO (\d+)\): (.+?)\.(?: (.*))?$/, (s, i, w, n, tx) => `İzleme planı ${s} (IMO ${i}): ${tx(w)}.${n ? ' ' + n : ''}`],
+  [/^Verifier (.+) recorded finding #(\d+) on emission report (.+) \(IMO (\d+)\) (\d{4})(?: for (.+?))?\.(?: Requested: (.+?))?(?: Due: ([\d.]+)\.)?$/,
+    (v, n, s, i, y, l, r, d) => `Doğrulayıcı ${v}, ${s} (IMO ${i}) ${y} emisyon raporunda ${l ? `${l} için ` : ''}${n} numaralı bulguyu kaydetti.${r ? ` İstenen: ${r}` : ''}${d ? ` Son tarih: ${d}.` : ''}`],
   [/^Verifier (.+) has accepted your partnership request\.?$/, a => `Doğrulayıcı ${a} ortaklık talebinizi kabul etti.`],
   [/^Verifier (.+) has rejected your partnership request\.?$/, a => `Doğrulayıcı ${a} ortaklık talebinizi reddetti.`],
   [/^Verifier (.+) has revoked the partnership with (.+?)\.?$/, (a, b) => `Doğrulayıcı ${a}, ${b} ile ortaklığı iptal etti.`],

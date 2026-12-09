@@ -21,4 +21,18 @@ public class ReportFinding
     public string ReportedBy { get; set; } = "";
     public DateTime? EditedAt { get; set; }
     public string? EditedBy { get; set; }
+
+    /// <summary>
+    /// Bulgunun ilgili olduğu sefer ya da liman kalışı kaydı (opsiyonel). Bulgu yine rapora aittir; bu bağlantı yalnız uyarının
+    /// haritada ve sefer listesinde ilgili kaydın yanında gösterilmesini sağlar. Kayıt raporun gemisine ve şirketine ait olmalıdır.
+    /// </summary>
+    public Guid? VoyageId { get; set; }
+    /// <summary>Şirketten istenen (ör. "tank ölçüm raporlarını ekleyin") — opsiyonel.</summary>
+    public string? RequestedAction { get; set; }
+    /// <summary>İstenenin son tarihi — opsiyonel.</summary>
+    public DateOnly? DueDate { get; set; }
+    /// <summary>Bulguyu kaydeden kurumun türü (doğrulayıcı / şirket); eski kayıtlarda boş.</summary>
+    public OrganizationType? ReportedByType { get; set; }
+    /// <summary>Bulguyu kaydeden kurumun adı; eski kayıtlarda boş.</summary>
+    public string? ReportedByOrg { get; set; }
 }

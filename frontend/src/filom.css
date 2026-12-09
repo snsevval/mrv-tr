@@ -564,3 +564,41 @@ body.fl-filom #view .maps-page .maps-kv { grid-template-columns: minmax(92px, 34
 }
 /* Rapor durumu etiketi (Taslak vb.): sarı zemin yok, sade çerçeve */
 body.fl-filom #view .maps-page .maps-badge { border-color: var(--fl-line); background: transparent; color: var(--fl-ink); }
+
+/* karşılaştırma ekranı: haritanın, süzgeçlerin ve listenin yerine tam genişlik */
+#view .maps-page.cmp-on > .maps-filters { display: none; }
+#view .maps-page .maps-compare { grid-column: 1 / -1; grid-row: 1 / -1; padding: 18px 22px; font-family: "Segoe UI", system-ui, sans-serif; }
+
+/* Sefer haritası: kalkış / ara uğrak / varış simgeleri ve doğrulayıcı talebi açık sefer */
+#view .maps-page .mk { flex: none; margin-right: 2px; }
+#view .maps-page .mk-dep { width: 0; height: 0; background: none; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid #2e7d32; border-top: 0; }
+#view .maps-page .mk-call { width: 10px; height: 10px; background: #e8590c; transform: rotate(45deg); margin: 0 5px 0 2px; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #b8460a; }
+#view .maps-page .mk-arr { width: 12px; height: 12px; border-radius: 50%; background: #1565c0; border: 2px solid #fff; box-shadow: 0 0 0 1px #0d4a91; box-sizing: border-box; }
+#view .maps-page .maps-mk .mk + .mk { margin-left: -1px; }
+#view .maps-page .mk-warn { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%;
+  background: #c62828; color: #fff; font: 700 11px/1 system-ui, sans-serif; font-style: normal; box-shadow: 0 0 0 2px #fff; flex: none; }
+#view .maps-page .maps-mk .mk-warn { animation: mkWarnPulse 1.6s ease-in-out infinite; }
+@keyframes mkWarnPulse { 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 6px rgba(198, 40, 40, .28); } }
+#view .maps-page .ln-sel { border-top: 3px solid #0b3d58; }
+#view .maps-page .ln-warn { display: inline-block; width: 26px; height: 0; border-top: 3px solid #c62828; vertical-align: middle; }
+#view .maps-page .maps-arrow.warn { border-bottom-color: #c62828; }
+body.fl-filom #view .maps-page .maps-pc.warn b, #view .maps-page .maps-pc.warn b { background: #c62828; box-shadow: 0 0 0 3px rgba(198, 40, 40, .3); }
+#view .maps-page .maps-row.warn { border-left: 4px solid #c62828; }
+#view .maps-page .maps-row b .spill { color: #b1324e; font-size: 10.5px; margin-left: 4px; vertical-align: 1px; }
+body.fl-filom #view .maps-page .mk-count.warn { background: #c62828; box-shadow: 0 0 0 1px #c62828; }
+
+/* Onay bekleyen sefer taslağı (harita) */
+.spill.purple { background: #ece4f5; color: #5a3d82; }
+#view .maps-page .maps-row b .spill.purple { color: #5a3d82; }
+#view .maps-page .ln-draft { display: inline-block; width: 26px; height: 0; border-top: 3px dashed #6a4c93; vertical-align: middle; }
+#view .maps-page .maps-arrow.draft { border-bottom-color: #6a4c93; }
+.maps-draft { border: 1px dashed #9c84c0; border-left: 4px solid #6a4c93; background: #f6f2fb; padding: 9px 11px; margin: 8px 0 10px; border-radius: 3px; font-size: 12px; }
+.maps-draft .vf-h { display: flex; align-items: center; gap: 8px; } .maps-draft .vf-h b { color: #4b2f73; font-size: 12.5px; }
+.maps-draft p { margin: 5px 0; line-height: 1.4; }
+.vd-maphint { color: var(--muted, #666); font-size: 12px; margin: 6px 0 0; }
+/* Sefer taslağı bandı: mesaj panosunun altında tam genişlik satır (şirket uyarı bantlarıyla birlikte) */
+body.fl-filom #view > #vdBandRow { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; gap: 8px; }
+body.fl-filom #view > #vdBandRow > .cfg-band { margin: 0; }
+body.fl-filom #view #vdBand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; border-left: 3px solid #6a4c93;
+  background: #f6f2fb; color: var(--fl-ink); font-size: 13px; }
+body.fl-filom #view #vdBand .btn { margin-left: auto; }

@@ -80,6 +80,31 @@ public class FleetController(ActorResolver actors, FleetService fleet) : Control
     [HttpGet("ships/{imo}/voyages")]
     public Task<ActionResult<VoyageList>> ShipVoyages(string imo) => this.Typed(actors, a => fleet.ShipVoyages(a, imo));
 
+    /// <summary>Tank ölçümleri ve ikmaller (harita: liman ziyaretinde beyan ile tank hesabının karşılaştırması).</summary>
+    [HttpGet("ships/{imo}/fuel-stock")]
+    public Task<ActionResult<FuelStockView>> ShipFuelStock(string imo, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to) =>
+        this.Typed(actors, a => fleet.ShipFuelStock(a, imo, from, to));
+
+    /// <summary>Geminin sefer / liman kalışı kayıtlarına bağlı rapor bulguları (ör. doğrulayıcının talebi) — harita ve sefer paneli.</summary>
+    [HttpGet("ships/{imo}/voyage-findings")]
+    public Task<IActionResult> VoyageFindings(string imo, [FromServices] MrvTr.Application.Reports.ReportFindings findings) =>
+        Run(a => findings.ForShipAsync(a, imo));
+
+    /// <summary>Sefer taslakları (şirketin kendi sisteminden gelen, onay bekleyen sefer verisi).</summary>
+    [HttpGet("voyage-drafts")]
+    public Task<IActionResult> VoyageDrafts() => Run(a => fleet.VoyageDrafts(a));
+
+    [HttpGet("voyage-drafts/{id:guid}")]
+    public Task<IActionResult> VoyageDraft(Guid id) => Run(a => fleet.VoyageDraft(a, id));
+
+    /// <summary>Bilinmeyen yakıt alanını vardiya dosyasından tamamlar.</summary>
+    [HttpPost("voyage-drafts/{id:guid}/fields/{key}/from-file")]
+    public Task<IActionResult> CompleteDraftField(Guid id, string key, DraftFileRequest req) => Run(a => fleet.CompleteDraftFieldFromFile(a, id, key, req));
+
+    /// <summary>Taslağı onaylar: sefer ve liman kalışı kayıtları oluşur.</summary>
+    [HttpPost("voyage-drafts/{id:guid}/approve")]
+    public Task<IActionResult> ApproveVoyageDraft(Guid id) => Run(a => fleet.ApproveVoyageDraft(a, id));
+
     [HttpGet("ships/{imo}/annual-emissions")]
     public Task<IActionResult> ShipAnnualEmissions(string imo, CancellationToken token) => Run(a => fleet.ShipAnnualEmissions(a, imo, token));
 
