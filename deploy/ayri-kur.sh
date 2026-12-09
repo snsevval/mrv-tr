@@ -41,14 +41,22 @@ command -v curl >/dev/null 2>&1 || fail "curl kurulu değil: sudo apt-get instal
 TS=0; command -v tailscale >/dev/null 2>&1 && TS=1
 
 # --- yardımcılar ---
-# kapı bu makinede dinleniyor mu (herhangi bir program) ya da bir Docker konteyneri tarafından yayımlanıyor mu
+# Docker konteynerlerinin ayarlı kapıları: çalışan ve DURDURULMUŞ konteynerler (durmuş bir proje yeniden başlayınca kapısını ister)
+docker_kapilari() {
+  ids="$(docker ps -aq "$@")"
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostPort}} {{end}}{{end}}' $ids 2>/dev/null | tr ' ' '\n' | grep -v '^$' || true
+}
+# kapı dolu mu: bu makinede bir program dinliyor, bir Docker konteyneri (çalışan ya da durmuş) kullanıyor
 kapi_dolu() {
   { command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | awk 'NR > 1 { print $4 }' | grep -Eq "[:.]$1\$"; } ||
-    docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -Eq "[:.]$1->"
+    docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -Eq "[:.]$1->" ||
+    docker_kapilari | grep -qx "$1"
 }
-# kapıyı bu kopyanın kendi konteyneri mi yayımlıyor (güncellemede kendi kapısı dolu görünür)
+# kapıyı bu kopyanın kendi konteyneri mi kullanıyor (güncellemede kendi kapısı dolu görünür)
 kapi_bizim() {
-  docker ps --filter "label=com.docker.compose.project=$PROJE" --format '{{.Ports}}' | tr ',' '\n' | grep -Eq "[:.]$1->"
+  docker_kapilari --filter "label=com.docker.compose.project=$PROJE" | grep -qx "$1"
 }
 # kapı başka bir MRV-TR kopyasının ayar dosyasında yazılı mı (durdurulmuş olsa bile ona ayrılmış)
 kapi_ayrilmis() {

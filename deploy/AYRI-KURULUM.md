@@ -108,7 +108,8 @@ Ekrana beş bölüm yazılır. Bakmanız gerekenler:
      "10000 doluysa" komutunu kullanın).
    - Sonu kapı numarasız adres (ör. `https://bilgisayar.xxxx.ts.net`) 443'tür; ona dokunulmaz, sorun değil.
 2. En alttaki satır: **"Yeni bir kopya için seçilecek ilk boş uygulama kapısı: 8091"** gibi. Uygulama kapısını betik
-   kendisi seçer; bir şey yapmanız gerekmez.
+   kendisi seçer; bir şey yapmanız gerekmez. Betik bu bilgisayarda dolu olan kapıları atlar: bir programın dinlediği kapılar, çalışan **ve
+   durdurulmuş** Docker konteynerlerinin kapıları, öbür MRV-TR kopyasının kapısı. Dolu bir kapının üstüne kurmaz.
 3. "Docker projeleri" ve "Konteynerler" bölümleri bilgisayardaki diğer projeleri gösterir. **Onlara dokunulmayacak.**
 
 Emin olamazsanız bu ekranın fotoğrafını çekip gönderin.
