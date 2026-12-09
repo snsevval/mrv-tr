@@ -276,5 +276,7 @@
   "Number of port calls": "Liman ziyareti sayısı",
   "Selected port": "Seçili liman",
   "Each circle is a port; the number is its port calls in the period. Click a port to filter the list.": "Her daire bir limandır; içindeki sayı dönemdeki liman ziyaretlerini gösterir. Listeyi süzmek için limana tıklayın.",
-  "Click a port on the map to filter the list; select a row to open the port call card.": "Listeyi süzmek için haritada bir limana tıklayın; liman ziyareti kartını açmak için bir satır seçin."
+  "Click a port on the map to filter the list; select a row to open the port call card.": "Listeyi süzmek için haritada bir limana tıklayın; liman ziyareti kartını açmak için bir satır seçin.",
+  "Show on map": "Haritada göster",
+  "Show as list": "Liste olarak göster"
 }

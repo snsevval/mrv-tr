@@ -971,7 +971,7 @@ function renderListPage(pid) {
   const rows = all.slice(from, from + state.pageSize);
 
   $('#view').innerHTML = `
-  ${P.public || (pid === 'flagfleet' && !CURRENT_ME) ? '' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() + fleetViewTabsHtml() : ''}
+  ${P.public || (pid === 'flagfleet' && !CURRENT_ME) ? '' : messageBoardHtml(pid)}${pid === 'myfleet' ? cfgPartnerBand() : ''}
   <section class="search${P.flatSearch ? ' flat' : ''}${pid === 'flagfleet' ? ' five' : ''}">
     <div class="grid">${P.filters.map(col => `<div class="col">${col.map(f => filterFieldHtml(f, S.filters[f.id])).join('')}</div>`).join('')}</div>
     <div class="actions">
@@ -984,7 +984,7 @@ function renderListPage(pid) {
   <div class="tablewrap">
     <table class="grid rtable g-${pid}">
       <colgroup><col class="c-act">${P.cols.map(c => `<col class="c-${c.key}">`).join('')}</colgroup>
-      <thead><tr><th class="nosort"></th>${P.cols.map(c => `<th data-col="${c.key}">${c.label}${
+      <thead><tr><th class="nosort">${pid === 'myfleet' ? fleetViewIcon('map') : ''}</th>${P.cols.map(c => `<th data-col="${c.key}">${c.label}${
         S.sort.col === c.key ? `&nbsp;<span class="arrow">${S.sort.dir < 0 ? '↓' : '↑'}</span>` : ''}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(r => `
         <tr data-key="${r.key}"${r.key === S.selected ? ' class="sel"' : ''}>
@@ -9944,9 +9944,13 @@ const mapsDay = x => x ? `${x.toISOString().slice(8, 10)}.${x.toISOString().slic
 const mapsDuration = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
 const MAPS_ROLE = { dep: 'departure', call: 'port call', arr: 'arrival' };
 
-const fleetViewTabsHtml = () => CURRENT_ME?.workspace === 'Sirket'
-  ? `<div class="fleet-views">${[['list', 'List'], ['map', 'Map']].map(([k, l]) =>
-      `<button type="button" data-fv="${k}"${MAPS_VIEW === k ? ' class="active"' : ''}>${l}</button>`).join('')}</div>` : '';
+// FİLOM görünüm geçişi (yalnız şirket): listede tablo başlığının solunda harita simgesi, haritada liste simgesi
+const FV_ICON = {
+  map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
+  list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+};
+const fleetViewIcon = k => CURRENT_ME?.workspace === 'Sirket'
+  ? `<button type="button" class="fv-icon fv-${k}" data-fv="${k}" title="${k === 'map' ? 'Show on map' : 'Show as list'}" aria-label="${k === 'map' ? 'Show on map' : 'Show as list'}">${FV_ICON[k]}</button>` : '';
 function bindFleetViewTabs() {
   document.querySelectorAll('[data-fv]').forEach(b => b.onclick = () => {
     if (MAPS_VIEW === b.dataset.fv) return;
@@ -10032,7 +10036,7 @@ const mapsInPeriod = (s, period) => !period || (period.length === 4 ? [...s.mont
 
 async function renderFleetMapView() {
   closeMaps();
-  $('#view').innerHTML = messageBoardHtml('myfleet') + fleetViewTabsHtml() + `<section class="maps-page">
+  $('#view').innerHTML = messageBoardHtml('myfleet') + `<section class="maps-page">
       <form class="maps-filters" id="mapsFilters">
         <div><label for="mapsShip">Ship</label><select id="mapsShip"></select><small>Ship name or IMO no</small></div>
         <div><label for="mapsPeriod">Period</label><select id="mapsPeriod"></select><small id="mapsRange"></small></div>
@@ -10042,7 +10046,7 @@ async function renderFleetMapView() {
         <div class="maps-actions"><button type="submit" class="btn dark">Apply</button><button type="button" class="btn" id="mapsClear">Clear</button></div>
       </form>
       <div class="maps-body">
-        <div class="maps-left">
+        <div class="maps-left">${fleetViewIcon('list')}
           <div class="maps-wrap">
             <div class="maps-canvas" id="mapsCanvas"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
             <p class="maps-info" id="mapsInfo"></p>
@@ -10408,6 +10412,8 @@ function route() {
   if (parts[1] !== 'myfleet' || parts[2]) closeMaps();
   // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir
   if (parts[0] !== 'public' && !CURRENT_ME) { location.replace('#public/login'); return; }
+  // şirketin FİLOM sayfası (liste ya da harita): yeni görünümün sayfa kapsamı (filom.css)
+  document.body.classList.toggle('fl-filom', parts[0] !== 'public' && parts[1] === 'myfleet' && !parts[2] && CURRENT_ME?.workspace === 'Sirket');
   // H77: sunucuya istek atmayan ekranlarda da oturum düşmüşse giriş ekranına dönülür
   if (parts[0] !== 'public') fetch('/api/auth/me', { credentials: 'include' })
     .then(r => { if (r.status === 401) window.dispatchEvent(new Event('mrv:unauthorized')); }).catch(() => {});

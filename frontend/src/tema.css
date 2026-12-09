@@ -81,7 +81,7 @@ body { background: var(--fl-page); color: var(--fl-ink); accent-color: var(--fl-
 /* ---------- Sayfa düzeni: açık zemin, beyaz kartlar ---------- */
 #view { max-width: 1980px; margin: 0 auto; padding: 22px clamp(14px, 2vw, 38px) 75px; }
 #view > :where(*) { margin-left: 0; margin-right: 0; }
-#view:not(:has(> .fleet-views)) > :where(*) + :where(*) { margin-top: 12px; }
+body:not(.fl-filom) #view > :where(*) + :where(*) { margin-top: 12px; }
 #view > :where(:first-child) { margin-top: 0; }
 #view > :where(:last-child) { margin-bottom: 0; }
 :is(.detail, .wsec, .dash, .calc-wrap, .support-page, .public-page, .placeholder) {

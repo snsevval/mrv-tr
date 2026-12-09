@@ -2424,9 +2424,6 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
   background: #fff4e0; border-bottom: 2px solid #e0a030; color: #5a3b00; font-size: 13px; }
 .data-warn-band span { flex: 1; }
 /* FİLOM › Harita (ayrı dal) */
-.fleet-views { display: flex; justify-content: flex-end; gap: 0; margin: 6px 0 -1px; }
-.fleet-views button { padding: 7px 22px; border: 1px solid var(--grid-border); background: var(--panel); color: var(--muted); cursor: pointer; }
-.fleet-views button.active { background: #fff; color: var(--hdr); font-weight: 700; border-bottom-color: #fff; border-top: 3px solid var(--hdr); }
 .maps-page { border: 1px solid var(--grid-border); background: #fff; padding: 10px; }
 .maps-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; padding: 10px 12px; background: var(--band); border: 1px solid var(--grid-border); margin-bottom: 10px; }
 .maps-filters > div { display: flex; flex-direction: column; gap: 3px; min-width: 200px; }
