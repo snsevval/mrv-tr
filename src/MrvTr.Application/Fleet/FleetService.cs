@@ -474,7 +474,7 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         string? DeparturePort, string? ArrivalPort, DateOnly DepartureDate, DateOnly ArrivalDate,
         decimal? DistanceNm, decimal? SeaHours, List<FuelEntryRequest> Fuels, int EtsYear, bool IceClass,
         string? DepartureTime = null, string? ArrivalTime = null, string? PortActivity = null, string? PortCountry = null, bool PortStay = false,
-        int? DataVersion = null, string? Reason = null);
+        int? DataVersion = null, string? Reason = null, string? VoyageNo = null);
 
     private static string? OptionalText(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -649,6 +649,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
         voyage.PortCountry = input.PortCountry;
         voyage.DistanceNm = req.DistanceNm;
         voyage.SeaHours = req.SeaHours;
+        // sefer numarası yalnız gönderilince değişir (eski istemcinin düzeltmesi numarayı silmez)
+        if (req.VoyageNo is not null) voyage.VoyageNo = OptionalText(req.VoyageNo) is { Length: <= 30 } no ? no : null;
     }
 
     private static object VoyageSaved(Voyage voyage, List<CalculationRecord> records) => new
@@ -1039,7 +1041,8 @@ public sealed partial class FleetService(MrvTrDbContext db, EmailSender mail, Me
             [.. records.Where(c => c.VoyageId == v.Id).Select(c => new VoyageRecordView(
                 c.Regime, c.Total, c.Period, c.ScopeNote, c.RegimeProfile.RuleVersion, c.RegimeProfile.MethodVersion,
                 c.RegimeProfile.FactorSource, c.InputSnapshot.Hash, c.ComputedAt))],
-            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort), v.DataVersion, v.UpdatedAt, v.IsComplete())).ToList();
+            portNames.GetValueOrDefault(v.DeparturePort), portNames.GetValueOrDefault(v.ArrivalPort), v.DataVersion, v.UpdatedAt, v.IsComplete(),
+            v.VoyageNo)).ToList();
         return new VoyageList(voyages.Count, result);
     }
 }

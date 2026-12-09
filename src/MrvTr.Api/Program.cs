@@ -126,6 +126,9 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi(); // /openapi/v1.json
     await using var scope = app.Services.CreateAsyncScope();
     await DbSeeder.SeedAsync(scope.ServiceProvider);
+    // sunum senaryosu (Rotterdam ziyaretleri, tank ölçümleri, V024 taslağı): yalnız açıkça istenince (Demo__Scenario=true)
+    if (app.Configuration.GetValue<bool>("Demo:Scenario"))
+        await MrvTr.Api.Hosting.DemoScenario.SeedAsync(scope.ServiceProvider);
 }
 else if (migrateOnStartup || provisionFirstCompany || seedDemoData)
 {

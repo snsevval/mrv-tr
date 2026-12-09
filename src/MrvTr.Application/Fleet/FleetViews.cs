@@ -28,7 +28,7 @@ public sealed record VoyageView(
     string? DepartureTime, string? ArrivalTime, string? PortActivity, string? PortCountry, decimal? DistanceNm, decimal? SeaHours,
     bool IceClass, IReadOnlyList<VoyageFuelView> Fuels, IReadOnlyList<VoyageRecordView> Records,
     string? DeparturePortName = null, string? ArrivalPortName = null, int DataVersion = 1, DateTime? UpdatedAt = null,
-    bool Complete = true);
+    bool Complete = true, string? VoyageNo = null);
 
 /// <param name="Mass">Ton; null = henüz bilinmiyor (sefer hesaplanmadı), 0 = ölçülmüş sıfır.</param>
 public sealed record VoyageFuelView(string FuelKey, decimal? Mass, string Category, string Machine, string? PortActivity, bool RedII = false);

@@ -345,6 +345,11 @@
     "items[].totalsOverrides": "null",
     "previousReports": "array"
   },
+  "dogrulayici GET api/fleet/ships/{imo}/fuel-stock": {
+    "(root)": "object",
+    "bunkers": "array",
+    "soundings": "array"
+  },
   "dogrulayici GET api/fleet/ships/{imo}/history": {
     "(root)": "object",
     "events": "array",
@@ -353,6 +358,10 @@
     "events[].detail": "string",
     "events[].entity": "string",
     "events[].event": "string"
+  },
+  "dogrulayici GET api/fleet/ships/{imo}/voyage-findings": {
+    "(root)": "object",
+    "findings": "array"
   },
   "dogrulayici GET api/fleet/ships/{imo}/voyages": {
     "(root)": "object",
@@ -394,9 +403,16 @@
     "voyages[].records[].scopeNote": "string",
     "voyages[].records[].total": "number",
     "voyages[].seaHours": "number",
-    "voyages[].updatedAt": "null"
+    "voyages[].updatedAt": "null",
+    "voyages[].voyageNo": "null"
   },
   "dogrulayici GET api/fleet/verifiers": {
+    "(status)": "403"
+  },
+  "dogrulayici GET api/fleet/voyage-drafts": {
+    "(status)": "403"
+  },
+  "dogrulayici GET api/fleet/voyage-drafts/{id}": {
     "(status)": "403"
   },
   "dogrulayici GET api/messages": {
@@ -861,13 +877,25 @@
   "idare GET api/fleet/ships/{imo}/annual-emissions": {
     "(status)": "404"
   },
+  "idare GET api/fleet/ships/{imo}/fuel-stock": {
+    "(status)": "404"
+  },
   "idare GET api/fleet/ships/{imo}/history": {
+    "(status)": "404"
+  },
+  "idare GET api/fleet/ships/{imo}/voyage-findings": {
     "(status)": "404"
   },
   "idare GET api/fleet/ships/{imo}/voyages": {
     "(status)": "404"
   },
   "idare GET api/fleet/verifiers": {
+    "(status)": "403"
+  },
+  "idare GET api/fleet/voyage-drafts": {
+    "(status)": "403"
+  },
+  "idare GET api/fleet/voyage-drafts/{id}": {
     "(status)": "403"
   },
   "idare GET api/messages": {
@@ -1456,6 +1484,11 @@
     "items[].totalsOverrides": "null",
     "previousReports": "array"
   },
+  "sirket GET api/fleet/ships/{imo}/fuel-stock": {
+    "(root)": "object",
+    "bunkers": "array",
+    "soundings": "array"
+  },
   "sirket GET api/fleet/ships/{imo}/history": {
     "(root)": "object",
     "events": "array",
@@ -1464,6 +1497,10 @@
     "events[].detail": "string",
     "events[].entity": "string",
     "events[].event": "string"
+  },
+  "sirket GET api/fleet/ships/{imo}/voyage-findings": {
+    "(root)": "object",
+    "findings": "array"
   },
   "sirket GET api/fleet/ships/{imo}/voyages": {
     "(root)": "object",
@@ -1505,7 +1542,8 @@
     "voyages[].records[].scopeNote": "string",
     "voyages[].records[].total": "number",
     "voyages[].seaHours": "number",
-    "voyages[].updatedAt": "null"
+    "voyages[].updatedAt": "null",
+    "voyages[].voyageNo": "null"
   },
   "sirket GET api/fleet/verifiers": {
     "(root)": "object",
@@ -1524,6 +1562,14 @@
     "verifiers[].regimes": "array",
     "verifiers[].regimes[]": "string",
     "verifiers[].registeredBy": "string"
+  },
+  "sirket GET api/fleet/voyage-drafts": {
+    "(root)": "object",
+    "count": "number",
+    "drafts": "array"
+  },
+  "sirket GET api/fleet/voyage-drafts/{id}": {
+    "(status)": "404"
   },
   "sirket GET api/messages": {
     "(root)": "object",
@@ -2407,6 +2453,9 @@
     "entries[].changes.VoyageId": "object",
     "entries[].changes.VoyageId.new": "string",
     "entries[].changes.VoyageId.old": "null",
+    "entries[].changes.VoyageNo": "object",
+    "entries[].changes.VoyageNo.new": "null",
+    "entries[].changes.VoyageNo.old": "null",
     "entries[].entityId": "string",
     "entries[].entityType": "string",
     "entries[].requestId": "string",
@@ -2555,13 +2604,25 @@
   "sistem GET api/fleet/ships/{imo}/annual-emissions": {
     "(status)": "403"
   },
+  "sistem GET api/fleet/ships/{imo}/fuel-stock": {
+    "(status)": "403"
+  },
   "sistem GET api/fleet/ships/{imo}/history": {
+    "(status)": "403"
+  },
+  "sistem GET api/fleet/ships/{imo}/voyage-findings": {
     "(status)": "403"
   },
   "sistem GET api/fleet/ships/{imo}/voyages": {
     "(status)": "403"
   },
   "sistem GET api/fleet/verifiers": {
+    "(status)": "403"
+  },
+  "sistem GET api/fleet/voyage-drafts": {
+    "(status)": "403"
+  },
+  "sistem GET api/fleet/voyage-drafts/{id}": {
     "(status)": "403"
   },
   "sistem GET api/messages": {

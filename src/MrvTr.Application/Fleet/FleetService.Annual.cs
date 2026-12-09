@@ -174,6 +174,13 @@ public sealed partial class FleetService
     }
 
     /// <summary>
+    /// Gemi okunabilir mi (şirket kendi gemisi, atandığı gemide doğrulayıcı, raporu kendisine sunulmuş idare); okunamıyorsa hata.
+    /// Gemiye bağlı başka okuma uçları (ör. sefere bağlı bulgular) aynı kapıdan geçer.
+    /// </summary>
+    public async Task<Error?> ShipReadError(Actor actor, string imo, CancellationToken token = default) =>
+        (await GetShipForReadAsync(actor, imo, token)).error;
+
+    /// <summary>
     /// Okuma: şirket kendi gemisi; doğrulayıcı (THETIS: atandığı gemide salt okunur) geminin şu anki sorumlu şirketinin verisi.
     /// </summary>
     private async Task<(Guid shipId, Organization? company, Error? error)> GetShipForReadAsync(Actor actor, string imo, CancellationToken token)

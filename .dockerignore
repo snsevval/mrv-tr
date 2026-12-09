@@ -17,6 +17,8 @@
 !src/MrvTr.Domain/MrvTr.Domain.csproj
 !src/MrvTr.Infrastructure/**/*.cs
 !src/MrvTr.Infrastructure/MrvTr.Infrastructure.csproj
+# uygulamaya gömülü liman ve ülke listeleri (UN/LOCODE, ülke adları)
+!src/MrvTr.Infrastructure/Persistence/Seed/**
 
 **/bin/
 **/obj/

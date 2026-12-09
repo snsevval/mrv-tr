@@ -112,6 +112,8 @@ public partial class ResponseShapeTests(PostgresApiFactory factory) : IClassFixt
         (var r, "id") when r.StartsWith("api/partnerships/") => data["partnerships"],
         (var r, "id") when r.StartsWith("api/admin/users/") => data["users"],
         (var r, "id") when r.StartsWith("api/admin/regime-profiles/") || r.StartsWith("api/regime-profiles/") => data["ruleProfiles"],
+        // sefer taslağı test verisinde yok (taslaklar şirket sisteminden gelir): var olmayan kimlikle yetki / bulunamadı yanıtı denetlenir
+        (var r, "id") when r.StartsWith("api/fleet/voyage-drafts/") => "00000000-0000-0000-0000-000000000001",
         _ => null,
     };
 

@@ -32,6 +32,9 @@ export const TR_PATTERNS = [
   // kural profilleri
   [/^There is no approved rule version for (MRV|ETS|DCS) on ([\d.]+); no calculation was made\.$/, (r, d) => `${d} tarihi için onaylı ${r} kural sürümü yok; hesap yapılmadı.`],
   [/^Rule versions: (.+)$/, v => `Kural sürümleri: ${v}`],
+  [/^(\d+) h (\d+) min$/, (h, m) => `${h} sa ${m} dk`],
+  [/^(\d+) voyage\(s\) · (\d+) ship\(s\) · (\d+) port\(s\)$/, (v, s, p) => `${v} sefer · ${s} gemi · ${p} liman`],
+  [/^Not on the map \(no coordinates\): (.+)$/, a => `Haritada yok (koordinatı bilinmiyor): ${a}`],
   [/^The company is preparing revision (\d+) of this report\. The revisions submitted to you are kept in Data history; the new revision will be visible when it is submitted to you\.$/,
     n => `Şirket bu raporun ${n}. revizyonunu hazırlıyor. Size sunulmuş revizyonlar Veri geçmişinde; yeni revizyon size sunulduğunda görünür.`],
   [/^The fleet could not be loaded: (.+)$/, (m, tx) => `Filo yüklenemedi: ${tx(m)}`],
@@ -102,6 +105,8 @@ export const TR_PATTERNS = [
   // mesaj panosu (sunucu olayları)
   [/^Emission report (.+) \(IMO (\d+)\) (\d{4}): (.+?)\.(?: (.*))?$/, (s, i, y, w, n, tx) => `Emisyon raporu ${s} (IMO ${i}) ${y}: ${tx(w)}.${n ? ' ' + n : ''}`],
   [/^Monitoring plan (.+) \(IMO (\d+)\): (.+?)\.(?: (.*))?$/, (s, i, w, n, tx) => `İzleme planı ${s} (IMO ${i}): ${tx(w)}.${n ? ' ' + n : ''}`],
+  [/^Verifier (.+) recorded finding #(\d+) on emission report (.+) \(IMO (\d+)\) (\d{4})(?: for (.+?))?\.(?: Requested: (.+?))?(?: Due: ([\d.]+)\.)?$/,
+    (v, n, s, i, y, l, r, d) => `Doğrulayıcı ${v}, ${s} (IMO ${i}) ${y} emisyon raporunda ${l ? `${l} için ` : ''}${n} numaralı bulguyu kaydetti.${r ? ` İstenen: ${r}` : ''}${d ? ` Son tarih: ${d}.` : ''}`],
   [/^Verifier (.+) has accepted your partnership request\.?$/, a => `Doğrulayıcı ${a} ortaklık talebinizi kabul etti.`],
   [/^Verifier (.+) has rejected your partnership request\.?$/, a => `Doğrulayıcı ${a} ortaklık talebinizi reddetti.`],
   [/^Verifier (.+) has revoked the partnership with (.+?)\.?$/, (a, b) => `Doğrulayıcı ${a}, ${b} ile ortaklığı iptal etti.`],

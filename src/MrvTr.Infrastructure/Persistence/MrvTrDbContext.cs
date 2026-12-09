@@ -48,6 +48,10 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<Port> Ports => Set<Port>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
+    public DbSet<TankSounding> TankSoundings => Set<TankSounding>();
+    public DbSet<BunkerDelivery> BunkerDeliveries => Set<BunkerDelivery>();
+    public DbSet<VoyageDraft> VoyageDrafts => Set<VoyageDraft>();
+    public DbSet<VoyageDraftField> VoyageDraftFields => Set<VoyageDraftField>();
     public DbSet<RegimeProfile> RegimeProfiles => Set<RegimeProfile>();
     public DbSet<InputSnapshot> InputSnapshots => Set<InputSnapshot>();
     public DbSet<CalculationRecord> CalculationRecords => Set<CalculationRecord>();
@@ -177,6 +181,11 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.Description).HasMaxLength(4000).IsRequired();
             e.Property(x => x.ReportedBy).HasMaxLength(256);
             e.Property(x => x.EditedBy).HasMaxLength(256);
+            e.Property(x => x.RequestedAction).HasMaxLength(2000);
+            e.Property(x => x.ReportedByType).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.ReportedByOrg).HasMaxLength(256);
+            e.HasOne<MrvTr.Domain.Activity.Voyage>().WithMany().HasForeignKey(x => x.VoyageId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.VoyageId);
             e.HasIndex(x => new { x.ReportId, x.Number }).IsUnique();
         });
         builder.Entity<MrvTr.Domain.Reporting.VerificationReport>(e =>
@@ -258,7 +267,52 @@ public class MrvTrDbContext : IdentityDbContext<ApplicationUser, IdentityRole, s
             e.Property(x => x.DistanceNm).HasPrecision(12, 2);
             e.Property(x => x.SeaHours).HasPrecision(10, 2);
             e.Property(x => x.ChangeReason).HasMaxLength(500);
+            e.Property(x => x.VoyageNo).HasMaxLength(30);
             e.HasIndex(x => new { x.ShipId, x.DepartureDate });
+        });
+
+        builder.Entity<TankSounding>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.FuelKey).HasMaxLength(20).IsRequired();
+            e.Property(x => x.RobTonnes).HasPrecision(14, 4);
+            e.Property(x => x.Source).HasMaxLength(100);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.HasIndex(x => new { x.ShipId, x.MeasuredAt });
+        });
+
+        builder.Entity<BunkerDelivery>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.PortLocode).HasMaxLength(10);
+            e.Property(x => x.FuelKey).HasMaxLength(20).IsRequired();
+            e.Property(x => x.MassTonnes).HasPrecision(14, 4);
+            e.Property(x => x.DocumentNo).HasMaxLength(60);
+            e.HasIndex(x => new { x.ShipId, x.DeliveredAt });
+        });
+
+        builder.Entity<VoyageDraft>(e =>
+        {
+            e.HasOne(x => x.Ship).WithMany().HasForeignKey(x => x.ShipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.VoyageNo).HasMaxLength(30);
+            e.Property(x => x.Connection).HasMaxLength(100);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.PreparedByName).HasMaxLength(200);
+            e.Property(x => x.ApprovedByName).HasMaxLength(200);
+            e.HasMany(x => x.Fields).WithOne(f => f.Draft).HasForeignKey(f => f.VoyageDraftId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.CompanyId, x.Status });
+        });
+
+        builder.Entity<VoyageDraftField>(e =>
+        {
+            e.Property(x => x.Key).HasMaxLength(30);
+            e.Property(x => x.Value).HasMaxLength(60);
+            e.Property(x => x.Source).HasMaxLength(20);
+            e.Property(x => x.SourceDetail).HasMaxLength(200);
+            e.Property(x => x.Status).HasMaxLength(20);
         });
 
         builder.Entity<FuelEntry>(e =>

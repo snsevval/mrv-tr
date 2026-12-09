@@ -222,7 +222,7 @@ const TASKS: Task[] = [
       navStep('config', 'CONFIG', 'Şirket bilgileri, kullanıcılar ve bildirim ayarları.'),
       navStep('support', 'SUPPORT', 'Sık sorulan sorular.'),
       { title: 'Hesap', text: 'Sağ üstte kim olarak giriş yaptığın yazar. Çıkış butonu da burada.', next: true, find: () => hit(page('header .userbox')) },
-      { title: 'Rehber her zaman burada', text: 'Bir işlemi yapmak istediğinde sol alttaki <b>Rehber</b> butonundan görevi seç.', next: true, find: () => hit(page('#gdBtn')) },
+      { title: 'Rehber her zaman burada', text: 'Bir işlemi yapmak istediğinde ekranın alt köşesindeki <b>Rehber</b> butonundan görevi seç.', next: true, find: () => hit(page('#gdBtn')) },
     ],
   },
   {

@@ -2423,3 +2423,150 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .data-warn-band { position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
   background: #fff4e0; border-bottom: 2px solid #e0a030; color: #5a3b00; font-size: 13px; }
 .data-warn-band span { flex: 1; }
+/* FİLOM › Harita (ayrı dal) */
+.maps-page { border: 1px solid var(--grid-border); background: #fff; padding: 10px; }
+.maps-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; padding: 10px 12px; background: var(--band); border: 1px solid var(--grid-border); margin-bottom: 10px; }
+.maps-filters > div { display: flex; flex-direction: column; gap: 3px; min-width: 200px; }
+.maps-filters label { font-weight: 700; color: var(--text); }
+.maps-filters small { color: var(--muted); font-size: 11px; }
+.maps-filters .maps-actions { flex-direction: row; margin-left: auto; min-width: 0; gap: 8px; }
+.maps-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr); gap: 12px; }
+.maps-wrap { position: relative; }
+.maps-canvas { height: 560px; border: 1px solid var(--grid-border); background: #cfe3ee; }
+.maps-note { margin: 12px; color: #555; }
+.maps-error { position: absolute; left: 8px; bottom: 28px; margin: 0; padding: 4px 8px; background: #fff4e0; border: 1px solid #e0a030; color: #5a3b00; }
+.maps-info { position: absolute; top: 10px; left: 50px; max-width: 300px; margin: 0; padding: 6px 9px; background: rgba(255,255,255,.92); border: 1px solid #c9d2d8; font-size: 11px; color: #555; }
+.maps-only { position: absolute; top: 10px; right: 10px; padding: 6px 10px; background: #fff; border: 1px solid #c9d2d8; font-weight: 700; font-size: 12px; cursor: pointer; }
+.maps-legend { display: flex; gap: 16px; flex-wrap: wrap; padding: 6px 2px; font-size: 12px; color: #444; align-items: center; }
+.maps-missing { color: #777; font-size: 12px; margin: 2px; }
+.mk { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
+.mk-dep { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid #2e7d32; }
+.mk-call { width: 10px; height: 10px; background: #e8590c; transform: rotate(45deg); margin: 0 6px 0 2px; }
+.mk-arr { background: #1565c0; }
+.mk-other { width: 8px; height: 8px; border-radius: 50%; background: #8a97a0; border: 2px solid #fff; }
+.ln { display: inline-block; width: 26px; height: 0; vertical-align: middle; margin-right: 6px; }
+.ln-sel { border-top: 3px dashed #0b3d58; } .ln-other { border-top: 2px dashed #8a97a0; }
+.maps-mk { display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; color: #1b3a4b; }
+.maps-mk span { background: rgba(255,255,255,.88); padding: 0 4px; border-radius: 2px; }
+.maps-mk.role span { font-weight: 700; } .maps-mk.other span { color: #666; }
+.maps-mk.on span { outline: 2px solid #0b3d58; }
+.maps-arrow { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid #0b3d58; }
+.maps-panel { border: 1px solid var(--grid-border); padding: 10px 12px; max-height: 620px; overflow: auto; }
+.maps-ph { margin: 6px 0 2px; font-size: 16px; color: #0b3d58; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.maps-sub { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.maps-back { background: none; border: 0; color: #0b5a7a; cursor: pointer; padding: 0; font-size: 12px; }
+.maps-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.maps-row { text-align: left; padding: 8px 10px; border: 1px solid var(--grid-border); background: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.maps-row:hover { background: var(--row-hover); } .maps-row span { color: var(--muted); font-size: 12px; }
+.maps-box { border: 1px solid var(--grid-border); margin: 8px 0; }
+.maps-boxh { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--band); font-weight: 700; }
+.maps-boxb { padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.maps-badge { margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #fff3cd; border: 1px solid #e0c060; color: #6b5300; font-size: 11px; font-weight: 700; }
+.maps-note2 { padding: 6px 10px; border-top: 1px solid var(--grid-border); display: flex; flex-direction: column; font-size: 12px; }
+.maps-note2 span { color: var(--muted); }
+.maps-h4 { margin: 12px 0 4px; color: #0b3d58; border-bottom: 2px solid #0b3d58; padding-bottom: 3px; }
+.maps-tbl tbody tr { cursor: pointer; } .maps-tbl td, .maps-tbl th { font-size: 12px; }
+.maps-tip2 { margin: 8px 0 0; padding: 6px 9px; background: var(--panel); border-left: 3px solid var(--strong-line); color: var(--muted); font-size: 12px; }
+.maps-kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; margin: 8px 0; font-size: 12px; }
+.maps-kv dt { color: var(--muted); } .maps-kv dd { margin: 0; }
+.maps-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.maps-boxes > div { border: 1px solid var(--grid-border); border-top: 3px solid #0b5a7a; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.maps-boxes small { color: var(--muted); } .maps-boxes b { font-size: 20px; color: #0b3d58; } .maps-boxes em { font-style: normal; font-size: 11px; color: var(--muted); }
+.maps-btns { display: flex; gap: 8px; }
+@media (max-width: 1100px) { .maps-body { grid-template-columns: 1fr; } }
+.maps-tbl { table-layout: auto; width: 100%; }
+.maps-tbl thead th { height: auto; padding: 5px 6px; white-space: normal; }
+.maps-tbl td { padding: 5px 6px; white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; }
+.maps-tbl { border-collapse: collapse; font-size: 12px; }
+.maps-tbl th { background: var(--band); color: var(--text); text-align: left; font-weight: 700; border-bottom: 1px solid var(--strong-line); }
+.maps-tbl td { border-bottom: 1px solid var(--row-line); }
+.maps-tbl tbody tr:hover { background: var(--row-hover); }
+/* Seferler | Liman ziyaretleri sekmeleri ve liman daireleri */
+.maps-filters > div[hidden] { display: none; }
+.maps-side { display: flex; flex-direction: column; min-width: 0; }
+.maps-tabs { display: flex; margin-bottom: -1px; position: relative; }
+.maps-tabs button { padding: 6px 16px; border: 1px solid var(--grid-border); background: var(--panel); color: var(--muted); cursor: pointer; }
+.maps-tabs button.active { background: #fff; color: var(--hdr); font-weight: 700; border-bottom-color: #fff; border-top: 3px solid var(--hdr); }
+.maps-pc { display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11px; white-space: nowrap; color: #1b3a4b; }
+.maps-pc b { min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: #0b7a9e; color: #fff; font-size: 11px;
+  display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b5a7a; }
+.maps-pc span { background: rgba(255,255,255,.88); padding: 0 4px; border-radius: 2px; }
+.maps-pc:hover b { background: #0b5a7a; }
+.maps-pc.on b { background: #0b3d58; box-shadow: 0 0 0 3px rgba(11,61,88,.35); }
+.maps-pc.on span { font-weight: 700; color: #0b3d58; }
+.mk-count { width: 14px; height: 14px; border-radius: 50%; background: #0b7a9e; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b5a7a; }
+.mk-count.on { background: #0b3d58; }
+.maps-tbl tr.last td { background: #e3eef5; }
+.maps-alert { border: 1px solid #e3a3ad; border-left: 4px solid #b1324e; background: #fbeef0; padding: 8px 10px; margin: 6px 0 10px; font-size: 12px;
+  display: flex; flex-direction: column; gap: 4px; }
+.maps-alert b { color: #8a1f36; }
+.maps-alert .btn { align-self: flex-start; margin-top: 2px; }
+.maps-alertnote:empty { display: none; }
+/* seçili seferin limanları: sade yuvarlak nokta (rolü yanındaki yazı söyler) */
+.mk-port { width: 10px; height: 10px; border-radius: 50%; background: #0b3d58; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b3d58; }
+
+/* Harita › liman ziyareti: tank hesabı ve "Kayıtları karşılaştır" ekranı */
+.maps-body[hidden], .maps-compare[hidden] { display: none !important; }
+.maps-formula { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.maps-mini { margin: 6px 0 10px; } .maps-mini tbody tr.on td { background: #dfeaf2; font-weight: 700; }
+.maps-diff > div { border-top-color: #c9821f; }
+.maps-compare { padding: 4px 2px 6px; }
+.cmp-head { margin-bottom: 10px; } .cmp-head .maps-ph { margin: 6px 0 2px; font-size: 18px; }
+.cmp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cmp-card { border: 1px solid var(--grid-border); border-top: 4px solid #0b5a7a; padding: 12px 14px; background: #fff; border-radius: 4px; }
+.cmp-card.cmp-tank { border-top-color: #5b6f7d; }
+.cmp-card h4 { margin: 0 0 4px; font-size: 13px; }
+.cmp-big { font-size: 30px; font-weight: 700; color: #0b3d58; margin: 2px 0 8px; }
+.cmp-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.cmp-calc td { white-space: nowrap; } .cmp-calc td.n { text-align: right; font-weight: 700; }
+.cmp-calc tr.sum td { border-top: 2px solid #0b3d58; font-weight: 700; background: #f2f6f8; }
+.cmp-strip { margin-top: 14px; border: 1px solid var(--grid-border); border-radius: 4px; padding: 12px 14px 8px; background: #fff; }
+.cmp-strip h4 { margin: 0 0 10px; font-size: 13px; } .cmp-strip h4 small { font-weight: 400; color: var(--muted); }
+.cmp-rows { display: flex; flex-direction: column; gap: 0; }
+.cmp-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; min-height: 50px; }
+.cmp-row label { font-size: 12px; font-weight: 700; color: #1b3a4b; }
+.cmp-track { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #f1f3f4 0 1px, transparent 1px 100%); border-radius: 3px; background-color: #f6f7f8; }
+.cmp-track > i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+i.cmp-decl { background: #0b5a7a; } i.cmp-in { background: #7d93a3; } i.cmp-out { background: #e08a1e; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.28) 0 4px, transparent 4px 8px); }
+.cmp-pin { position: absolute; width: 0; height: 100%; top: 0; border-left: 2px solid #1b3a4b; }
+.cmp-pin em { position: absolute; transform: translateX(-50%); white-space: nowrap; font-style: normal; font-size: 11px; color: #1b3a4b; background: rgba(255,255,255,.92); padding: 0 3px; }
+.cmp-pin.up em { bottom: 20px; } .cmp-pin.down em { top: 20px; } .cmp-pin.bunk { border-left-color: #2e7d4f; } .cmp-pin.bunk em { color: #2e7d4f; font-weight: 700; }
+.cmp-axis { min-height: 22px; } .cmp-axis .cmp-track { background: none; height: 14px; border-top: 1px solid #b9c3ca; border-radius: 0; }
+.cmp-axis .cmp-track span { position: absolute; transform: translateX(-50%); top: 2px; font-size: 10.5px; color: var(--muted); }
+.cmp-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 12px; }
+.cmp-legend i { display: inline-block; width: 22px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.cmp-foot { display: grid; grid-template-columns: 210px 1fr; gap: 14px; align-items: center; margin-top: 12px; padding: 10px 14px; background: #f3f6f8; border-left: 4px solid #5b6f7d; }
+.cmp-foot small { display: block; font-size: 11px; color: var(--muted); } .cmp-foot b { font-size: 22px; color: #0b3d58; }
+.cmp-foot p { margin: 0; font-size: 12.5px; color: #1b3a4b; }
+
+/* Sefer taslakları */
+.vd-page { padding-bottom: 20px; }
+.vd-head { display: flex; align-items: center; gap: 12px; margin-top: 6px; } .vd-head .pub-title { margin: 6px 0; } .vd-head small { font-size: 13px; color: var(--muted); font-weight: 400; }
+.vd-sub { margin: 2px 0 10px; font-size: 13px; color: #33475a; }
+.vd-band { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; } .vd-band .btn { margin-left: auto; }
+table.vd-fields { margin-top: 10px; } table.vd-fields td { vertical-align: middle; padding: 7px 8px; font-size: 13px; }
+table.vd-fields td.vd-val { font-weight: 700; } table.vd-fields td.vd-src small { display: block; color: var(--muted); font-size: 11.5px; }
+table.vd-fields tr.vd-unknown td { background: #fdf1f3; } table.vd-fields tr.vd-file td { background: #eef8fa; }
+table.vd-list tbody tr { cursor: pointer; }
+.vd-hint { margin: 10px 0 0; padding: 8px 12px; background: #fcf6e3; color: #6d5a2b; font-size: 12.5px; border-left: 3px solid #d9a940; }
+.vd-hint a { margin-left: 8px; font-weight: 700; }
+.vd-approve { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--grid-border); border-radius: 4px; background: #fafbfc; }
+.vd-approve p { margin: 6px 0 0; font-size: 13px; } .vd-block { color: #8a1f36; font-weight: 600; } .vd-rule { color: var(--muted); font-size: 12px !important; }
+.vd-approve .btn[disabled] { opacity: .45; cursor: not-allowed; }
+.detail.cfg.vd-page .cfg-grid { display: table; width: 100%; table-layout: auto; white-space: normal; overflow: visible; }
+.vd-page .cfg-grid th, .vd-page .cfg-grid td { text-align: left; padding: 8px 12px; height: auto; }
+.vd-page .cfg-grid th:first-child, .vd-page .cfg-grid td:first-child { width: 210px; }
+.vd-page table.vd-fields :is(th, td):last-child { width: 170px; min-width: 170px; max-width: none; overflow: visible; white-space: nowrap; text-align: right; }
+.vd-page .cfg-grid td { max-width: none; overflow: visible; text-overflow: clip; }
+
+/* Sefere bağlı doğrulayıcı talebi (harita kartı, sefer paneli) ve rapor bulguları */
+.maps-vfind { border: 1px solid #e3b7a0; border-left: 4px solid #c2571a; background: #fdf4ee; padding: 9px 11px; margin: 8px 0 10px; border-radius: 3px; font-size: 12px; }
+.maps-vfind.closed { border-color: #c9d6cc; border-left-color: #4f8a5b; background: #f4f8f5; }
+.maps-vfind .vf-h { display: flex; align-items: center; gap: 8px; } .maps-vfind .vf-h b { color: #8a3a10; font-size: 12.5px; }
+.maps-vfind.closed .vf-h b { color: #2f6b3c; }
+.maps-vfind .vf-meta { display: block; color: #6b5a50; margin: 3px 0 5px; }
+.maps-vfind p { margin: 4px 0; line-height: 1.4; }
+.maps-vfind .vf-req { background: #fff; border: 1px dashed #d9a47f; padding: 5px 7px; } .maps-vfind .vf-req b { display: block; color: #8a3a10; margin-bottom: 2px; }
+.maps-vfind .btn { margin-top: 4px; }
+.erf-due, .erf-org { display: block; color: var(--muted); font-size: 11px; } td.erf-voyage { white-space: nowrap; }
+.erf-hint { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
