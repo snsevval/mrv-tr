@@ -9,6 +9,9 @@
 #                                Adres: https://<makine adı>:8443
 #   sudo sh ayri-kur.sh harita   arayuz-harita dalını /opt/mrvtr-harita klasörüne kurar ya da günceller.
 #                                Adres: https://<makine adı>:10000
+#   sudo HERKESE_ACIK=1 sh ayri-kur.sh main|harita
+#                                Adresi herkese açar (Tailscale Funnel): Tailscale'i olmayan cihazlar (telefon) da açar.
+#                                Bir kez açınca güncellemelerde açık kalır.
 #
 # Her kopyanın ayrı klasörü, ayrı Docker proje adı (mrvtr-main / mrvtr-harita), ayrı imajı, ayrı veritabanı,
 # ayrı uygulama kapısı (8091'den başlayarak ilk boş kapı) ve ayrı Tailscale https kapısı vardır.
@@ -24,7 +27,7 @@ SON_KAPI=8199
 
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nDURDU: %s\n' "$*" >&2; exit 1; }
-kullanim() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+kullanim() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
 
 case "${1:-}" in
   main)   AD=main;   DAL=main;          HTTPS_KAPI="${HTTPS_KAPI:-8443}" ;;
@@ -212,8 +215,18 @@ until curl -fsS "http://127.0.0.1:$KAPI/api/public/info" >/dev/null 2>&1; do
 done
 
 if [ "$TS" = 1 ] && [ -n "$AD_TS" ]; then
-  say "Tailscale https yönlendirmesi: $HTTPS_KAPI → 127.0.0.1:$KAPI (443'e dokunulmaz)"
-  tailscale serve --bg --https="$HTTPS_KAPI" "http://127.0.0.1:$KAPI" || printf '\nUYARI: Tailscale yönlendirmesi kurulamadı.\n'
+  # herkese açık (Tailscale Funnel): HERKESE_ACIK=1 ile açılır; bu kapıda Funnel zaten açıksa güncellemede açık kalır
+  ACIK=0
+  [ "${HERKESE_ACIK:-}" = 1 ] && ACIK=1
+  tailscale serve status 2>/dev/null | grep -F "https://$AD_TS:$HTTPS_KAPI " | grep -qi "funnel on" && ACIK=1
+  if [ "$ACIK" = 1 ]; then
+    case "$HTTPS_KAPI" in 8443|10000) ;; *) fail "Herkese açık adres yalnız 8443 ya da 10000 kapısında olur (Tailscale kuralı); bu kopya $HTTPS_KAPI kapısında." ;; esac
+    say "Tailscale herkese açık adres (Funnel): $HTTPS_KAPI → 127.0.0.1:$KAPI (443'e dokunulmaz)"
+    tailscale funnel --bg --https="$HTTPS_KAPI" "http://127.0.0.1:$KAPI" || printf '\nUYARI: Tailscale herkese açık adresi (Funnel) kurulamadı.\n'
+  else
+    say "Tailscale https yönlendirmesi: $HTTPS_KAPI → 127.0.0.1:$KAPI (443'e dokunulmaz)"
+    tailscale serve --bg --https="$HTTPS_KAPI" "http://127.0.0.1:$KAPI" || printf '\nUYARI: Tailscale yönlendirmesi kurulamadı.\n'
+  fi
 else
   printf '\nUYARI: Tailscale yok ya da bağlı değil; sistem yalnız bu makineden açılır: http://127.0.0.1:%s\n' "$KAPI"
 fi
@@ -221,5 +234,6 @@ fi
 say "Hazır: $(get PUBLIC_URL)"
 echo "Klasör: $DIR   Docker projesi: $PROJE   Uygulama kapısı: $KAPI   Tailscale kapısı: $HTTPS_KAPI"
 [ "$(get DEMO_DATA)" = "true" ] && echo "Örnek hesaplar: sirket, digersirket, dogrulayici, idare, sistem  (parola: Deneme!123)"
+if [ "${ACIK:-0}" = 1 ]; then echo "Herkese açık: Tailscale'i olmayan cihazlar (telefon vb.) da bu adresi açabilir."; else echo "Yalnız Tailscale'e bağlı cihazlar açabilir. Herkese açmak için: sudo HERKESE_ACIK=1 sh $0 $AD"; fi
 echo "Güncellemek için aynı komutu yeniden çalıştırın. Bu klasörde kur.sh çalıştırmayın."
 echo "İki kopyayı aynı anda açacaksanız birini ayrı tarayıcıda ya da gizli pencerede açın (aynı makine adı, aynı oturum çerezi)."

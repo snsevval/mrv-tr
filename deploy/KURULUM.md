@@ -113,6 +113,33 @@ sudo HTTPS_KAPI=10001 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
 
 ---
 
+## 7. Telefondan / Tailscale'i olmayan cihazlardan açmak (isteğe bağlı)
+
+Normalde adresler yalnız **Tailscale'e bağlı** cihazlarda açılır. Tailscale'i olmayan cihazlarda (ör. telefon) da açılsın
+istiyorsan adresi **herkese açık** yap. Şu üç komutu sırayla çalıştır:
+
+```
+sudo git -C /opt/mrvtr-harita pull
+```
+```
+sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
+```
+```
+sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
+```
+
+- Birkaç dakika sürer. Adresler **aynı kalır**; artık her cihazdan açılır.
+- İlk seferde ekrana `https://login.tailscale.com/f/funnel?...` gibi bir bağlantı çıkıp beklerse: o bağlantıyı Tailscale
+  hesabıyla giriş yapılmış bir tarayıcıda aç, **izin ver**. Komut kendiliğinden devam eder.
+- Bir kez açınca, sonraki güncellemelerde de açık kalır.
+- Yalnız sonu **:8443** ve **:10000** olan adresler herkese açılabilir (Tailscale kuralı). DOLUYSA komutuyla 8444 / 10001
+  kullandıysan bu adım DURDU der; fotoğraf çekip gönder.
+
+> **Dikkat:** Herkese açık adres **internetteki herkese** açıktır. Örnek hesapların parolası (`Deneme!123`) herkesçe
+> bilinen bir paroladır; adresi bulan biri bu hesaplarla girebilir. Bu kurulumlara **gerçek veri koyma**.
+
+---
+
 ## Ekranda şu çıkarsa
 
 | Ekranda | Ne yapacaksın |
