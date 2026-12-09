@@ -65,7 +65,17 @@ sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh durum
 | `BAŞKA BİR ŞEY KULLANIYOR → KURMAYIN` | **Dur.** Ekranın fotoğrafını çekip gönder. |
 | `Tailscale bulunamadı` | **Dur.** Fotoğraf çekip gönder. |
 
-İki satırda da "kurabilirsiniz" ya da "sorun yok" yazıyorsa Adım 4'e geç.
+İki satırda da "kurabilirsiniz" ya da "sorun yok" yazıyorsa devam et.
+
+**Daha önce kurduysan ve baştan temiz kurmak istiyorsan** şunu çalıştır. Yalnız bu iki MRV-TR kopyasını (main, harita) ve
+onların örnek verilerini siler; adresler aynı kalır, bilgisayardaki başka projelere dokunmaz. İlk kez kuruyorsan bu adımı
+atla (çalıştırırsan "No such file or directory" yazar, sorun değil):
+
+```
+cd /opt/mrvtr-main/deploy && sudo docker compose -p mrvtr-main down -v; cd /opt/mrvtr-harita/deploy && sudo docker compose -p mrvtr-harita down -v; cd
+```
+
+Sonra Adım 4'e geç.
 
 ---
 
