@@ -65,6 +65,22 @@ sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh durum
 | `BAŞKA BİR ŞEY KULLANIYOR → KURMAYIN` | **Dur.** Ekranın fotoğrafını çekip gönder. |
 | `Tailscale bulunamadı` | **Dur.** Fotoğraf çekip gönder. |
 
+### ÖZET "8443 ... BAŞKA BİR ŞEY KULLANIYOR" derse
+
+8443'teki şey bizim eski denememizden kalmış olabilir. Şunu çalıştır (hiçbir şeyi değiştirmez):
+
+```
+sudo tailscale serve status | grep -A1 ':8443'
+```
+
+İki satır çıkar. İkinci satırın **sonundaki sayıya** bak:
+
+- **8091 ile 8199 arasındaysa** (ör. 8091): bizim eski denememiz. Kaldırmak için şunu çalıştır, sonra Adım 3'ü tekrarla:
+  ```
+  sudo tailscale serve --https=8443 off
+  ```
+- **Başka bir sayıysa** (ör. 3000, 8080): başka bir projenin. **Dokunma**, sayıyı yazıp gönder.
+
 İki satırda da "kurabilirsiniz" ya da "sorun yok" yazıyorsa devam et.
 
 **Daha önce kurduysan ve baştan temiz kurmak istiyorsan** şunu çalıştır. Yalnız bu iki MRV-TR kopyasını (main, harita) ve
