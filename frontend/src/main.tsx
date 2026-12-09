@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './tema.css'
 import './filom.css'
 import App from './App.tsx'
 

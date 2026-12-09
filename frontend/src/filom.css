@@ -1,58 +1,5 @@
-/* Filom yeni görünüm (MRV-TR-Filom-Yeni tasarımı).
-   Şirket hesabında üst çubuk ve Rehber düğmesi bütün sayfalarda; sayfa içi yalnız Filom'da (Liste | Harita sekmeli sayfa).
-   Eski (THETIS) kuralların üzerine yazar; kimlikli seçiciler sayesinde index.css'teki sınıf kurallarından önce gelir. */
-body[data-role="company"] {
-  --fl-ink: #202d39; --fl-wine: #792536; --fl-line: #d9d9d4; --fl-muted: #5a626b; --fl-navy: #263746;
-  --fl-font: "Segoe UI", Arial, sans-serif;
-}
-body[data-role="company"]:has(#view > .fleet-views) { background: #f4f3ef; }
-
-/* ---------- Üst çubuk ---------- */
-body[data-role="company"] #privHeader {
-  height: auto; min-height: 66px; align-items: center; gap: clamp(12px, 2vw, 36px); padding: 0 clamp(15px, 2vw, 38px);
-  background: #fff; color: var(--fl-ink); border-top: 4px solid var(--fl-wine); border-bottom: 1px solid var(--fl-line);
-  font: 400 16px/normal var(--fl-font);
-}
-body[data-role="company"] #privHeader .navtoggle { display: none; }
-body[data-role="company"] #privHeader .logo { width: auto; padding: 0; overflow: visible; color: var(--fl-wine); font-size: 25px; line-height: normal; letter-spacing: -1px; }
-body[data-role="company"] #privHeader .logo .mark { width: 14px; height: 20px; margin: 0 10px 0 0; background: none; border-left: 8px solid; border-right: 3px solid; transform: skew(-16deg); }
-body[data-role="company"] #privHeader .logo b { letter-spacing: inherit; }
-body[data-role="company"] #privHeader nav.main { position: static; display: flex; flex-direction: row; align-items: center; gap: 8px; background: none; box-shadow: none; }
-body[data-role="company"] #privHeader nav.main a {
-  display: block; min-height: 0; margin: 0; padding: 22px 9px; border: 0; box-shadow: none; background: none;
-  color: var(--fl-ink); text-transform: none; white-space: normal; font: 600 14px/normal var(--fl-font);
-}
-body[data-role="company"] #privHeader nav.main a.active { color: var(--fl-wine); box-shadow: inset 0 -3px var(--fl-wine); }
-body[data-role="company"] #privHeader nav.main svg { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; stroke-width: 1.5; }
-body[data-role="company"] #privHeader .userbox { flex: 0 1 auto; gap: 8px; margin-left: auto; padding: 0; }
-body[data-role="company"] #privHeader .welcome { display: grid; max-width: none; padding: 0; color: var(--fl-ink); font-size: 13px; line-height: normal; }
-body[data-role="company"] #privHeader .welcome b { font-size: inherit; }
-body[data-role="company"] #privHeader .welcome small { color: var(--fl-muted); font-size: smaller; }
-body[data-role="company"] #privHeader .lang-sw { display: flex; align-items: center; gap: 0; margin: 0; border: 0; }
-body[data-role="company"] #privHeader .lang-sw button,
-body[data-role="company"] #privHeader .hbtn {
-  border: 1px solid var(--fl-line); border-radius: 5px; background: #fff; color: var(--fl-ink); box-shadow: none; font: inherit;
-}
-body[data-role="company"] #privHeader .lang-sw button { padding: 5px; font-size: 12px; font-weight: 400; }
-body[data-role="company"] #privHeader .lang-sw .on { background: var(--fl-wine); border-color: var(--fl-wine); color: #fff; }
-body[data-role="company"] #privHeader .hbtn { display: inline-block; width: auto; height: auto; padding: 6px 10px !important; white-space: nowrap; }
-body[data-role="company"] #privHeader .hbtn:hover { background: #f6f4f1; }
-body[data-role="company"] #privHeader .hbtn svg { width: 14px; height: 14px; margin-left: 4px; vertical-align: middle; }
-
-/* Ayrık oklu düğme (Menü, Filtre, İşlemler): ok, düğme yazısının yanında küçük bir köşeli ok */
-body[data-role="company"] #privHeader .split i,
-#view:has(> .fleet-views) .split i {
-  align-self: auto; display: inline-block; width: 6px; height: 6px; margin: 0 1px 3px 5px; padding: 0;
-  border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg);
-}
-body[data-role="company"] #privHeader .split i::after,
-#view:has(> .fleet-views) .split i::after { content: none; }
-
-/* Rehber düğmesi: sağ altta lacivert */
-body[data-role="company"] #gdBtn { left: auto; right: 18px; bottom: 14px; padding: 9px 16px 9px 9px; border: 0; border-radius: 20px; background: var(--fl-navy); box-shadow: 0 4px 14px rgba(32,45,57,.25); color: #fff; font: 400 16px/normal var(--fl-font); }
-body[data-role="company"] #gdBtn:hover { background: #33485b; }
-body[data-role="company"] #gdBtn span { color: var(--fl-navy); }
-
+/* Filom sayfası (MRV-TR-Filom-Yeni tasarımı): şirketin Liste | Harita sekmeli Filom sayfasına özgü düzen.
+   Renkler, yazı tipi, üst çubuk ve ortak bileşenler tema.css'te; bu dosya ondan sonra yüklenir. */
 /* ---------- Filom sayfası ---------- */
 #view:has(> .fleet-views) { max-width: 1980px; margin: auto; padding: 22px clamp(14px, 2vw, 38px) 75px; color: var(--fl-ink); }
 #view:has(> .fleet-views):has(.g-myfleet) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 18px; align-items: start; }
@@ -182,9 +129,6 @@ body[data-role="company"] #gdBtn span { color: var(--fl-navy); }
   #view:has(> .fleet-views) table.g-myfleet { font-size: clamp(12px, .83vw, 15px); }
 }
 @media (max-width: 1050px) {
-  body[data-role="company"] #privHeader { flex-wrap: wrap; gap: 7px 14px; padding-block: 8px; }
-  body[data-role="company"] #privHeader nav.main { order: 3; width: 100%; overflow: auto; }
-  body[data-role="company"] #privHeader nav.main a { padding: 8px; }
   #view:has(> .fleet-views) .search > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* Tablo dar ekranda da tablo kalır, yana kayar (kart görünümü yok) */
@@ -200,11 +144,6 @@ body[data-role="company"] #gdBtn span { color: var(--fl-navy); }
 }
 @media (max-width: 650px) {
   #view:has(> .fleet-views) { padding: 12px 10px 70px; }
-  body[data-role="company"] #privHeader .welcome { display: none; }
-  body[data-role="company"] #privHeader .userbox { gap: 3px; }
-  body[data-role="company"] #privHeader nav.main { gap: 2px; }
-  body[data-role="company"] #privHeader nav.main a { white-space: nowrap; }
-  body[data-role="company"] #privHeader nav.main svg { display: none; }
   #view:has(> .fleet-views) .search > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #view:has(> .fleet-views) .search { padding: 10px; }
   #view:has(> .fleet-views) .mb-tools { margin-left: 0; }
