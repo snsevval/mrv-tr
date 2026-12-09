@@ -9912,8 +9912,30 @@ const SEFER_GAP_DAYS = 3;
 let MAP_QUERY = new URLSearchParams();
 let MAPS_VIEW = 'list';
 let MAPS_MAP = null, MAPLIBRE = null, MAPS_EL = null, MAPS_DATA = null, MAPS_MARKERS = [];
-const MAPS_STATE = { imo: '', period: '', sefer: '', call: null, onlyCalls: false };
-function closeMaps() { if (MAPS_MAP) MAPS_MAP.remove(); MAPS_MAP = null; MAPS_EL = null; MAPS_MARKERS = []; }
+// tab: 'voyages' (seferler) | 'calls' (liman ziyaretleri); port / pc: seçili liman ve liman ziyareti; lastPc: son incelenen satır;
+// ready: açılış varsayılanları (gemi, dönem) uygulandı
+const MAPS_STATE = { imo: '', period: '', sefer: '', call: null, onlyCalls: false, tab: 'voyages', port: '', pc: '', lastPc: '', ready: false };
+let MAPS_FILL = null, MAPS_FIT = '';
+function closeMaps() { if (MAPS_MAP) MAPS_MAP.remove(); MAPS_MAP = null; MAPS_EL = null; MAPS_MARKERS = []; MAPS_FIT = ''; }
+// Harita süzgeçleri adreste: geri tuşu, yenileme ve paylaşılan bağlantı aynı görünümü açar. Tıklama yalnız adresi yazar (pushState
+// sayfayı yeniden çizmez); geri tuşu adresi değiştirince route() süzgeçleri buradan okur
+function mapsWriteHash(push) {
+  const q = new URLSearchParams({ view: 'map' });
+  if (MAPS_STATE.tab === 'calls') q.set('tab', 'calls');
+  if (MAPS_STATE.period) q.set('period', MAPS_STATE.period);
+  q.set('imo', MAPS_STATE.imo || 'all');
+  if (MAPS_STATE.tab === 'calls' && MAPS_STATE.port) q.set('port', MAPS_STATE.port);
+  if (MAPS_STATE.tab === 'calls' && MAPS_STATE.pc) q.set('call', MAPS_STATE.pc);
+  const hash = `#private/myfleet?${q}`;
+  if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
+}
+function mapsReadHash() {
+  if (MAP_QUERY.get('view') !== 'map') return;
+  MAPS_VIEW = 'map';
+  const imo = MAP_QUERY.get('imo');
+  Object.assign(MAPS_STATE, { tab: MAP_QUERY.get('tab') === 'calls' ? 'calls' : 'voyages', imo: !imo || imo === 'all' ? '' : imo,
+    period: MAP_QUERY.get('period') || MAPS_STATE.period, port: MAP_QUERY.get('port') || '', pc: MAP_QUERY.get('call') || '', ready: true });
+}
 const mapsLocale = () => { try { return localStorage.getItem('mrvLang') === 'en' ? 'en-GB' : 'tr-TR'; } catch (e) { return 'tr-TR'; } };
 const mapsMonthName = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1)).toLocaleString(mapsLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const mapsStamp = (d, t) => d ? new Date(`${String(d).slice(0, 10)}T${String(t || '00:00').slice(0, 5)}:00Z`) : null;
@@ -9928,7 +9950,10 @@ const fleetViewTabsHtml = () => CURRENT_ME?.workspace === 'Sirket'
 function bindFleetViewTabs() {
   document.querySelectorAll('[data-fv]').forEach(b => b.onclick = () => {
     if (MAPS_VIEW === b.dataset.fv) return;
-    MAPS_VIEW = b.dataset.fv; closeMaps(); renderListPage('myfleet');
+    MAPS_VIEW = b.dataset.fv; closeMaps();
+    // liste görünümünde adreste harita süzgeci kalmaz (yenilemede liste açılır)
+    if (MAPS_VIEW === 'list' && location.hash !== '#private/myfleet') history.replaceState(null, '', '#private/myfleet');
+    renderListPage('myfleet');
   });
 }
 
@@ -9943,8 +9968,38 @@ async function mapsVoyageData() {
   for (const s of sefers) s.mappable = s.calls.every(c => ports.has(c.code));   // bütün limanları sözlükte
   // en yeni sefer önde: açılış o seferin gemisi ve ayıyla gelir
   sefers.sort((a, b) => b.start - a.start);
-  return { voyages, ports, sefers };
+  return { voyages, ports, sefers, calls: buildPortCalls(voyages) };
 }
+// Liman ziyareti: geminin bir limana her varışı. Kalkışı, aynı geminin o limandan bir sonraki kalkışıdır; sonraki ayak başka limandan
+// kalkıyorsa kalkış kaydı eksiktir, sonraki ayak hiç yoksa gemi hâlâ limandadır. Sistemde liman ziyareti kaydı yok; bu bir çıkarımdır
+function buildPortCalls(voyages) {
+  const byShip = new Map();
+  for (const v of voyages) (byShip.get(v.ship._imo) || byShip.set(v.ship._imo, []).get(v.ship._imo)).push(v);
+  const calls = [];
+  for (const list of byShip.values()) {
+    const stays = list.filter(isPortEmission);
+    const legs = list.filter(v => !isPortEmission(v) && v.departurePort && v.arrivalPort && v.departurePort !== v.arrivalPort)
+      .map(v => ({ v, dep: mapsStamp(v.departureDate, v.departureTime), arr: mapsStamp(v.arrivalDate, v.arrivalTime) }))
+      .filter(l => l.arr).sort((a, b) => a.dep - b.dep);
+    legs.forEach((leg, i) => {
+      const next = legs[i + 1];
+      const out = next && next.v.departurePort === leg.v.arrivalPort && next.dep >= leg.arr ? next : null;
+      calls.push({ key: String(leg.v.id), ship: leg.v.ship, code: leg.v.arrivalPort, from: leg.v.departurePort, fromDep: leg.dep, arr: leg.arr,
+        dep: out ? out.dep : null, to: out ? out.v.arrivalPort : null, toArr: out ? out.arr : null, last: !next, stays });
+    });
+  }
+  return calls.sort((a, b) => a.arr - b.arr);
+}
+// dönemle örtüşen ziyaret: dönem bitmeden varmış ve dönem başladıktan sonra kalkmış (ya da hâlâ limanda); dönem UTC ay veya yıl
+const mapsBounds = p => p.length === 4 ? [Date.UTC(+p, 0, 1), Date.UTC(+p + 1, 0, 1)]
+  : [Date.UTC(+p.slice(0, 4), +p.slice(5, 7) - 1, 1), Date.UTC(+p.slice(0, 4), +p.slice(5, 7), 1)];
+const callInPeriod = (c, p) => {
+  if (!p) return true;
+  const [a, b] = mapsBounds(p);
+  return c.arr < b && (c.dep ? c.dep >= a : c.last || c.arr >= a);
+};
+const mapsPortName = c => MAPS_DATA?.ports.get(c)?.name || c;
+const mapsCallsInView = () => (MAPS_DATA?.calls || []).filter(c => (!MAPS_STATE.imo || c.ship._imo === MAPS_STATE.imo) && callInPeriod(c, MAPS_STATE.period));
 function buildSefers(voyages) {
   const byShip = new Map();
   for (const v of voyages) (byShip.get(v.ship._imo) || byShip.set(v.ship._imo, []).get(v.ship._imo)).push(v);
@@ -9981,25 +10036,30 @@ async function renderFleetMapView() {
       <form class="maps-filters" id="mapsFilters">
         <div><label for="mapsShip">Ship</label><select id="mapsShip"></select><small>Ship name or IMO no</small></div>
         <div><label for="mapsPeriod">Period</label><select id="mapsPeriod"></select><small id="mapsRange"></small></div>
-        <div><label for="mapsSefer">Voyage</label><select id="mapsSefer"></select></div>
-        <div><label for="mapsReport">Report</label><select id="mapsReport"></select></div>
+        <div id="mapsSeferBox"><label for="mapsSefer">Voyage</label><select id="mapsSefer"></select></div>
+        <div id="mapsReportBox"><label for="mapsReport">Report</label><select id="mapsReport"></select></div>
+        <div id="mapsPortBox" hidden><label for="mapsPort">Port</label><select id="mapsPort"></select></div>
         <div class="maps-actions"><button type="submit" class="btn dark">Apply</button><button type="button" class="btn" id="mapsClear">Clear</button></div>
       </form>
       <div class="maps-body">
         <div class="maps-left">
           <div class="maps-wrap">
             <div class="maps-canvas" id="mapsCanvas"><p class="maps-note" id="mapsStatus">Loading map…</p></div>
-            <p class="maps-info">The lines show the order of the ports in the records. The actual route, live position and sailed distance are not in this version.</p>
-            <label class="maps-only"><input type="checkbox" id="mapsOnly"${MAPS_STATE.onlyCalls ? ' checked' : ''}> Port calls only</label>
+            <p class="maps-info" id="mapsInfo"></p>
+            <label class="maps-only" id="mapsOnlyBox"><input type="checkbox" id="mapsOnly"${MAPS_STATE.onlyCalls ? ' checked' : ''}> Port calls only</label>
           </div>
-          <div class="maps-legend"><span><i class="ln ln-sel"></i>Selected voyage</span><span><i class="ln ln-other"></i>Other voyages of the period</span></div>
+          <div class="maps-legend" id="mapsLegend"></div>
           <p class="maps-missing" id="mapsMissing" hidden></p>
         </div>
-        <aside class="maps-panel" id="mapsPanel"></aside>
+        <aside class="maps-side">
+          <div class="maps-tabs">${[['voyages', 'Voyages'], ['calls', 'Port calls']].map(([k, l]) => `<button type="button" data-mt="${k}">${l}</button>`).join('')}</div>
+          <div class="maps-panel" id="mapsPanel"></div>
+        </aside>
       </div>
     </section>`;
   bindMessageBoard('myfleet'); bindFleetViewTabs();
   const el = MAPS_EL = $('.maps-page'), box = $('#mapsCanvas', el);
+  mapsChrome();
   const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
   if (!gl) { $('#mapsStatus', el).textContent = 'The map cannot be shown in this browser (WebGL is not available).'; return; }
   try {
@@ -10019,13 +10079,16 @@ async function renderFleetMapView() {
   // açılış: ilk seferi olan gemi ve onun en son ayı
   // açılış: limanları sözlükte olan en yeni seferin gemisi ve ayı
   const first = MAPS_DATA.sefers.find(s => s.mappable) || MAPS_DATA.sefers[0];
-  if (!MAPS_STATE.imo) MAPS_STATE.imo = first?.ship._imo || '';
+  // adresten gelen süzgeç varsa (geri tuşu, yenileme) açılış varsayılanı uygulanmaz
+  if (!MAPS_STATE.ready) { if (!MAPS_STATE.imo) MAPS_STATE.imo = first?.ship._imo || ''; MAPS_STATE.ready = true; }
   if (!MAPS_STATE.period) MAPS_STATE.period = first ? first.start.toISOString().slice(0, 7) : String(new Date().getFullYear());
-  const fill = () => {
+  if (MAPS_STATE.pc && !MAPS_DATA.calls.some(c => c.key === MAPS_STATE.pc)) MAPS_STATE.pc = '';
+  const fill = MAPS_FILL = () => {
     const ships = SHIPS.filter(s => s._imo);
     $('#mapsShip', el).innerHTML = '<option value="">All ships</option>' + ships.map(s => `<option value="${esc(s._imo)}"${s._imo === MAPS_STATE.imo ? ' selected' : ''}>${esc(s.name)} · IMO ${esc(s._imo)}</option>`).join('');
     const mine = MAPS_DATA.sefers.filter(s => !MAPS_STATE.imo || s.ship._imo === MAPS_STATE.imo);
-    const months = [...new Set(mine.flatMap(s => [...s.months]))].sort().reverse();
+    const myCalls = MAPS_DATA.calls.filter(c => !MAPS_STATE.imo || c.ship._imo === MAPS_STATE.imo);
+    const months = [...new Set([...mine.flatMap(s => [...s.months]), ...myCalls.map(c => c.arr.toISOString().slice(0, 7))])].sort().reverse();
     const years = [...new Set(months.map(m => m.slice(0, 4)))];
     const opts = [...years.map(y => [y, `${y} (${i18n('Whole year')})`]), ...months.map(m => [m, mapsMonthName(m)])];
     if (!opts.some(([v]) => v === MAPS_STATE.period)) opts.unshift([MAPS_STATE.period, MAPS_STATE.period.length === 4 ? MAPS_STATE.period : mapsMonthName(MAPS_STATE.period)]);
@@ -10038,14 +10101,33 @@ async function renderFleetMapView() {
     const ship = ships.find(s => s._imo === MAPS_STATE.imo);
     const reps = ship ? [...(ship._ers || []).map(r => ['MRV', r]), ...(ship._feus || []).map(r => ['FuelEU', r])] : [];
     $('#mapsReport', el).innerHTML = '<option value="">—</option>' + reps.map(([k, r]) => `<option value="${esc(r.id)}" data-year="${esc(r.period)}">${esc(`${k} ${r.period} · ${erDetailStatus(r.status)}`)}</option>`).join('');
+    // liman süzgeci: seçili gemi ve dönemde ziyaret edilen limanlar
+    const codes = [...new Set(mapsCallsInView().map(c => c.code))].sort((a, b) => mapsPortName(a).localeCompare(mapsPortName(b)));
+    if (MAPS_STATE.port && !codes.includes(MAPS_STATE.port)) codes.unshift(MAPS_STATE.port);
+    $('#mapsPort', el).innerHTML = `<option value="">${esc(i18n('All ports'))}</option>` + codes.map(c =>
+      `<option value="${esc(c)}"${c === MAPS_STATE.port ? ' selected' : ''}>${esc(mapsPortName(c))} (${esc(c)})</option>`).join('');
+    const calls = MAPS_STATE.tab === 'calls';
+    $('#mapsSeferBox', el).hidden = calls; $('#mapsReportBox', el).hidden = calls; $('#mapsPortBox', el).hidden = !calls;
   };
-  const read = () => { MAPS_STATE.imo = $('#mapsShip', el).value; MAPS_STATE.period = $('#mapsPeriod', el).value; MAPS_STATE.sefer = $('#mapsSefer', el).value; MAPS_STATE.call = null; };
+  const read = () => {
+    MAPS_STATE.imo = $('#mapsShip', el).value; MAPS_STATE.period = $('#mapsPeriod', el).value; MAPS_STATE.sefer = $('#mapsSefer', el).value; MAPS_STATE.call = null;
+    MAPS_STATE.port = $('#mapsPort', el).value; MAPS_STATE.pc = '';
+  };
   $('#mapsShip', el).onchange = () => { MAPS_STATE.imo = $('#mapsShip', el).value; MAPS_STATE.sefer = ''; fill(); };
   $('#mapsPeriod', el).onchange = () => { MAPS_STATE.period = $('#mapsPeriod', el).value; MAPS_STATE.sefer = ''; fill(); };
   $('#mapsReport', el).onchange = e => { const y = e.target.selectedOptions[0]?.dataset.year; if (y) { MAPS_STATE.period = String(y); MAPS_STATE.sefer = ''; fill(); } };
-  $('#mapsFilters', el).onsubmit = e => { e.preventDefault(); read(); drawFleetMap(); };
-  $('#mapsClear', el).onclick = () => { Object.assign(MAPS_STATE, { imo: '', period: '', sefer: '', call: null, onlyCalls: false }); MAPS_DATA = null; renderFleetMapView(); };
+  $('#mapsFilters', el).onsubmit = e => { e.preventDefault(); read(); mapsWriteHash(true); drawFleetMap(); };
+  $('#mapsClear', el).onclick = () => {
+    Object.assign(MAPS_STATE, { imo: '', period: '', sefer: '', call: null, onlyCalls: false, port: '', pc: '', lastPc: '', ready: false });
+    MAPS_DATA = null; renderFleetMapView();
+  };
   $('#mapsOnly', el).onchange = e => { MAPS_STATE.onlyCalls = e.target.checked; drawFleetMap(); };
+  // Seferler | Liman ziyaretleri: aynı harita, iki görünüm
+  el.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
+    if (MAPS_STATE.tab === b.dataset.mt) return;
+    Object.assign(MAPS_STATE, { tab: b.dataset.mt, pc: '', call: null });
+    MAPS_FIT = ''; fill(); mapsChrome(); mapsWriteHash(true); drawFleetMap();
+  });
   fill();
   if (!map.loaded()) await new Promise(resolve => map.once('load', resolve));
   if (MAPS_MAP === map) drawFleetMap();
@@ -10069,6 +10151,8 @@ function drawFleetMap() {
   const sel = inP.find(s => s.id === MAPS_STATE.sefer) || null;
   MAPS_MARKERS.forEach(m => m.remove()); MAPS_MARKERS = [];
   for (const id of ['sel', 'other']) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+  if (MAPS_STATE.tab === 'calls') { drawPortCallMap(at); mapsWriteHash(false); return; }
+  MAPS_FIT = '';
   const missing = new Set(), bounds = [];
   const path = s => s.calls.map(c => at(c.code) || (missing.add(c.code), null)).filter(Boolean);
   // dönemin diğer seferleri: gri kesikli, limanlar gri nokta
@@ -10113,6 +10197,126 @@ function drawFleetMap() {
   const miss = [...missing].filter(Boolean), note = $('#mapsMissing');
   if (note) { note.hidden = !miss.length; note.textContent = miss.length ? `Not on the map (no coordinates): ${miss.join(', ')}` : ''; }
   renderMapsPanel(inP, sel);
+  mapsWriteHash(false);
+}
+
+// sekmeye göre harita üstü not, lejant ve "Yalnız uğraklar" kutusu
+function mapsChrome() {
+  const el = MAPS_EL; if (!el) return;
+  const calls = MAPS_STATE.tab === 'calls';
+  el.querySelectorAll('[data-mt]').forEach(b => b.classList.toggle('active', b.dataset.mt === MAPS_STATE.tab));
+  $('#mapsOnlyBox', el).hidden = calls;
+  $('#mapsInfo', el).textContent = i18n(calls ? 'Each circle is a port; the number is its port calls in the period. Click a port to filter the list.'
+    : 'The lines show the order of the ports in the records. The actual route, live position and sailed distance are not in this version.');
+  $('#mapsLegend', el).innerHTML = calls
+    ? `<span><i class="mk mk-count"></i>${esc(i18n('Number of port calls'))}</span><span><i class="mk mk-count on"></i>${esc(i18n('Selected port'))}</span>`
+    : `<span><i class="ln ln-sel"></i>${esc(i18n('Selected voyage'))}</span><span><i class="ln ln-other"></i>${esc(i18n('Other voyages of the period'))}</span>`;
+}
+
+// Liman ziyaretleri görünümü: her liman bir daire, içinde dönemdeki ziyaret sayısı. Daireye tıklamak veri istemez; listeyi o limana
+// süzer ve adresi yazar (ikinci tıklama süzgeci kaldırır)
+function drawPortCallMap(at) {
+  const map = MAPS_MAP, all = mapsCallsInView();
+  const pc = all.find(c => c.key === MAPS_STATE.pc) || null;
+  const byPort = new Map();
+  for (const c of all) (byPort.get(c.code) || byPort.set(c.code, []).get(c.code)).push(c);
+  const bounds = [], missing = [];
+  for (const [code, list] of byPort) {
+    const p = at(code);
+    if (!p) { missing.push(code); continue; }
+    const el = document.createElement('div');
+    el.className = `maps-pc${code === MAPS_STATE.port || code === pc?.code ? ' on' : ''}`;
+    el.innerHTML = `<b>${list.length}</b><span>${esc(mapsPortName(code))}</span>`;
+    el.title = `${mapsPortName(code)} (${code}) · ${list.length} ${i18n('port calls')}`;
+    el.onclick = () => {
+      Object.assign(MAPS_STATE, { port: MAPS_STATE.port === code ? '' : code, pc: '' });
+      MAPS_FILL?.(); mapsWriteHash(true); drawFleetMap();
+    };
+    MAPS_MARKERS.push(new MAPLIBRE.Marker({ element: el, anchor: 'left', offset: [-11, 0] }).setLngLat(p).addTo(map));
+    bounds.push(p);
+  }
+  // harita yalnız gemi ya da dönem değişince yeniden ortalanır; limana tıklamak görünümü yerinde bırakır
+  const fitKey = `${MAPS_STATE.imo}|${MAPS_STATE.period}`;
+  if (bounds.length && MAPS_FIT !== fitKey) {
+    const lon = bounds.map(x => x[0]), lat = bounds.map(x => x[1]);
+    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: 70, maxZoom: 7, duration: 0 });
+    MAPS_FIT = fitKey;
+  }
+  const note = $('#mapsMissing');
+  if (note) { note.hidden = !missing.length; note.textContent = missing.length ? `Not on the map (no coordinates): ${missing.join(', ')}` : ''; }
+  renderPortCallPanel(all, pc);
+}
+
+function renderPortCallPanel(all, pc) {
+  const panel = $('#mapsPanel'); if (!panel) return;
+  const periodText = MAPS_STATE.period.length === 4 ? MAPS_STATE.period : mapsMonthName(MAPS_STATE.period);
+  const list = all.filter(c => !MAPS_STATE.port || c.code === MAPS_STATE.port);
+  const where = MAPS_STATE.port ? `${mapsPortName(MAPS_STATE.port)} (${MAPS_STATE.port})` : i18n('All ports');
+  // düzeltme istenmiş rapor: istek rapora bağlıdır, tek bir liman ziyaretine değil; gemi için bir satırlık uyarı gösterilir
+  const corrRep = (ship, year) => [...(ship._ers || []).map(r => ['MRV', r]), ...(ship._feus || []).map(r => ['FuelEU', r])]
+    .find(([, r]) => String(r.period) === year && r.status === 'DuzeltmeIstendi');
+  const alertBox = (ship, [k, r], extra = '') => `<div class="maps-alert">
+      <b>${esc(ship.name)} · ${esc(k)} ${esc(r.period)} ${esc(i18n('emission report'))}: ${esc(i18n('Correction requested'))}</b>
+      <span>${esc(i18n('The correction request belongs to the report, not to a single port call.'))}</span>${extra}
+      <button type="button" class="btn" data-rep="${esc(r.id)}">${esc(i18n('Open report'))}</button></div>`;
+  const bindReps = () => panel.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { location.hash = erDetailPath(b.dataset.rep); });
+  if (!pc) {
+    const ships = [...new Set(list.map(c => c.ship))], ports = new Set(list.map(c => c.code));
+    const alerts = ships.map(s => [s, corrRep(s, MAPS_STATE.period.slice(0, 4))]).filter(([, r]) => r);
+    const status = c => c.dep ? '' : c.last ? `<span class="spill blue">${esc(i18n('In port'))}</span>`
+      : `<span class="spill amber">${esc(i18n('Departure not recorded'))}</span>`;
+    panel.innerHTML = `<h3 class="maps-ph">${esc(where)} · ${esc(periodText)}</h3>
+      <p class="maps-sub">${list.length} ${esc(i18n('port calls'))} · ${ships.length} ${esc(i18n('ships'))} · ${ports.size} ${esc(i18n('ports'))}</p>
+      ${alerts.map(([s, a]) => alertBox(s, a)).join('')}
+      ${list.length ? `<table class="maps-tbl"><thead><tr><th>${esc(i18n('Ship'))}</th><th>${esc(i18n('Port'))}</th><th>${esc(i18n('Came from'))}</th>
+        <th>${esc(i18n('Arrival (UTC)'))}</th><th>${esc(i18n('Departure (UTC)'))}</th><th>${esc(i18n('Status'))}</th></tr></thead>
+        <tbody>${list.map(c => `<tr data-pc="${esc(c.key)}"${c.key === MAPS_STATE.lastPc ? ' class="last"' : ''}><td>${esc(c.ship.name)}</td>
+          <td>${esc(mapsPortName(c.code))}</td><td>${esc(mapsPortName(c.from))}</td><td>${mapsDT(c.arr)}</td><td>${mapsDT(c.dep)}</td><td>${status(c)}</td></tr>`).join('')}</tbody></table>`
+        : `<p class="maps-note">${esc(i18n('No port calls in this period.'))}</p>`}
+      <p class="maps-tip2">${esc(i18n('Click a port on the map to filter the list; select a row to open the port call card.'))}</p>`;
+    panel.querySelectorAll('[data-pc]').forEach(r => r.onclick = () => { MAPS_STATE.pc = r.dataset.pc; mapsWriteHash(true); drawFleetMap(); });
+    bindReps();
+    return;
+  }
+  // liman ziyareti kartı: varış, kalkış, kalış süresi ve limanda tüketilen yakıt (beyan: aynı limanın, ziyaret aralığıyla örtüşen liman
+  // emisyonu kaydı). Tank ölçümü sistemde tutulmadığı için karşılaştırma yapılamaz; kart bunu açıkça söyler
+  const c = pc;
+  const local = d => d && c.code.startsWith('TR') ? ` · ${i18n('local')} ${new Date(d.getTime() + 3 * 36e5).toISOString().slice(11, 16)} (TSİ)` : '';
+  const stays = c.stays.filter(st => {
+    const sa = mapsStamp(st.arrivalDate, st.arrivalTime), sd = mapsStamp(st.departureDate, st.departureTime);
+    return st.arrivalPort === c.code && (!c.dep || !sa || sa <= c.dep) && (!sd || sd >= c.arr);
+  });
+  const fuel = stays.flatMap(st => st.fuels || []).filter(f => f.mass != null).reduce((t, f) => t + +f.mass, 0);
+  const covers = stays.map(st => `${mapsDT(mapsStamp(st.arrivalDate, st.arrivalTime))} – ${mapsDT(mapsStamp(st.departureDate, st.departureTime))}`).join('<br>');
+  const rep = corrRep(c.ship, String(c.arr.getUTCFullYear()));
+  panel.innerHTML = `<button type="button" class="maps-back" data-list>‹ ${esc(where)} · ${esc(periodText)}: ${esc(i18n('Port calls'))} (${list.length})</button>
+    ${rep ? alertBox(c.ship, rep, '<span class="maps-alertnote" id="mapsAlertNote"></span>') : ''}
+    <h3 class="maps-ph">${esc(c.ship.name)}</h3>
+    <p class="maps-sub">${esc(i18n('Port call card'))} · IMO ${esc(c.ship._imo)} · ${esc(mapsPortName(c.code))} (${esc(c.code)})</p>
+    <dl class="maps-kv">
+      <dt>${esc(i18n('Came from'))}</dt><dd>${esc(mapsPortName(c.from))} (${esc(c.from)}) · ${esc(i18n('departure'))} ${mapsDT(c.fromDep)} UTC</dd>
+      <dt>${esc(i18n('Arrival'))}</dt><dd><b>${mapsDT(c.arr)} UTC</b>${local(c.arr)}</dd>
+      <dt>${esc(i18n('Departure'))}</dt><dd>${c.dep ? `<b>${mapsDT(c.dep)} UTC</b>${local(c.dep)}` : esc(i18n(c.last ? 'In port' : 'Departure not recorded'))}</dd>
+      ${c.to ? `<dt>${esc(i18n('Next port'))}</dt><dd>${esc(mapsPortName(c.to))} (${esc(c.to)}) · ${esc(i18n('arrival'))} ${mapsDT(c.toArr)} UTC</dd>` : ''}
+      <dt>${esc(i18n('Time in port'))}</dt><dd>${c.dep ? esc(mapsDuration(c.dep - c.arr)) : '—'}</dd>
+    </dl>
+    <h4 class="maps-h4">${esc(i18n('Fuel consumed in port'))}</h4>
+    <table class="maps-tbl"><thead><tr><th>${esc(i18n('Source'))}</th><th>${esc(i18n('Covers (UTC)'))}</th><th>${esc(i18n('Amount'))}</th></tr></thead>
+      <tbody><tr><td>${esc(i18n('Declared · port emissions record'))}</td><td>${stays.length ? covers : '—'}</td>
+          <td><b>${stays.length ? `${num(fuel, 1)} t` : esc(i18n('No port emissions record'))}</b></td></tr>
+        <tr><td>${esc(i18n('Calculated · tank measurements'))}</td><td>—</td><td>${esc(i18n('Not recorded in MRV-TR yet'))}</td></tr></tbody></table>
+    <p class="maps-tip2">${esc(i18n('Tank measurements are not recorded in MRV-TR yet, so the declared amount cannot be compared here.'))}</p>
+    <div class="maps-btns"><button type="button" class="btn" data-port>${esc(i18n('Open port emissions'))}</button>
+      <button type="button" class="btn" data-list>${esc(i18n('Back to list'))}</button></div>`;
+  panel.querySelectorAll('[data-list]').forEach(b => b.onclick = () => { MAPS_STATE.lastPc = c.key; MAPS_STATE.pc = ''; mapsWriteHash(true); drawFleetMap(); });
+  $('[data-port]', panel).onclick = () => { MAPS_STATE.lastPc = c.key; location.hash = `#private/myfleet/ship/${encodeURIComponent(c.ship._imo)}/edit/port`; };
+  bindReps();
+  // düzeltme isteğinin kimden, ne zaman ve hangi notla geldiği (bildirim rapora bağlıdır)
+  if (rep) api.emissionReport(rep[1].id).then(r => {
+    const box = $('#mapsAlertNote'); if (!box || MAPS_STATE.pc !== c.key) return;
+    const e = (r.events || []).filter(x => !x.rejected && ['DuzeltmeIste', 'KararOncesiDuzeltmeIste'].includes(x.trigger)).pop();
+    if (e) box.textContent = `${e.actorOrgName || ''} · ${fmtDMY(e.at)}${e.note ? ` · ${e.note}` : ''}`;
+  }).catch(() => {});
 }
 
 function renderMapsPanel(inP, sel) {
@@ -10198,6 +10402,8 @@ function route() {
   const [hashPath, hashQuery = ''] = location.hash.replace(/^#/, '').split('?');
   MAP_QUERY = new URLSearchParams(hashQuery);
   const parts = (hashPath || ROLES[state.role].home.replace(/^#/, '')).split('/');
+  // FİLOM haritasının süzgeçleri adreste (geri tuşu, yenileme): görünüm, sekme, dönem, gemi, liman, liman ziyareti
+  if (parts[1] === 'myfleet' && !parts[2]) mapsReadHash();
   // harita nesnesi React bileşeni değil: FİLOM listesinden çıkınca elle kaldırılır
   if (parts[1] !== 'myfleet' || parts[2]) closeMaps();
   // Oturum denetimi (H72, H78): oturum yoksa özel ekranlar hiç çizilmez, giriş ekranına gidilir

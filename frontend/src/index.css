@@ -2484,5 +2484,26 @@ input::-ms-reveal, input::-ms-clear { display: none; }   /* Edge'in kendi göz s
 .maps-tbl th { background: var(--band); color: var(--text); text-align: left; font-weight: 700; border-bottom: 1px solid var(--strong-line); }
 .maps-tbl td { border-bottom: 1px solid var(--row-line); }
 .maps-tbl tbody tr:hover { background: var(--row-hover); }
+/* Seferler | Liman ziyaretleri sekmeleri ve liman daireleri */
+.maps-filters > div[hidden] { display: none; }
+.maps-side { display: flex; flex-direction: column; min-width: 0; }
+.maps-tabs { display: flex; margin-bottom: -1px; position: relative; }
+.maps-tabs button { padding: 6px 16px; border: 1px solid var(--grid-border); background: var(--panel); color: var(--muted); cursor: pointer; }
+.maps-tabs button.active { background: #fff; color: var(--hdr); font-weight: 700; border-bottom-color: #fff; border-top: 3px solid var(--hdr); }
+.maps-pc { display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11px; white-space: nowrap; color: #1b3a4b; }
+.maps-pc b { min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: #0b7a9e; color: #fff; font-size: 11px;
+  display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b5a7a; }
+.maps-pc span { background: rgba(255,255,255,.88); padding: 0 4px; border-radius: 2px; }
+.maps-pc:hover b { background: #0b5a7a; }
+.maps-pc.on b { background: #0b3d58; box-shadow: 0 0 0 3px rgba(11,61,88,.35); }
+.maps-pc.on span { font-weight: 700; color: #0b3d58; }
+.mk-count { width: 14px; height: 14px; border-radius: 50%; background: #0b7a9e; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b5a7a; }
+.mk-count.on { background: #0b3d58; }
+.maps-tbl tr.last td { background: #e3eef5; }
+.maps-alert { border: 1px solid #e3a3ad; border-left: 4px solid #b1324e; background: #fbeef0; padding: 8px 10px; margin: 6px 0 10px; font-size: 12px;
+  display: flex; flex-direction: column; gap: 4px; }
+.maps-alert b { color: #8a1f36; }
+.maps-alert .btn { align-self: flex-start; margin-top: 2px; }
+.maps-alertnote:empty { display: none; }
 /* seçili seferin limanları: sade yuvarlak nokta (rolü yanındaki yazı söyler) */
 .mk-port { width: 10px; height: 10px; border-radius: 50%; background: #0b3d58; border: 2px solid #fff; box-shadow: 0 0 0 1px #0b3d58; }
