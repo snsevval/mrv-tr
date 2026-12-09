@@ -1,142 +1,112 @@
 # MRV-TR sunucu kurulumu
 
-Bu bilgisayara **iki ayrı sistem** kurulacak:
+Bu tarifle sunucu bilgisayara **iki ayrı sistem** kurulur ya da (daha önce kurduysan) **güncellenir**:
 
-- **main** → adresin sonu **:8443**
-- **harita** → adresin sonu **:10000**
+| Sistem | Adresin sonu |
+|---|---|
+| **main** | **:8443** |
+| **harita** | **:10000** |
 
-İkisi birbirine ve bilgisayardaki **başka projelere dokunmaz**. Kurulum dolu bir kapıya ya da başka bir projeye denk
-gelirse **hiçbir şeyi değiştirmeden durur** ve ekrana `DURDU:` yazar.
+- Adresler **her cihazdan** açılır: bilgisayar, telefon. Cihazda Tailscale olması gerekmez.
+- Kurulum bilgisayardaki **başka projelere dokunmaz**. Bir şey çakışırsa hiçbir şeyi değiştirmeden durur, ekrana
+  `DURDU:` yazar.
+
+> **Dikkat:** Adresler internetteki herkese açıktır. Örnek hesapların parolası (`Deneme!123`) herkesçe bilinir.
+> Bu sistemlere **gerçek veri koyma**.
 
 ---
 
-## Komut nasıl yapıştırılır
+## Komut nasıl çalıştırılır
 
-1. **Terminal'i aç:** klavyede **Ctrl + Alt + T**.
+1. Sunucu bilgisayarda **Terminal**'i aç: klavyede **Ctrl + Alt + T**.
 2. Bu sayfada komut kutusunun sağındaki **kopyala** simgesine tıkla.
 3. Terminal'e yapıştır: **Ctrl + Shift + V**. Sonra **Enter**.
-4. Parola sorarsa bilgisayarın **giriş parolasını** yaz. Yazarken ekranda bir şey görünmez, bu normal. **Enter**.
+4. Parola sorarsa bilgisayarın **giriş parolasını** yaz (yazarken görünmez, normal). **Enter**.
+
+Her adımda **bir komut** var. Sırayla git.
 
 ---
 
-## 1. Kontrol
+## Adım 1 — Kontrol
 
 ```
 docker --version; docker compose version; git --version; tailscale version
 ```
 
-Dört ayrı satırda **sürüm numarası** görmelisin (ör. `Docker version 27...`, `git version 2...`, `1.76.1`).
+Dört satırda **sürüm numarası** görmelisin (ör. `Docker version 27.3.1`, `git version 2.43.0`, `1.76.1`).
 
-- `git` için "command not found" yazarsa şunu çalıştır, sonra devam et:
-  ```
-  sudo apt-get install -y git curl
-  ```
+- `git` için "command not found" yazarsa: `sudo apt-get install -y git curl` yaz, sonra Adım 1'i tekrarla.
 - `docker` ya da `tailscale` için "command not found" yazarsa: **dur**, fotoğraf çekip gönder.
 
 ---
 
-## 2. İndir
+## Adım 2 — Kurulum dosyalarını indir ya da güncelle
 
 ```
-sudo git clone --branch arayuz-harita https://github.com/snsevval/mrv-tr.git /opt/mrvtr-harita
+if [ -d /opt/mrvtr-harita/.git ]; then sudo git -C /opt/mrvtr-harita pull; else sudo git clone --branch arayuz-harita https://github.com/snsevval/mrv-tr.git /opt/mrvtr-harita; fi
 ```
 
-- Birkaç satır yazıp biter.
-- **"already exists"** yazarsa: bu adımı daha önce yaptıysan sorun yok, **3. adıma geç**.
+İlk kez kuruyorsan indirir, daha önce kurduysan günceller. Birkaç satır yazıp biter.
 
 ---
 
-## 3. Kapılar boş mu? (hiçbir şeyi değiştirmez)
+## Adım 3 — Kapılar uygun mu? (hiçbir şeyi değiştirmez)
 
 ```
 sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh durum
 ```
 
-Ekranda **"Tailscale https yönlendirmeleri"** başlığının altına bak:
+Çok yazı akar. **Sadece en alttaki `ÖZET` bölümüne bak.** İki satır vardır, biri main, biri harita için:
 
-| Orada şu varsa | Anlamı |
+| ÖZET satırında | Ne yapacaksın |
 |---|---|
-| sonu **`:8443`** ile biten bir satır | main için 8443 **DOLU** → 4. adımda **DOLUYSA** komutunu kullan |
-| sonu **`:10000`** ile biten bir satır | harita için 10000 **DOLU** → 5. adımda **DOLUYSA** komutunu kullan |
-| ikisi de yok | ikisi de **BOŞ** → 4. ve 5. adımda **BOŞSA** komutlarını kullan |
+| `BOŞ → kurabilirsiniz` | Devam et. |
+| `zaten bu kurulumun → sorun yok` | Devam et (daha önceki kurulumun, güncellenecek). |
+| `BAŞKA BİR ŞEY KULLANIYOR → KURMAYIN` | **Dur.** Ekranın fotoğrafını çekip gönder. |
+| `Tailscale bulunamadı` | **Dur.** Fotoğraf çekip gönder. |
 
-Uygulamanın kendi kapısı (8091, 8092...) için **hiçbir şey yapma**. Betik o bilgisayarda boş olanı kendisi seçer; dolu
-olanları (çalışan ya da durmuş başka projeler dahil) atlar.
+İki satırda da "kurabilirsiniz" ya da "sorun yok" yazıyorsa Adım 4'e geç.
 
 ---
 
-## 4. main'i kur
+## Adım 4 — main'i kur
 
-**8443 BOŞSA:**
 ```
-sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
-```
-
-**8443 DOLUYSA** (adresin sonu :8444 olur):
-```
-sudo HTTPS_KAPI=8444 sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
+sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
 ```
 
-- **5-15 dakika** sürer, ekrandan çok yazı akar. **Pencereyi kapatma, bekle.**
-- Bitince en altta şuna benzer bir satır çıkar. **Adresi not et:**
+- **5-15 dakika** sürebilir. Ekrandan çok yazı akar. **Pencereyi kapatma, bekle.**
+- Ekrana `https://login.tailscale.com/f/funnel?...` gibi bir bağlantı çıkıp beklerse: o bağlantıyı Tailscale hesabınla
+  giriş yapılmış bir tarayıcıda aç, **izin ver**. Komut kendiliğinden devam eder. (Yalnız ilk seferde çıkar.)
+- Bitince en altta şunlar yazar. **Adresi not et:**
   ```
   == Hazır: https://bilgisayar-adi.xxxx.ts.net:8443
+  Herkese açık: Tailscale'i olmayan cihazlar (telefon vb.) da bu adresi açabilir.
   ```
 
 ---
 
-## 5. harita'yı kur
+## Adım 5 — harita'yı kur
 
-**10000 BOŞSA:**
 ```
-sudo sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
-```
-
-**10000 DOLUYSA** (adresin sonu :10001 olur):
-```
-sudo HTTPS_KAPI=10001 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
+sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
 ```
 
 - Yine **5-15 dakika**. Bitince:
   ```
   == Hazır: https://bilgisayar-adi.xxxx.ts.net:10000
+  Herkese açık: Tailscale'i olmayan cihazlar (telefon vb.) da bu adresi açabilir.
   ```
 - **Bu adresi de not et.**
 
 ---
 
-## 6. Tarayıcıda aç
+## Adım 6 — Aç ve dene
 
-1. Tailscale'e bağlı bir bilgisayarda tarayıcıyı aç, not ettiğin adresi yaz.
+1. Telefonda ya da herhangi bir bilgisayarda tarayıcıya not ettiğin adresi yaz.
 2. Kullanıcı: **sirket** — Parola: **Deneme!123**
-3. İkisini aynı anda açacaksan birini **gizli pencerede** aç (**Ctrl + Shift + N**). Yoksa birine girince öbüründen çıkar.
-
----
-
-## 7. Telefondan / Tailscale'i olmayan cihazlardan açmak (isteğe bağlı)
-
-Normalde adresler yalnız **Tailscale'e bağlı** cihazlarda açılır. Tailscale'i olmayan cihazlarda (ör. telefon) da açılsın
-istiyorsan adresi **herkese açık** yap. Şu üç komutu sırayla çalıştır:
-
-```
-sudo git -C /opt/mrvtr-harita pull
-```
-```
-sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh main
-```
-```
-sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
-```
-
-- Birkaç dakika sürer. Adresler **aynı kalır**; artık her cihazdan açılır.
-- İlk seferde ekrana `https://login.tailscale.com/f/funnel?...` gibi bir bağlantı çıkıp beklerse: o bağlantıyı Tailscale
-  hesabıyla giriş yapılmış bir tarayıcıda aç, **izin ver**. Komut kendiliğinden devam eder.
-- Bir kez açınca, sonraki güncellemelerde de açık kalır.
-- Yalnız sonu **:8443** ve **:10000** olan adresler herkese açılabilir (Tailscale kuralı). DOLUYSA komutuyla 8444 / 10001
-  kullandıysan bu adım DURDU der; fotoğraf çekip gönder.
-
-> **Dikkat:** Herkese açık adres **internetteki herkese** açıktır. Örnek hesapların parolası (`Deneme!123`) herkesçe
-> bilinen bir paroladır; adresi bulan biri bu hesaplarla girebilir. Bu kurulumlara **gerçek veri koyma**.
+   (diğer örnek hesaplar: `dogrulayici`, `idare`, `sistem` — parola aynı)
+3. İki sistemi aynı tarayıcıda aynı anda açacaksan birini **gizli pencerede** aç. Yoksa birine girince öbüründen çıkar.
 
 ---
 
@@ -144,19 +114,17 @@ sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
 
 | Ekranda | Ne yapacaksın |
 |---|---|
-| `DURDU: Tailscale'in 8443 kapısı ...` | 4. adımdaki **DOLUYSA** komutunu çalıştır. O da DURDU derse `8444` yerine `8445` yaz. |
-| `DURDU: Tailscale'in 10000 kapısı ...` | 5. adımdaki **DOLUYSA** komutunu çalıştır. O da DURDU derse `10001` yerine `10002` yaz. |
-| `DURDU:` ile başlayan **başka** bir şey | Hiçbir şey bozulmadı. **Fotoğraf çek, gönder.** |
-| `UYARI: Tailscale yönlendirmesi kurulamadı` | Sistem kuruldu ama adresten açılmıyor. **Fotoğraf çek, gönder.** |
-| `No such file` | Önce `sudo git -C /opt/mrvtr-harita pull` yaz, sonra aynı komutu tekrar çalıştır. |
-| Adres tarayıcıda açılmıyor | O bilgisayarda Tailscale uygulaması açık ve bağlı mı bak. Değilse **fotoğraf çek, gönder.** |
+| `DURDU: ...` | Hiçbir şey bozulmadı. **Fotoğraf çek, gönder.** |
+| `UYARI: Tailscale herkese açık adresi (Funnel) kurulamadı` | Sistem kuruldu ama telefondan açılmaz. **Fotoğraf çek, gönder.** |
+| `No such file` | Adım 2'yi tekrar çalıştır, sonra kaldığın adımı tekrarla. |
+| Adres telefonda açılmıyor | Birkaç dakika bekle, sayfayı yenile. Yine açılmazsa **fotoğraf çek, gönder.** |
 | Kırmızı yazı, `error`, anlamadığın bir şey | **Fotoğraf çek, gönder.** |
 
 ---
 
 ## Yapma
 
-- `kur.sh` **çalıştırma** (başka projenin adresini bozabilir).
+- `kur.sh` **çalıştırma**.
 - `/opt/mrvtr-main` ve `/opt/mrvtr-harita` klasörlerini **silme**.
 - `docker compose down -v` **yazma** (veritabanını siler).
 
@@ -164,5 +132,4 @@ sudo HERKESE_ACIK=1 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
 
 ## Sonra güncellemek
 
-GitHub'a yeni bir şey gelince 4. ve 5. adımdaki komutun **aynısını** tekrar çalıştır. Adres ve veriler aynı kalır.
-(DOLUYSA komutuyla kurduysan güncellerken de onu kullan.)
+GitHub'a yeni bir şey gelince **Adım 2, 4 ve 5**'i tekrar çalıştır. Adresler ve veriler aynı kalır.

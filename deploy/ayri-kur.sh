@@ -97,6 +97,27 @@ if [ -z "$AD" ]; then
   PROJE=-; DIR=-; p=$ILK_KAPI
   while [ "$p" -le "$SON_KAPI" ] && { kapi_dolu "$p" || kapi_ayrilmis "$p"; }; do p=$((p + 1)); done
   say "Yeni bir kopya için seçilecek ilk boş uygulama kapısı: $p"
+
+  # karar özeti: her kopyanın Tailscale kapısı boş mu, zaten bu kurulumun mu, başka bir şeyin mi
+  AD_TS="$(ts_ad)"
+  say "ÖZET (buna bakın)"
+  sorun=0
+  for ad in main harita; do
+    case "$ad" in main) k=8443 ;; harita) k=10000 ;; esac
+    ap=""; envf="$KOK/mrvtr-$ad/deploy/.env"
+    [ -f "$envf" ] && ap="$(sed -n 's/^APP_PORT=//p' "$envf" | tail -n 1 | tr -d '\r')"
+    h=""; [ "$TS" = 1 ] && [ -n "$AD_TS" ] && h="$(ts_hedef "$AD_TS" "$k")"
+    if [ "$TS" != 1 ] || [ -z "$AD_TS" ]; then
+      echo "  $ad (kapı $k): Tailscale bulunamadı ya da bağlı değil  → KURMAYIN, fotoğraf gönderin"; sorun=1
+    elif [ -z "$h" ] && ! ts_kapi_tanimli "$k"; then
+      echo "  $ad (kapı $k): BOŞ  → kurabilirsiniz"
+    elif [ -n "$ap" ] && [ "$h" = "http://127.0.0.1:$ap" ]; then
+      echo "  $ad (kapı $k): zaten bu kurulumun (mrvtr-$ad)  → sorun yok, kurabilirsiniz (güncellenir)"
+    else
+      echo "  $ad (kapı $k): BAŞKA BİR ŞEY KULLANIYOR (${h:-başka bir yönlendirme})  → KURMAYIN, fotoğraf gönderin"; sorun=1
+    fi
+  done
+  [ "$sorun" = 0 ] && echo "  Uygulama kapısı: kurulum boş olanı kendisi seçer, bir şey yapmanız gerekmez."
   exit 0
 fi
 
