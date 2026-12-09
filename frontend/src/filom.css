@@ -562,3 +562,5 @@ body.fl-filom #view .maps-page .maps-kv { grid-template-columns: minmax(92px, 34
 @media (min-width: 900px) {
   #view .maps-page .maps-left { align-self: start; position: sticky; top: 12px; height: min(calc(100svh - 24px), 100%); min-height: 470px; }
 }
+/* Rapor durumu etiketi (Taslak vb.): sarı zemin yok, sade çerçeve */
+body.fl-filom #view .maps-page .maps-badge { border-color: var(--fl-line); background: transparent; color: var(--fl-ink); }
