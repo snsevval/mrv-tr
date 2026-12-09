@@ -247,3 +247,12 @@ table.vtable tbody tr:hover td { background: var(--row-hover); }
 .cfg-warn-dialog .modal-body { background: #fbfbfa; }
 .tip { border-color: var(--fl-line); border-radius: 5px; background: #fff; color: var(--fl-ink); box-shadow: 0 4px 14px rgba(32,45,57,.16); }
 .tip::before { border-bottom-color: var(--fl-line); }
+
+/* ---------- Köşeler: Rehber dışında her şey sivri köşeli (yuvarlatma yok) ----------
+   Rehber (#gdBtn, #gdCard, #gdList, #gdSpot) bu kapsamın dışında, kendi yuvarlak görünümünü korur.
+   Gerçek daireler daire kalır: harita noktaları ve sayı daireleri, "?" / "i" yardım işaretleri, yükleniyor dönen halkaları. */
+:is(#root, .overlay, .menu, .tip, .toast),
+:is(#root, .overlay, .menu, .tip, .toast) :not(:is(
+  .er-spin, .mpc-spin, .fr-field .help, .mp-help, .mp-help-tip .b i, .mp-req-tip i, .mpc-info, .as-help, .feu-help, .feu-legend i,
+  .acc-tip, .fs-alert, .mk, .mk-other, .mk-count, .mk-port, .maps-pc b, input[type=radio]
+)) { border-radius: 0 !important; }
