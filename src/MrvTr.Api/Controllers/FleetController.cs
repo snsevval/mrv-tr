@@ -88,7 +88,13 @@ public class FleetController(ActorResolver actors, FleetService fleet) : Control
     /// <summary>Geminin sefer / liman kalışı kayıtlarına bağlı rapor bulguları (ör. doğrulayıcının talebi) — harita ve sefer paneli.</summary>
     [HttpGet("ships/{imo}/voyage-findings")]
     public Task<IActionResult> VoyageFindings(string imo, [FromServices] MrvTr.Application.Reports.ReportFindings findings) =>
-        Run(a => findings.ForShipAsync(a, imo));
+        Run(async a =>
+        {
+            // gemi okuma kapısı: okuyamayan (başka şirket, atanmamış doğrulayıcı, raporu sunulmamış idare) boş liste değil, bulunamadı alır
+            var error = await fleet.ShipReadError(a, imo);
+            if (error is not null) return error;
+            return await findings.ForShipAsync(a, imo);
+        });
 
     /// <summary>Sefer taslakları (şirketin kendi sisteminden gelen, onay bekleyen sefer verisi).</summary>
     [HttpGet("voyage-drafts")]
