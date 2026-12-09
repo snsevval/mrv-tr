@@ -59,6 +59,22 @@ Ne görmelisiniz:
 - `git --version` → `git version 2...` gibi bir satır.
 - `tailscale status` → bir liste; ilk satırda bu bilgisayarın adı ve `100.` ile başlayan bir numara.
 
+Tailscale'i biraz daha denetleyin (bu iki komut da hiçbir şeyi değiştirmez):
+
+```
+tailscale version
+```
+```
+tailscale status --json | grep -A1 CertDomains
+```
+
+- `tailscale version` → ilk satırdaki sayı **1.52 ya da daha büyük** olmalı (ör. `1.76.1`). Daha küçükse durun, yazın
+  (eski sürümde yönlendirme komutu farklıdır).
+- `CertDomains` komutu → altında bu bilgisayarın adı görünmeli (ör. `"bilgisayar-adi.xxxx.ts.net"`). Bu, Tailscale'de
+  **https sertifikalarının açık** olduğunu gösterir. Hiçbir şey yazmazsa: Tailscale yönetim sayfasında
+  (https://login.tailscale.com/admin/dns) **HTTPS Certificates → Enable** yapılmalı. (Bilgisayardaki başka proje zaten
+  Tailscale https adresiyle açılıyorsa bu açıktır.)
+
 Sorun varsa:
 - **git** için "command not found / komut bulunamadı" yazarsa şunu çalıştırın, bitince devam edin:
   ```
@@ -154,7 +170,10 @@ sudo HTTPS_KAPI=10001 sh /opt/mrvtr-harita/deploy/ayri-kur.sh harita
 - **`DURDU:`** yazarsa: korkmayın, betik **hiçbir şeyi bozmadan** durmuştur. Satırın devamı nedenini yazar.
   Fotoğrafını çekip gönderin.
 - **`UYARI: Tailscale yönlendirmesi kurulamadı`** yazarsa: sistem kuruldu ve çalışıyor, sadece dışarıdan adresle
-  açılmıyor. Fotoğrafını çekip gönderin.
+  açılmıyor. En olası nedenler: Tailscale'de https sertifikaları kapalı ya da Tailscale sürümü eski (2. adım).
+  Fotoğrafını çekip gönderin.
+- **Adres başka bilgisayardan açılmıyorsa:** o bilgisayarda Tailscale uygulaması açık ve aynı hesaba (tailnet'e) bağlı
+  olmalı. Tailscale'de erişim kuralları (ACL) özel ayarlandıysa 8443 ve 10000 kapılarına izin verilmeli.
 - **`ayri-kur.sh: No such file`** (dosya yok) yazarsa: önce şunu, sonra aynı komutu yeniden çalıştırın:
   ```
   sudo git -C /opt/mrvtr-harita pull
