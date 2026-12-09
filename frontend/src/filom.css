@@ -114,7 +114,8 @@ body.fl-filom #view > .pagebtns > span { display: flex; gap: 8px; }
 
 /* Geniş ekran: süzgeç solda dar sütun, tablo sağda */
 @media (min-width: 1450px) {
-  body.fl-filom #view:has(.g-myfleet) { grid-template-columns: 288px minmax(0, 1fr); align-content: start; }
+  /* satırlar: pano, bantlar, tablo, alt düğmeler, dolgu; süzgeç tablodan uzunsa fazlası son (dolgu) satıra gider, tablo ile alt düğmeler arasına ya da listenin altına boşluk girmez */
+  body.fl-filom #view:has(.g-myfleet) { grid-template-columns: 288px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; align-content: start; }
   body.fl-filom #view:has(.g-myfleet) > .search { grid-column: 1; grid-row: 3 / 6; }
   body.fl-filom #view:has(.g-myfleet) > .tablewrap { grid-column: 2; grid-row: 3; }
   body.fl-filom #view:has(.g-myfleet) > .pagebtns { grid-column: 2; grid-row: 4; }
